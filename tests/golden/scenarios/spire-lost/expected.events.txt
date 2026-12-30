@@ -111,6 +111,7 @@
 21371	step_completed	0
 21371	fallback_engaged	0
 21376	structure_queued	0
+22230	gunfire_heard	0
 22324	killing_shot	1
 22324	kill_credited	1
 22324	structure_destroyed	0

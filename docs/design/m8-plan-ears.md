@@ -295,6 +295,15 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   - `a_tick_allocates_nothing` with the ceiling's load.
 - **The determinism chain:** moves in every scenario where a gun fires in earshot. No behaviour changes,
   and the pull request shows it: the positions, hits and treasuries of each moved scenario are the same.
+- **Built** (**decided** where it differs): a holder keeps, for each square its guns fired from, which stretches of
+  some four seconds it was fired from in, not one tick, or its later fire would hide a stranger heard there
+  before. A unit leaving a Stake is handed them with the rows. The board remembers which seats were told of a
+  noise, so a row dropped and heard again is not told twice while the noise lasts. Two noises placed alike, told on one
+  tick, are one line. Rows that share no square cannot arise in play, and a save that holds a row without its
+  noise's square is refused, so there is no tick error for them. `the_dearest_tick_is_within_the_bar` is the
+  bench's timing (`whole_ticks`), not a test of counted work: 300 units in pairs, 150 squares firing, 0.64 to
+  0.74 ms on the dearest tick of P3's three seeds, the fastest of three runs, and up to 1.06 in a run the machine was
+  slower in throughout; with 42 Stakes and most units at them, 0.32 to 0.35. Hashing it is at most 0.17 more.
 - **Bumps:** the snapshot, new tags, the rules revision, event 96. **Contract PR:** yes. **Package:** yes.
 - **PLACEHOLDERs** — owner, at S4's stage demo: the loudness (a reach of 96 voxels, four times a base
   sphere); ten seconds of silence; a minute; the memory, three minutes; 16, 64 and 128; tight at 6 squares. None is

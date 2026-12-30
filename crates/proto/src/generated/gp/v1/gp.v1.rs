@@ -6780,6 +6780,63 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".int
         /// 256
         #[prost(uint32, tag="9")]
         pub group_ground_room: u32,
+        /// How far off a machine hears gunfire faintly, over open ground and in quiet
+        /// air (section 3.6): half as far it is clear, a quarter as far plain, and half
+        /// of each with ground between. Every gun is as loud.
+        ///
+        /// PLACEHOLDER: the loudness of gunfire, four times a base sphere — owner, at S4's stage demo.
+        ///
+        /// 96
+        #[prost(uint32, tag="10")]
+        pub gunfire_reach_voxels: u32,
+        /// How long a square is silent before firing from it is a new noise.
+        ///
+        /// PLACEHOLDER: the silence that ends a noise, 10 s — owner, at S4's stage demo.
+        ///
+        /// 10000
+        #[prost(uint32, tag="11")]
+        pub gunfire_silence_ms: u32,
+        /// How long a square fires before its firing is a new noise, so a long fight is
+        /// news once so often and not once a shot.
+        ///
+        /// PLACEHOLDER: how long one noise lasts, a minute — owner, at S4's stage demo.
+        ///
+        /// 60000
+        #[prost(uint32, tag="12")]
+        pub gunfire_anew_ms: u32,
+        /// How long a hearing is kept after the last shot heard.
+        ///
+        /// PLACEHOLDER: how long a hearing is kept, three minutes — owner, at S4's stage demo.
+        ///
+        /// 180000
+        #[prost(uint32, tag="13")]
+        pub ear_memory_ms: u32,
+        /// The noises a unit, a group cut off from the core and a seat keep. In a full
+        /// room the one last heard longest ago makes way.
+        ///
+        /// PLACEHOLDER: a unit's room for noises, 16 — owner, at S4's stage demo.
+        ///
+        /// 16
+        #[prost(uint32, tag="14")]
+        pub unit_ear_room: u32,
+        /// PLACEHOLDER: a group's room for noises, 64 — owner, at S4's stage demo.
+        ///
+        /// 64
+        #[prost(uint32, tag="15")]
+        pub group_ear_room: u32,
+        /// PLACEHOLDER: a seat's room for noises, 128 — owner, at S4's stage demo.
+        ///
+        /// 128
+        #[prost(uint32, tag="16")]
+        pub seat_ear_room: u32,
+        /// A noise that may have come from at most so many of the map's 256 squares
+        /// came from a place: its seat is told of it, and a scout goes to look.
+        ///
+        /// PLACEHOLDER: how few squares are a place, 6 — owner, at S4's stage demo.
+        ///
+        /// 6
+        #[prost(uint32, tag="17")]
+        pub ear_tight_squares: u32,
     }
 impl ::prost::Name for Sensing {
 const NAME: &'static str = "Sensing";

@@ -1233,8 +1233,8 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 24,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, revision 21 M7's heights and sensing rows, revision 22 the kin line's second step, revision 23 the Sensor Spire's rows, and revision 24 the Radio Mast's rows"
+        table.revision, 25,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, revision 21 M7's heights and sensing rows, revision 22 the kin line's second step, revision 23 the Sensor Spire's rows, revision 24 the Radio Mast's rows, and revision 25 M8's hearing rows"
     );
     // Revision 23 (M7's `sense1d-contract`; `sensing.md`, section 6): the
     // Sensor Spire starts at the Resonance Spire's own row and build time, and
@@ -1509,6 +1509,25 @@ fn the_rules_table_carries_m7s_rows() {
             sensing.group_ground_room,
         ),
         (160, 32, 60_000, 2, 1, 10_000, 8, 64, 256)
+    );
+}
+
+#[test]
+fn the_rules_table_carries_the_hearing_rows() {
+    // Revision 25 (M8's `ears1`; `sensing.md`, section 3.6).
+    let sensing = committed_rules_table().sensing.expect("the sensing block");
+    assert_eq!(
+        (
+            sensing.gunfire_reach_voxels,
+            sensing.gunfire_silence_ms,
+            sensing.gunfire_anew_ms,
+            sensing.ear_memory_ms,
+            sensing.unit_ear_room,
+            sensing.group_ear_room,
+            sensing.seat_ear_room,
+            sensing.ear_tight_squares,
+        ),
+        (96, 10_000, 60_000, 180_000, 16, 64, 128, 6)
     );
 }
 

@@ -291,13 +291,21 @@ const GROWTH_TICKS: u32 = 1_400;
 /// The determinism harness's match, in its first Push, every seat sealed: the
 /// world both builds' tick tests count. Built outside every counted window.
 fn harness_runner() -> Runner {
-    let rules = RulesTable::load(
+    harness_runner_of(committed_rules())
+}
+
+fn committed_rules() -> RulesTable {
+    RulesTable::load(
         &std::path::Path::new("..")
             .join("..")
             .join("rules")
             .join("rules.v1.json"),
     )
-    .expect("the committed rules table loads");
+    .expect("the committed rules table loads")
+}
+
+/// [`harness_runner`] on another table.
+fn harness_runner_of(rules: RulesTable) -> Runner {
     let world = World::new(&WorldConfig {
         match_seed: pharmakos_sim::DETERMINISM_MATCH_SEED,
         seats: pharmakos_sim::DETERMINISM_SEATS,
@@ -1045,6 +1053,149 @@ mod tick {
         crowd_allocates_nothing(&mut runner, &mut enc);
         near_estimates_allocate_nothing(runner.world_mut());
         a_nearest_allocates_nothing(runner.world_mut());
+    }
+
+    /// **Hearing allocates nothing at its ceiling** (M8's `ears1`): every seat's whole
+    /// share of units, spread over the map and firing at each other, so every ear
+    /// hears far more than its room holds, in a world played straight through and in
+    /// one restored just before. The two hash alike after it.
+    #[test]
+    fn a_map_of_guns_allocates_nothing() {
+        let mut enc = Enc::with_capacity(64 * 1024);
+        let mut straight = super::harness_runner_of(strong_cores());
+        warm_up(&mut straight, &mut enc);
+        let posts = two_posts(straight.world_mut());
+        let fielded = a_map_of_guns(straight.world_mut());
+        assert!(fielded > 200, "{fielded} units");
+        straight.step().unwrap().expect("a tick of the segment");
+        straight.clear_events();
+        let saved = pharmakos_sim::snapshot::Snapshot::capture(straight.world()).expect("a save");
+        let mut restored = super::harness_runner_of(strong_cores());
+        restored.restore(&saved).expect("the save restores");
+        assert_eq!(
+            a_counted_fight(straight.world_mut()),
+            a_counted_fight(restored.world_mut()),
+            "capacity is not state"
+        );
+        a_joined_map_allocates_nothing(straight.world_mut(), posts);
+    }
+
+    /// Seat 0's core.
+    fn first_core(world: &World) -> usize {
+        let seat = pharmakos_sim::tables::SeatId::new(0);
+        world.beacons().row_of_ordinal(seat, 0).expect("a core")
+    }
+
+    /// Two posts of seat 0's that nothing joins.
+    fn two_posts(world: &mut World) -> [pharmakos_sim::tables::BeaconId; 2] {
+        use pharmakos_sim::tables::{PRIORITY_NORMAL, SeatId};
+        [[156, 60], [228, 60]].map(|[x, y]| {
+            let at = world.standing_point([x, y, 0]);
+            let kind = pharmakos_sim::seams::MandateKind::Survey;
+            world
+                .place_beacon_directly(SeatId::new(0), at, kind, PRIORITY_NORMAL)
+                .expect("a post")
+        })
+    }
+
+    /// Two posts that nothing joined heard the fight; then a cable joins them and a
+    /// unit of full ears comes home, and neither allocates.
+    fn a_joined_map_allocates_nothing(
+        world: &mut World,
+        posts: [pharmakos_sim::tables::BeaconId; 2],
+    ) {
+        use pharmakos_sim::tables::{BeaconId, SeatId, UnitId};
+        let seat = SeatId::new(0);
+        let row = first_core(world);
+        let id = world.beacons().ids().get(row).copied();
+        let home = BeaconId::new(id.expect("a core"));
+        let mut enc = Enc::with_capacity(1024 * 1024);
+        let heard = posts.map(|post| world.beacon_heard(post).len());
+        assert!(heard.iter().all(|rows| *rows > 10), "{heard:?}");
+        let ids = world.units().ids().to_vec();
+        let full = ids
+            .into_iter()
+            .map(UnitId::new)
+            .zip(world.units().seats().to_vec())
+            .find(|(unit, of)| *of == seat.raw() && world.unit_heard(*unit).len() > 10);
+        let (scout, _) = full.expect("a unit in the field with full ears");
+        assert!(world.lay_cable_directly(seat, posts[0], posts[1]), "laid");
+        let core = world.beacons().positions().get(row).copied();
+        let core = core.expect("a core");
+        let beside = [core[0].floor_voxels() + 2, core[1].floor_voxels(), 0];
+        let beside = world.standing_point(beside);
+        assert!(world.place_unit_directly(scout, beside), "home");
+        let before = allocations();
+        for _ in 0..pharmakos_sim::ears::ROUND_TICKS {
+            world.step(&mut enc).expect("a tick of the segment");
+            world.clear_events();
+        }
+        let allocated = allocations() - before;
+        assert_eq!(
+            allocated, 0,
+            "a join and a report allocated {allocated} times"
+        );
+        assert_eq!(world.beacon_heard(posts[0]), world.beacon_heard(posts[1]));
+        assert!(!world.beacon_heard(home).is_empty(), "it was told");
+    }
+
+    /// The committed table with cores that power their seat's whole share of units.
+    fn strong_cores() -> pharmakos_sim::RulesTable {
+        let mut message = super::committed_rules().message().clone();
+        let power = message.power.as_mut().expect("the power block");
+        power.core_surplus_kw = 1_000;
+        power.map_ceiling_kw = 10_000;
+        pharmakos_sim::RulesTable::from_message(&message).expect("the edited table loads")
+    }
+
+    /// Four rounds of listening over a map of guns. Returns the hash after them.
+    fn a_counted_fight(world: &mut World) -> u64 {
+        let mut enc = Enc::with_capacity(1024 * 1024);
+        let (mut shots, before) = (0_usize, allocations());
+        for _ in 0..4 * pharmakos_sim::ears::ROUND_TICKS {
+            world.step(&mut enc).expect("a tick of the segment");
+            shots += world.shots().len();
+            world.clear_events();
+        }
+        let allocated = allocations() - before;
+        assert_eq!(allocated, 0, "hearing allocated {allocated} times");
+        assert!(shots > 200, "{shots} shots");
+        assert!(world.ears().board().len() > 50, "squares that fire");
+        assert!(world.ears_dropped() > 1_000, "the rooms are full");
+        world.state_hash()
+    }
+
+    /// Field every seat's whole share of raiders in knots of one a seat, over the
+    /// whole map, firing at will. Answers how many.
+    fn a_map_of_guns(world: &mut World) -> usize {
+        use pharmakos_sim::tables::{BeaconId, Common, SeatId, UnitKind};
+        let homes: Vec<(SeatId, BeaconId)> = (0..pharmakos_sim::DETERMINISM_SEATS)
+            .map(|seat| SeatId::new(u8::try_from(seat).expect("a seat")))
+            // The map leaves the harness's fourth seat unplaced.
+            .filter_map(|seat| {
+                let row = world.beacons().row_of_ordinal(seat, 0)?;
+                Some((seat, BeaconId::new(*world.beacons().ids().get(row)?)))
+            })
+            .collect();
+        let common = Common {
+            roe: 3,
+            retreat_hp_pct: 0,
+        };
+        for (_, home) in &homes {
+            world.set_common(*home, common);
+        }
+        let knots = (12..384_i32)
+            .step_by(24)
+            .flat_map(|y| (12..384_i32).step_by(24).map(move |x| (x, y)));
+        let mut fielded = 0;
+        for (x, y) in knots {
+            for ((seat, home), beside) in homes.iter().zip(0_i32..) {
+                let at = world.standing_point([x + beside, y, 0]);
+                let unit = world.field_unit(*seat, *home, UnitKind::Raider, at);
+                fielded += usize::from(unit.is_some());
+            }
+        }
+        fielded
     }
 
     /// The ticks counted round a pulse, and how many of them come before it.

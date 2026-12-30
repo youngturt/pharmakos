@@ -688,6 +688,14 @@ pub enum EventKind {
     /// the rules table's and the same for every one. It says nothing of what
     /// the pulse found, of who was told, or of when the next is.
     SensorSpirePulsed,
+    /// A seat was told of gunfire from roughly one place (M8's `ears1`;
+    /// `docs/design/sensing.md`, section 3.6): a machine of its own heard it, or
+    /// several did and what they heard was put together, and the squares it may have
+    /// come from are few (`sensing.ear_tight_squares`). `seat` is the seat's and
+    /// `value` one square of them, the one nearest their middle
+    /// ([`crate::air::Square::raw`]). It has no place and no subject: nobody knows
+    /// where in the squares, what fired, or whose it was. Private to the seat.
+    GunfireHeard,
 }
 
 /// Where an `own_fire` value writes its machine ([`machine_bits`]).
@@ -880,7 +888,7 @@ pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 94] = [
+    pub const ALL: [EventKind; 95] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -975,6 +983,7 @@ impl EventKind {
         EventKind::CutFound,
         EventKind::LossReported,
         EventKind::SensorSpirePulsed,
+        EventKind::GunfireHeard,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -1077,6 +1086,7 @@ impl EventKind {
             EventKind::CutFound => 93,
             EventKind::LossReported => 94,
             EventKind::SensorSpirePulsed => 95,
+            EventKind::GunfireHeard => 96,
         }
     }
 
@@ -1178,6 +1188,7 @@ impl EventKind {
             93 => Some(EventKind::CutFound),
             94 => Some(EventKind::LossReported),
             95 => Some(EventKind::SensorSpirePulsed),
+            96 => Some(EventKind::GunfireHeard),
             _ => None,
         }
     }
@@ -1282,6 +1293,7 @@ impl EventKind {
             EventKind::CutFound => "cable_cut_found",
             EventKind::LossReported => "loss_reported",
             EventKind::SensorSpirePulsed => "sensor_spire_pulsed",
+            EventKind::GunfireHeard => "gunfire_heard",
         }
     }
 

@@ -345,6 +345,16 @@ spec section 8) adds rows and moves no other value: `structures.radio_mast`
 ticks. Each is a PLACEHOLDER, the owner's at S4's close. Nothing earns the
 building's licence, so the rows move `rules_hash` and no chain.
 
+Revision 25 (M8, what is heard; `docs/design/sensing.md`, section 3.6) adds rows
+and moves no other value: `sensing.gunfire_reach_voxels` 96, which loads only
+from 1 to 65 535; `gunfire_silence_ms` 10 000, `gunfire_anew_ms` 60 000 and
+`ear_memory_ms` 180 000, each only as a whole number of ticks, ten at least; and
+`unit_ear_room` 16, `group_ear_room` 64, `seat_ear_room` 128 and
+`ear_tight_squares` 6, each only as at least 1. Each is a PLACEHOLDER, the
+owner's at S4's stage demo. A map now loads only with sides that cut into 16
+whole squares each. `rules_hash` moves, and so does the chain of any match in
+which a gun fires.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `looked_from_afar`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -505,6 +515,10 @@ so it is the first place the omission is visible.
 | `sensing.unit_strike_off_ms` 60000 | item 351, the owner's answer to `sensing.md` §9's question 6 (revision 21) | Ruled, not a placeholder: a unit whose last look is a minute old is struck off by any machine that sees its place empty; a Stake or a building at once |
 | `sensing.ground_clusters_per_tick` 2, `sensing.surprise_searches_per_tick` 1, `sensing.shut_in_wait_ms` 10000 | `sensing.md` §5, item 352 (revision 21) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How fast a seat's ground is mended and how a unit that meets the unexpected looks again. The places are dealt in turn to the seats the match began with, whatever is waiting, each seat's oldest news first; the searches to the seats by the tick alone. `sense1c-walk` counted 7,303 refused steps over 318 matches and 14.8 million ticks (the nightly arms, the Sapper's hundred seeds and the other arena pairings), at most 3 in one tick; the longest wait for a search was 5 ticks, and no unit was shut in |
 | `sensing.news_room` 8, `sensing.unit_ground_room` 64, `sensing.group_ground_room` 256 | `sensing.md` §§5 and 7, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo. The rooms for carried news and learnt ground. `sense1b3` found at most 3 pieces of news held at once over the committed scenarios and one match of each nightly arm and arena pairing; `sense1c-ground` found at most 38 columns carried by a unit and 43 kept by a cut-off group over the committed scenarios, one match of each nightly arm and one of seven arena pairings; under the tick budget's gate a unit carried at most 22, and one cut-off group filled its 256 and let go of 152,574 over the 9,600 ticks. Since units walk by their seat's ground (`sense1c-walk`), a unit carried at most 39 over 318 matches but for one, where it filled the 64 and did not learn 54 columns it saw. Since a cut-off group hands a unit that leaves what it learnt (`sense1c-raid`), over the committed scenarios and 840 matches of 37 million ticks a group kept at most 75 and let go of none, and units filled the 64 in 2 of 18 arms and pairings and did not learn 121 columns |
+| `sensing.gunfire_reach_voxels` 96 | `sensing.md` §3.6 (revision 25) | **PLACEHOLDER** — owner, at S4's stage demo. How far off gunfire is heard faintly: four times a base sphere. Measured on nothing but cost. |
+| `sensing.gunfire_silence_ms` 10000, `sensing.gunfire_anew_ms` 60000, `sensing.ear_memory_ms` 180000 | `sensing.md` §3.6 (revision 25) | **PLACEHOLDER** — owner, at S4's stage demo. The silence that ends a noise, how long one lasts, and how long a hearing is kept. |
+| `sensing.unit_ear_room` 16, `sensing.group_ear_room` 64, `sensing.seat_ear_room` 128 | `sensing.md` §3.6 (revision 25) | **PLACEHOLDER** — owner, at S4's stage demo. The rooms for noises heard. |
+| `sensing.ear_tight_squares` 6 | `sensing.md` §3.6 (revision 25) | **PLACEHOLDER** — owner, at S4's stage demo. How few of the map's 256 squares are a place. |
 | `units.kin_tag_cost_dollars` 5 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each unit a beacon makes while its kin-tag setting is on pays for its tag, on top of its kind's price; loaded only as a positive whole number, since a free part would be a tag on every unit |
 | `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
 | `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at S4's stage demo. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |

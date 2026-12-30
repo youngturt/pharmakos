@@ -210,6 +210,9 @@ pub struct RulesTable {
     ///
     /// PLACEHOLDER: the map's size — owner, at S4, with the symmetric map (item 90; the skeleton's demo kept it, and ruling 6 of S1's stage demo, decisions-log item 139 (1), kept it for S1).
     map_size_voxels: [i32; 3],
+    /// The map cut into the 256 squares a sound is heard from ([`crate::air::Grid`]),
+    /// refused at load for a map that does not cut into them.
+    squares: crate::air::Grid,
     /// [`RulesTable::map_last_voxel`].
     map_last_voxel: [i16; 3],
     /// The commander's walking speed in cost units per second. `10` (item 90).
@@ -458,6 +461,24 @@ enum Gunnery {
         /// The idle draw's path.
         idle: &'static str,
     },
+}
+
+/// The map cut into the squares a sound is heard from, refused where a side does not
+/// cut.
+fn squares_of(map: &gp::v1::rules_table::Map) -> Result<crate::air::Grid, RulesError> {
+    let sides = (
+        signed("map.size_x", map.size_x)?,
+        signed("map.size_y", map.size_y)?,
+    );
+    crate::air::Grid::of(sides.0, sides.1).map_err(|uncut| RulesError::OutOfRange {
+        field: if uncut.columns == sides.0 {
+            "map.size_x"
+        } else {
+            "map.size_y"
+        }
+        .to_owned(),
+        value: uncut.to_string(),
+    })
 }
 
 impl StructureRow {
@@ -943,6 +964,12 @@ impl RulesTable {
         &self.segment_lengths_ms
     }
 
+    /// The squares of the map a sound is heard from, by `map.size_x` and `size_y`.
+    #[must_use]
+    pub const fn squares(&self) -> crate::air::Grid {
+        self.squares
+    }
+
     /// The map extent in voxels, `[x, y, z]` (`map.size_x` / `size_y` /
     /// `size_z`).
     #[must_use]
@@ -1345,6 +1372,7 @@ impl RulesTable {
                 value: "0; a drone that carries nothing never delivers".to_owned(),
             })?;
 
+        let squares = squares_of(map)?;
         let sphere_radius_voxels = sphere_radius_of(message)?;
         let typed = TypedRows::read(message, commander)?;
         let kinds = KindRows::read(message)?;
@@ -1421,6 +1449,7 @@ impl RulesTable {
                 broadphase.cell_size_voxels,
             )?,
             segment_lengths_ms,
+            squares,
             map_size_voxels: [
                 signed("map.size_x", map.size_x)?,
                 signed("map.size_y", map.size_y)?,

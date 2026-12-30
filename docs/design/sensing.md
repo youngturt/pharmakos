@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 # Sensing: what a machine sees, what a Stake knows, what a seat is told
 
 This is the design of S4's seventh milestone, M7 (`s4-plan.md` section 8.9), and it is **built**, but for
-gunfire heard (`sense5`), which M8 takes. It settles what the owner's answers of 2026-12-14
+gunfire heard (`sense5`), which M8 takes: 3.6 is its first part. It settles what the owner's answers of 2026-12-14
 (`decisions-log.md` item 337) left undefined; it was written before M7's first lane and kept true by
 each lane since, and section 8's table names what built each part.
 The labels are `study.md`'s: **ruled** (the owner's answer, in item 337 unless another is named),
@@ -284,6 +284,40 @@ it left with, until it hears.
   stand now.
 - **The room** is one record for each unit at most, since each has one unit or more. The probe areas the records
   hold count towards their seat's room for lists: a visit that would pass it with them writes nothing and fails.
+
+### 3.6 What is heard
+
+*Decided for M8's `ears1` (the owner can veto), under the ruling that guns are heard and prove nothing
+(`signals.md`; decisions-log item 396). The sum is `crates/sim/src/air.rs`'s. What reads a hearing comes
+with M8's later lanes: this section is how one is kept and moved.*
+
+- **A hearing is never confirmed, and names nobody.** It holds the squares the sound may have come from, of the
+  256 the map is cut into, how well it was heard, when, and what it sounded like. It never says which gun, whose,
+  or how many. Every gun sounds the same. Only guns firing sound: blasts, charges and building do not.
+- **Who hears.** Every machine that is not powered down, and every standing Stake that is not dark. A dark
+  Stake still sees, but listening needs power. A building has no ears. Of a holder's machines in one square, one
+  listens for all of them, as the rest would hear the same.
+- **A noise is a square that fires.** It is one noise until the square is silent for
+  `sensing.gunfire_silence_ms`, or has fired for `sensing.gunfire_anew_ms`, after which it is a new one. So a
+  long fight is news once a minute and not once a shot. Two machines that heard one noise know it for one.
+- **Together they place it.** What two machines of one group heard of a noise becomes the squares that both
+  allow. Nobody tells a player which noise two hearings are of; the game crosses them.
+- **Each listens twice a second,** a tenth of the machines on each tick, for every sound since its last turn.
+- **It moves as looks and news do** (3.2, 3.3). A Stake's group shares it. A unit in the field keeps its own,
+  hands it over at a Stake, and is handed the group's as it leaves. A cut leaves both halves a copy, a join
+  crosses them, and what nobody brings home is lost.
+- **A holder leaves out what it can account for:** a square its own guns fired from while the noise was heard,
+  or within a round of it, whoever else fired there; and one where it has a look of this round at an armed
+  enemy, any enemy Stake among them. It goes only by what it knows. So a seat hears its own raid that is out of
+  touch, as gunfire like any other, and drops it when the raid tells it. Its own fire at another time hides
+  nothing, to a few seconds. A unit leaving a Stake takes with it where the guns there fired from, so it tells
+  no other Stake of them as strangers.
+- **It is kept** for `sensing.ear_memory_ms` after the last shot heard, in fixed rooms: a unit's, a group's and a
+  seat's. In a full room the one last heard longest ago makes way.
+- **A seat is told of a place.** When what it was told narrows a noise to `sensing.ear_tight_squares` squares or
+  fewer, its feed has one line, once while that noise lasts, and one for two noises placed alike. The sim's event
+  names one of the squares, and has no other place and no subject; the words say only that gunfire was heard,
+  until `ears3` says where.
 
 ## 4. What acts on what
 
@@ -698,7 +732,7 @@ the cable's are built in `sense1b3-news`.
 | `sense2a` (built, item 369) | the Ledger: ages, a Stake that will not hear of its target, a mortar's friends, a blinded gun | report goldens | two |
 | `sense3` | the operator: scouts sent and brought home, reads of the new picture, the Spire as a play (`sense3-spire`, built, item 392) | nightly | two |
 | `sense4` (five lanes in `m7-plan-3.md`, all built: `sense4-own` built, item 374, and `sense4-seen` built, item 376, and `sense4-news` built, item 379, and `sense4-ground` built, item 382, and `sense4-spire` built, item 391, with the gateway's `sense2-seen` (built, item 372) and `sense2-ground` (built, item 380) sending what they draw) | the client: dimmed ground, last-seen marks with ages, unconfirmed contacts, and the Push view of item 359 (1) with its test switch's toggle, drawn as the gateway sends them; its entry in rule 4's list (`docs/agents/client-pieces.md`) | no | two |
-| `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; slips to M8 (`m7-plan-3.md`) | yes | two |
+| `sense5` | gunfire heard (ruled, question 5; item 351), with its own contract piece, a heard shot's report; slipped to M8 (`m7-plan-3.md`), whose `ears1` built the hearing (3.6) | yes | two |
 
 `sense1a` to `sense1c` land in that order, `sense1b3` before `sense1c`, each playable: until
 `sense1b` a machine has its own eyes and the seat's picture still fills at once. Each explains its

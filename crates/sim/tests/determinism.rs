@@ -912,9 +912,12 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // It moved from 2cd201e2634ab46c with revision 24 (M8's `mast0`):
     // `structures.radio_mast`, its build time, and the note. Nothing earns its
     // licence, so no chain moved for it.
+    // It moved from ed7fa838bd954ee0 with revision 25 (M8's `ears1`): the
+    // `sensing` block's eight hearing rows, and the note. A chain moves for it
+    // where a gun fires, for what was heard is hashed; nothing acts on it.
     assert_eq!(
         hex(rules().rules_hash()),
-        "ed7fa838bd954ee0",
+        "8f89b4abe4194144",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }

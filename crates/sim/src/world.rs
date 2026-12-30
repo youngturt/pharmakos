@@ -43,6 +43,7 @@
 
 mod cable;
 mod combat;
+mod ears;
 mod force;
 mod ground;
 mod holdfast;
@@ -470,6 +471,8 @@ pub(crate) fn news_rooms_of(
     }
 }
 
+pub(crate) use ears::ear_rooms_of;
+
 /// How a map of `rules` numbers its columns, clusters and cells for the seats'
 /// grounds: the clusters are the pathing graph's. `None` for a map with none.
 pub(crate) fn ground_grid_of(rules: &RulesTable) -> Option<crate::ground::Grid> {
@@ -680,6 +683,8 @@ pub struct World {
     /// The orders units in the field left with, and where the hurt ones go (M8's
     /// `orders3`).
     kept: crate::kept::KeptTable,
+    /// What the machines heard of guns firing ([`crate::ears`]; M8's `ears1`).
+    ears: crate::ears::EarTables,
     /// Per-seat kill-credit counters, at most three per asset (item 17).
     /// Hashed **from the day it exists**, even though nothing fills it until
     /// combat lands at S2: a field that affects behaviour and is not hashed is
@@ -794,6 +799,9 @@ pub struct World {
     /// How many pieces of news made way for want of room
     /// ([`World::news_dropped`]). Diagnostic; never hashed.
     news_dropped: u64,
+    /// Hearings that made way for want of room ([`World::ears_dropped`]).
+    /// Diagnostic; never hashed.
+    ears_dropped: u64,
     /// How many fallen Stakes' last reports were refused for room
     /// ([`World::fallen_stakes_refused`]). Diagnostic; never hashed.
     fallen_stakes_refused: u64,
@@ -1393,6 +1401,10 @@ pub enum TickError {
     /// freeze rather than copied into a snapshot whose restore would rebuild a
     /// graph the live world does not hold.
     Unsettled,
+    /// Every number a noise may have is given out ([`crate::ears`]): the match
+    /// ends here rather than take two noises for one. At one a square a tick it
+    /// would take more than nine days.
+    NoisesSpent,
 }
 
 impl From<crate::snapshot::Unclosed> for TickError {
@@ -1426,6 +1438,7 @@ impl core::fmt::Display for TickError {
                 f,
                 "a tick closed with a cluster of the pathing graph waiting for its repair"
             ),
+            TickError::NoisesSpent => write!(f, "no number is left for a new noise"),
         }
     }
 }
@@ -1529,6 +1542,7 @@ pub(crate) struct RestoredTables {
     pub(crate) warnings: crate::warning::WarningTable,
     pub(crate) pulses: crate::sensor_spire::PulseTable,
     pub(crate) kept: crate::kept::KeptTable,
+    pub(crate) ears: crate::ears::EarTables,
     pub(crate) credit: CreditTable,
     pub(crate) shells: ShellTable,
     pub(crate) defend: crate::tables::DefendTable,
@@ -1801,6 +1815,12 @@ impl World {
             warnings: warning::warnings_of(config.seats, unit_ceiling, beacon_limit),
             pulses: crate::sensor_spire::PulseTable::with_room(STRUCTURE_ROWS),
             kept: crate::kept::KeptTable::default(),
+            ears: crate::ears::EarTables::new(ears::ear_rooms_of(
+                &config.rules,
+                config.seats,
+                beacon_limit,
+                unit_ceiling,
+            )),
             credit: CreditTable::with_capacity(
                 unit_ceiling
                     .saturating_add(beacon_limit)
@@ -1842,6 +1862,7 @@ impl World {
             sighting_drops: SightingDrops::for_seats(config.seats),
             last_reports_refused: 0,
             news_dropped: 0,
+            ears_dropped: 0,
             fallen_stakes_refused: 0,
             site_drops: crate::site::SiteDrops::default(),
             footing_refusals: crate::footing::FootingRefusals::default(),
@@ -2213,6 +2234,12 @@ impl World {
             ),
         );
         self.grounds.reserve(ground_rooms_of(
+            &self.rules,
+            self.seats.len(),
+            self.beacon_limit,
+            self.unit_limit,
+        ));
+        self.ears.reserve(ears::ear_rooms_of(
             &self.rules,
             self.seats.len(),
             self.beacon_limit,
@@ -6196,7 +6223,7 @@ impl World {
             Phase::Broadphase => self.phase_broadphase(),
             Phase::Programs => self.phase_programs(),
             Phase::Movement => self.phase_movement(),
-            Phase::Combat => self.phase_combat(),
+            Phase::Combat => self.phase_combat()?,
             Phase::KillCredit => self.phase_kill_credit(),
             Phase::Power => self.phase_power(),
             Phase::Quartermaster => self.phase_quartermaster(),
@@ -6625,8 +6652,13 @@ impl World {
     /// the commander's death are consequences of a death, and a rule about a
     /// death cannot be written -- or tested -- against a world in which nothing
     /// can die.
-    fn phase_combat(&mut self) {
+    ///
+    /// Then the machines hear the guns that fired (M8's `ears1`): while every gun of
+    /// the tick still has its row, and from where each stands as it fires.
+    fn phase_combat(&mut self) -> Result<(), TickError> {
         self.run_combat();
+        self.hear_the_guns()
+            .map_err(|crate::ears::NoisesSpent| TickError::NoisesSpent)
     }
 
     /// Per-seat kill-credit counters, at most three per asset, apportioned by
@@ -7433,6 +7465,8 @@ impl World {
         }
         // After the pass, whose joins a Stake's standing reads.
         self.report_studies(closed);
+        // After everything that tells a seat what its machines heard.
+        self.announce_the_heard();
         // The tick's last write to a seat's ground is made: its clusters'
         // digests are taken again, as a chunk's are, before the hash.
         self.grounds.settle();
@@ -8640,6 +8674,10 @@ impl World {
         self.pictures.encode_struck_told(enc);
         self.pulses.encode(enc);
         self.kept.encode(enc);
+        // M8's `ears1`: the squares that fire, what each holder heard and the
+        // squares its own guns fired from, each writing nothing while it holds
+        // nothing (item 136's block rule).
+        self.ears.encode(enc);
     }
 
     /// The Stakes' last-scan block (M7's `sense1b3`): nothing while no Stake
@@ -9405,6 +9443,8 @@ impl World {
         self.last_reports = restored.last_reports;
         self.last_reports_refused = 0;
         self.news_dropped = 0;
+        self.ears = restored.ears;
+        self.ears_dropped = 0;
         self.fallen_stakes = restored.fallen_stakes;
         self.fallen_stakes_refused = 0;
         self.heard = restored.heard;
@@ -11723,7 +11763,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "ed7fa838bd954ee0",
+            "8f89b4abe4194144",
             "the committed table's rules hash is the one every golden names"
         );
     }

@@ -13,7 +13,7 @@
 //! ```
 
 use pharmakos_bench::air::{
-    self, Listened, MASTS, SHOTS, STAKES, UNITS, coverage_line, listened_line,
+    self, Fought, Listened, MASTS, SHOTS, STAKES, UNITS, coverage_line, listened_line, whole_line,
 };
 use pharmakos_bench::p3::P3_SEEDS;
 use pharmakos_bench::quick::committed_rules;
@@ -36,6 +36,12 @@ fn the_air_figures() {
     for seed in P3_SEEDS {
         for load in air::ceiling(&root, seed).expect("the ceiling") {
             println!("{seed:#018x}, {}", listened_line(&load));
+        }
+    }
+    for seed in P3_SEEDS {
+        for fought in [Fought::InTheField, Fought::AtStakes] {
+            let whole = air::whole_ticks(&root, seed, fought).expect("the match");
+            println!("{seed:#018x}, {}", whole_line(&whole));
         }
     }
     let shots = air::ungathered(&root, P3_SEEDS[0]).expect("the shots");
@@ -80,6 +86,17 @@ fn a_short_air_run_measures_every_figure() {
     assert!(open.counts.columns > ground.counts.columns, "{open:?}");
     let shots = air::ungathered(&root, seed).expect("the shots");
     assert!(shots.counts.lines > 2 * ground.counts.lines, "{shots:?}");
+
+    let field = air::whole_ticks(&root, seed, Fought::InTheField).expect("the match");
+    assert!(field.units > 250 && field.squares > 80, "{field:?}");
+    assert!(field.shots > 500 && field.made_way > 1_000, "{field:?}");
+    let posts = air::whole_ticks(&root, seed, Fought::AtStakes).expect("the match");
+    assert!(posts.units > 250 && posts.stakes == STAKES, "{posts:?}");
+    assert!(posts.shots > 200 && posts.squares > 30, "{posts:?}");
+    for whole in [field, posts] {
+        assert!(whole.dearest_ns > 0 && whole.hash_ns > 0, "{whole:?}");
+        assert!(whole_line(&whole).contains("made way"));
+    }
 
     // The ceiling is an ordinary match's own.
     let limits = [2, 3].map(|seats| {

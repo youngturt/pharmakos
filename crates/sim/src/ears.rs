@@ -1,0 +1,1371 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the machines hear of guns firing (M8's `ears1`; `docs/design/sensing.md`,
+//! section 3.6).
+//!
+//! [`crate::air`] is the sum: how well a sound is heard, and roughly where from.
+//! This keeps what was heard. The world listens and moves it
+//! (`crates/sim/src/world/ears.rs`).
+//!
+//! # The noise board
+//!
+//! Shots are gathered into the map's 256 squares, one [`Noise`] a square that
+//! fires. A noise has a number, so that two machines that heard it know it for
+//! one. **The number and the square are hidden**: they are hashed and saved, and
+//! nothing outside this crate can read them of what a machine heard ([`Heard`]).
+//!
+//! # What a holder keeps
+//!
+//! Each holder ([`crate::picture::Holder`]) has two blocks, as it has one of news
+//! ([`crate::news`]). [`HeardBlocks`] holds what it heard, a row a noise, in a
+//! fixed room where the oldest makes way. [`FiredBlocks`] holds the squares its
+//! own guns fired from and roughly when, which is how it knows its own fire from a
+//! stranger's: nothing here or in the world's half asks who truly fired.
+//!
+//! # Two hearings of one noise
+//!
+//! They become one row whose patch is the squares both hold ([`Heard::merged`]).
+//! Every patch holds the square its noise came from: a hearing is cut that way,
+//! a cross of two that do does, and a save with one that does not is refused. So
+//! no cross is ever empty.
+
+use serde::{Deserialize, Serialize};
+
+use crate::air::{Patch, Square, Strength};
+use crate::encoding::Enc;
+use crate::picture::NO_KEY;
+use crate::reserved::Reserved;
+
+/// The ticks of one round of listening: each machine listens on one tick of it,
+/// for the sounds of the whole round, so it hears each once. Ten, because with
+/// five the dearest tick was over the millisecond the lane is held to (`ears0`,
+/// decisions-log item 398). Technical, and no row: it moves a hearing by at most
+/// half a second.
+pub const ROUND_TICKS: u32 = 10;
+
+/// How many squares the map is cut into.
+const SQUARES: usize = 256;
+
+/// What makes a sound. Closed: a new kind is a new id at the end.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum SoundKind {
+    /// Guns firing. Every gun sounds the same.
+    Gunfire,
+}
+
+impl SoundKind {
+    /// The kind's id in the hash and the snapshot. Never reused.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            SoundKind::Gunfire => 1,
+        }
+    }
+
+    /// The kind `id` names, or `None` for an id this build does not define.
+    #[must_use]
+    pub const fn from_id(id: u8) -> Option<SoundKind> {
+        match id {
+            1 => Some(SoundKind::Gunfire),
+            _ => None,
+        }
+    }
+}
+
+/// One square that guns fire from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Noise {
+    /// The square.
+    pub(crate) square: Square,
+    /// Its number, given once and never again.
+    pub(crate) number: u32,
+    /// The tick of its first shot.
+    pub(crate) first: u32,
+    /// The tick of its last.
+    pub(crate) last: u32,
+    /// The seats that were told of it by an event, a bit each.
+    pub(crate) said: u64,
+}
+
+/// Every number a noise may have is given out.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct NoisesSpent;
+
+/// The squares that fire now, ascending: at most one row a square.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct NoiseBoard {
+    rows: Reserved<Noise>,
+    /// The number the next noise gets.
+    next: u32,
+}
+
+impl NoiseBoard {
+    /// The board's hash tag, after the refuges' 62
+    /// ([`crate::kept::KeptTable::REFUGE_HASH_TAG`]).
+    pub const HASH_TAG: u8 = 63;
+
+    fn reserve(&mut self) {
+        self.rows.reserve_total(SQUARES);
+    }
+
+    /// The rows, ascending by square.
+    pub(crate) fn rows(&self) -> &[Noise] {
+        &self.rows
+    }
+
+    /// How many squares are on it.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Whether no square is.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// Guns fired from `squares` at `now`. A square silent for `silence` ticks is
+    /// taken off first, so firing again it is a new noise, as one that has been on
+    /// the board for `anew` ticks is. New numbers go out in the squares' order,
+    /// never in the order the guns fired, which is their seats'.
+    ///
+    /// # Errors
+    ///
+    /// [`NoisesSpent`] when there is no number left to give.
+    pub(crate) fn mark(
+        &mut self,
+        squares: Patch,
+        now: u32,
+        (silence, anew): (u32, u32),
+    ) -> Result<(), NoisesSpent> {
+        self.rows
+            .retain(|noise| now.saturating_sub(noise.last) < silence);
+        for square in squares.squares() {
+            let at = self.rows.partition_point(|noise| noise.square < square);
+            let held = self.rows.get_mut(at).filter(|noise| noise.square == square);
+            match held {
+                Some(noise) if now.saturating_sub(noise.first) < anew => noise.last = now,
+                held => {
+                    let noise = Noise {
+                        square,
+                        number: self.next,
+                        first: now,
+                        last: now,
+                        said: 0,
+                    };
+                    self.next = self.next.checked_add(1).ok_or(NoisesSpent)?;
+                    if let Some(held) = held {
+                        *held = noise;
+                    } else {
+                        self.rows.insert(at, noise);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `seat` was told of noise `number` by an event, while it is on the
+    /// board.
+    pub(crate) fn was_said(&self, number: u32, seat: u8) -> bool {
+        self.rows
+            .iter()
+            .any(|noise| noise.number == number && noise.said & seat_bit(seat) != 0)
+    }
+
+    /// `seat` is told of noise `number` by an event.
+    pub(crate) fn say(&mut self, number: u32, seat: u8) {
+        if let Some(noise) = self.rows.iter_mut().find(|noise| noise.number == number) {
+            noise.said |= seat_bit(seat);
+        }
+    }
+
+    /// Nothing until a gun has fired, and otherwise the tag, the next number and
+    /// each row.
+    fn encode(&self, enc: &mut Enc) {
+        if self.next == 0 {
+            return;
+        }
+        enc.u8(NoiseBoard::HASH_TAG);
+        enc.u32(self.next);
+        enc.len(count(self.rows.len()));
+        for noise in &self.rows {
+            enc.u8(noise.square.raw());
+            enc.u32(noise.number);
+            enc.u32(noise.first);
+            enc.u32(noise.last);
+            enc.u64(noise.said);
+        }
+    }
+}
+
+/// `seat`'s bit of [`Noise::said`].
+fn seat_bit(seat: u8) -> u64 {
+    // E7: cannot miss: a match has at most 64 seats (`support::MAX_SEATS`)
+    1_u64.checked_shl(u32::from(seat)).unwrap_or(0)
+}
+
+/// A length as the hash and the snapshot write it.
+fn count(rows: usize) -> u32 {
+    // E7: cannot miss: a count of blocks or of rows in one, which `reserve` states in a `u32`
+    u32::try_from(rows).unwrap_or(u32::MAX)
+}
+
+/// One noise as one holder heard it: always unconfirmed, and it names nothing.
+///
+/// What is private to the crate says which noise it is, where it truly was, what
+/// truly made it, and what its holder's seat was told of it: no reader outside can
+/// ask, and its `Debug` leaves it out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Heard {
+    /// The noise's number.
+    pub(crate) noise: u32,
+    /// The square it came from. In [`Heard::patch`], always.
+    pub(crate) source: Square,
+    /// What truly made it, kept apart from [`Heard::sounds_like`] from the start:
+    /// a set that lies about what it is will part the two.
+    pub(crate) made_by: SoundKind,
+    /// What it sounds like.
+    pub sounds_like: SoundKind,
+    /// Roughly where it came from.
+    pub patch: Patch,
+    /// How well it was heard, at best.
+    pub strength: Strength,
+    /// The tick of the first shot heard of it.
+    pub first: u32,
+    /// The tick of the last.
+    pub last: u32,
+    /// The tick this holder was first told of it.
+    pub told: u32,
+    /// Whether the seat was told that the patch is tight. A seat's rows only.
+    pub(crate) announced: bool,
+}
+
+impl core::fmt::Debug for Heard {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Heard")
+            .field("sounds_like", &self.sounds_like)
+            .field("patch", &self.patch)
+            .field("strength", &self.strength)
+            .field("first", &self.first)
+            .field("last", &self.last)
+            .field("told", &self.told)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What puts one row before another where one must make way: its age, then what
+/// can be read of it. The number comes last, where the two rows read the same.
+type Rank = (u32, Patch, Strength, u32, u32, u32);
+
+impl Heard {
+    /// This row and `other`, both of one noise, as one: the squares both hold, the
+    /// better strength, the earliest first, the latest last, and the earliest
+    /// telling. The same whichever way round.
+    #[must_use]
+    pub(crate) fn merged(self, other: Heard) -> Heard {
+        Heard {
+            patch: self.patch.crossed(other.patch),
+            strength: self.strength.max(other.strength),
+            first: self.first.min(other.first),
+            last: self.last.max(other.last),
+            told: self.told.min(other.told),
+            announced: self.announced || other.announced,
+            ..self
+        }
+    }
+
+    const fn rank(&self) -> Rank {
+        (
+            self.last,
+            self.patch,
+            self.strength,
+            self.first,
+            self.told,
+            self.noise,
+        )
+    }
+}
+
+/// Fixed blocks of what was heard: block `b` holds up to a room of rows, sorted by
+/// [`Heard::noise`]. Hashed and saved whole.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct HeardBlocks {
+    /// Rows a block holds at most.
+    room: u32,
+    /// Each block's key: the id of the holder it is kept for.
+    key: Reserved<u32>,
+    /// How many rows each block holds.
+    len: Reserved<u32>,
+    /// `room` rows a block, the first `len` of each in use.
+    rows: Reserved<Heard>,
+}
+
+/// An unused row, filling a block's room past its length. Never read.
+const BLANK: Heard = Heard {
+    noise: 0,
+    source: Square::FIRST,
+    made_by: SoundKind::Gunfire,
+    sounds_like: SoundKind::Gunfire,
+    patch: Patch::EMPTY,
+    strength: Strength::Faint,
+    first: 0,
+    last: 0,
+    told: 0,
+    announced: false,
+};
+
+impl HeardBlocks {
+    /// The hash tags of the three kinds of block, after the board's
+    /// ([`NoiseBoard::HASH_TAG`]).
+    pub const GROUP_HASH_TAG: u8 = 64;
+    /// See [`HeardBlocks::GROUP_HASH_TAG`].
+    pub const UNIT_HASH_TAG: u8 = 65;
+    /// See [`HeardBlocks::GROUP_HASH_TAG`].
+    pub const SEAT_HASH_TAG: u8 = 66;
+
+    /// Room for `blocks` blocks of `room` rows. Another room than the table's
+    /// re-lays every block, keeping none.
+    fn reserve(&mut self, blocks: u32, room: u32) {
+        let n = crate::math::index::row(blocks);
+        let rows = crate::math::index::row(blocks.saturating_mul(room));
+        if room != self.room {
+            self.key.clear();
+            self.len.clear();
+            self.rows.clear();
+            self.room = room;
+        }
+        self.key.reserve_total(n);
+        self.len.reserve_total(n);
+        self.rows.reserve_total(rows);
+        self.key.resize(n, NO_KEY);
+        self.len.resize(n, 0);
+        self.rows.resize(rows, BLANK);
+    }
+
+    /// Rows a block holds at most.
+    #[must_use]
+    pub const fn room(&self) -> u32 {
+        self.room
+    }
+
+    /// How many blocks the table holds.
+    #[must_use]
+    pub fn blocks(&self) -> usize {
+        self.key.len()
+    }
+
+    /// Empty block `b` and keep it for `key`.
+    pub(crate) fn reset(&mut self, b: usize, key: u32) {
+        if let (Some(k), Some(n)) = (self.key.get_mut(b), self.len.get_mut(b)) {
+            *k = key;
+            *n = 0;
+        }
+    }
+
+    /// Keep block `b` for `key`, emptying it first if it was kept for anyone else.
+    pub(crate) fn claim(&mut self, b: usize, key: u32) {
+        if self.key.get(b) != Some(&key) {
+            self.reset(b, key);
+        }
+    }
+
+    /// Where block `b`'s rows start in the row column.
+    fn start(&self, b: usize) -> Option<usize> {
+        let room = crate::math::index::row(self.room);
+        let start = b.checked_mul(room)?;
+        (start.checked_add(room)? <= self.rows.len()).then_some(start)
+    }
+
+    /// Block `b`'s rows: empty for a block past the table.
+    #[must_use]
+    pub fn rows(&self, b: usize) -> &[Heard] {
+        let (Some(start), Some(len)) = (self.start(b), self.len.get(b)) else {
+            return &[];
+        };
+        let end = start.saturating_add(crate::math::index::row(*len));
+        // E7: cannot miss: every block's span lies inside its column, laid whole at `reserve`; a block past the table holds nothing
+        self.rows.get(start..end).unwrap_or(&[])
+    }
+
+    /// Block `b`'s rows while it is kept for `key`, and none otherwise.
+    pub(crate) fn rows_for(&self, b: usize, key: u32) -> &[Heard] {
+        if self.key.get(b) == Some(&key) {
+            self.rows(b)
+        } else {
+            &[]
+        }
+    }
+
+    /// Block `b`'s rows, to write what orders none of them.
+    pub(crate) fn rows_mut(&mut self, b: usize) -> &mut [Heard] {
+        let len = self.rows(b).len();
+        let Some(start) = self.start(b) else {
+            return &mut [];
+        };
+        let end = start.saturating_add(len);
+        // E7: cannot miss: as `rows`
+        self.rows.get_mut(start..end).unwrap_or(&mut [])
+    }
+
+    /// Write `heard` into block `b`: into the row of its noise where there is one
+    /// ([`Heard::merged`]), and otherwise beside the rest, the lowest by
+    /// [`Heard::rank`] of a full block and `heard` making way. Answers whether one
+    /// did.
+    pub(crate) fn write(&mut self, b: usize, heard: Heard) -> bool {
+        let rows = self.rows(b);
+        let len = rows.len();
+        let place = rows.binary_search_by_key(&heard.noise, |row| row.noise);
+        if let Ok(at) = place {
+            if let Some(row) = self.rows_mut(b).get_mut(at) {
+                *row = row.merged(heard);
+            }
+            return false;
+        }
+        let full = len >= crate::math::index::row(self.room);
+        if full {
+            let lowest = rows
+                .iter()
+                .enumerate()
+                // item 62: the rank ends in the noise's number, unique within a block
+                .min_by_key(|(_, row)| row.rank())
+                .map(|(at, row)| (at, row.rank()));
+            match lowest {
+                Some((at, rank)) if rank < heard.rank() => self.remove(b, at),
+                _ => return true,
+            }
+        }
+        let at = self.rows(b).partition_point(|row| row.noise < heard.noise);
+        if let Some(n) = self.len.get_mut(b) {
+            *n = n.saturating_add(1);
+        }
+        if let Some(tail) = self.rows_mut(b).get_mut(at..) {
+            tail.rotate_right(1);
+            if let Some(slot) = tail.first_mut() {
+                *slot = heard;
+            }
+        }
+        full
+    }
+
+    /// Take the row at place `at` out of block `b`.
+    fn remove(&mut self, b: usize, at: usize) {
+        if let Some(tail) = self.rows_mut(b).get_mut(at..)
+            && !tail.is_empty()
+        {
+            tail.rotate_left(1);
+            if let Some(n) = self.len.get_mut(b) {
+                *n = n.saturating_sub(1);
+            }
+        }
+    }
+
+    /// Drop every row of block `b` that `gone` names.
+    pub(crate) fn forget(&mut self, b: usize, gone: impl Fn(&Heard) -> bool) {
+        let mut at: usize = 0;
+        while let Some(row) = self.rows(b).get(at) {
+            if gone(row) {
+                self.remove(b, at);
+            } else {
+                at = at.saturating_add(1);
+            }
+        }
+    }
+
+    /// Nothing while every block is empty, and otherwise the tag, how many hold
+    /// anything, and for each in block order its index, its key and its rows.
+    fn encode(&self, enc: &mut Enc, tag: u8) {
+        let held = || (0..self.blocks()).filter(|b| !self.rows(*b).is_empty());
+        let blocks = held().count();
+        if blocks == 0 {
+            return;
+        }
+        enc.u8(tag);
+        enc.len(count(blocks));
+        for b in held() {
+            enc.u32(count(b));
+            // E7: cannot miss: the table holds block `b`
+            enc.u32(self.key.get(b).copied().unwrap_or(NO_KEY));
+            let rows = self.rows(b);
+            enc.len(count(rows.len()));
+            for row in rows {
+                enc.u32(row.noise);
+                enc.u8(row.source.raw());
+                enc.u8(row.made_by.id());
+                enc.u8(row.sounds_like.id());
+                for word in row.patch.words() {
+                    enc.u64(word);
+                }
+                enc.u8(row.strength.id());
+                enc.u32(row.first);
+                enc.u32(row.last);
+                enc.u32(row.told);
+                enc.bool(row.announced);
+            }
+        }
+    }
+}
+
+/// When guns fired from one square: the last tick, and the stretches of
+/// [`FiredBlocks::span`] ticks it was fired from in, a bit each, the last tick's
+/// stretch the lowest bit and each older one a bit higher.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+struct When {
+    last: u32,
+    stretches: u64,
+}
+
+/// The stretch of `span` ticks `tick` is in.
+fn stretch(tick: u32, span: u32) -> u32 {
+    // E7: cannot miss: `reserve` states a span of at least one tick
+    tick.checked_div(span).unwrap_or(tick)
+}
+
+impl When {
+    /// Both, whichever way round.
+    fn joined(self, other: When, span: u32) -> When {
+        let (early, late) = if self.last <= other.last {
+            (self, other)
+        } else {
+            (other, self)
+        };
+        let apart = stretch(late.last, span).saturating_sub(stretch(early.last, span));
+        // E7: rule: a stretch 64 before the last is past every memory
+        let older = early.stretches.checked_shl(apart).unwrap_or(0);
+        When {
+            last: late.last,
+            stretches: late.stretches | older,
+        }
+    }
+
+    /// Whether a match at `tick` can hold it: the last tick's stretch is one, and none
+    /// is before the match began.
+    fn can_be(self, tick: u32, span: u32) -> bool {
+        let before = self
+            .stretches
+            .checked_shr(stretch(self.last, span).saturating_add(1));
+        self.last <= tick && self.stretches & 1 == 1 && before.is_none_or(|before| before == 0)
+    }
+
+    /// Whether a gun fired while `heard` was, or within a round of it: to the tick
+    /// at the last shot, and to the stretch before that.
+    fn meets(self, heard: &Heard, span: u32) -> bool {
+        let first = heard.first.saturating_sub(ROUND_TICKS.saturating_sub(1));
+        let until = heard.last.saturating_add(ROUND_TICKS.saturating_sub(1));
+        if self.last < first {
+            return false;
+        }
+        if self.last <= until {
+            return true;
+        }
+        let newest = stretch(self.last, span);
+        let (oldest, newer) = (
+            newest.saturating_sub(stretch(first, span)),
+            newest.saturating_sub(stretch(until, span)),
+        );
+        (newer..=oldest.min(63)).any(|back| {
+            self.stretches
+                .checked_shr(back)
+                .is_some_and(|stretches| stretches & 1 == 1)
+        })
+    }
+}
+
+/// The squares one holder's own guns fired from, and when.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Fired {
+    squares: Patch,
+    /// By square; read only for the squares held.
+    when: [When; SQUARES],
+    /// [`FiredBlocks::span`] of the blocks it was read from.
+    span: u32,
+}
+
+impl Fired {
+    /// No square.
+    pub(crate) const NONE: Fired = Fired {
+        squares: Patch::EMPTY,
+        when: [When {
+            last: 0,
+            stretches: 0,
+        }; SQUARES],
+        span: 1,
+    };
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.squares.is_empty()
+    }
+
+    fn when(&self, square: Square) -> Option<When> {
+        self.squares
+            .holds(square)
+            .then(|| self.when.get(usize::from(square.raw())).copied())
+            .flatten()
+    }
+
+    /// Whether it accounts for `heard`: a gun of the holder's fired from its very
+    /// square while it was heard, or within a round of it ([`When::meets`]). The
+    /// holder takes the noise for its own then, whoever else fired there.
+    pub(crate) fn accounts_for(&self, heard: &Heard) -> bool {
+        self.when(heard.source)
+            .is_some_and(|when| when.meets(heard, self.span))
+    }
+}
+
+/// Each holder's [`Fired`], a block a holder. It cannot be full.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct FiredBlocks {
+    /// Each block's key, as [`HeardBlocks`]'.
+    key: Reserved<u32>,
+    /// The squares each block holds.
+    squares: Reserved<Patch>,
+    /// 256 a block, by square; written and read only for the squares held.
+    when: Reserved<When>,
+    /// The ticks of a stretch ([`When`]): 63 of them cover the longest any row
+    /// needs a shot remembered for.
+    span: u32,
+}
+
+impl FiredBlocks {
+    /// The hash tags, after [`HeardBlocks::SEAT_HASH_TAG`].
+    pub const GROUP_HASH_TAG: u8 = 67;
+    /// See [`FiredBlocks::GROUP_HASH_TAG`].
+    pub const UNIT_HASH_TAG: u8 = 68;
+    /// See [`FiredBlocks::GROUP_HASH_TAG`].
+    pub const SEAT_HASH_TAG: u8 = 69;
+
+    /// Room for `blocks` blocks, each shot remembered for `memory` ticks.
+    fn reserve(&mut self, blocks: u32, memory: u32) {
+        self.span = memory.div_ceil(63).max(1);
+        let n = crate::math::index::row(blocks);
+        let ticks = n.saturating_mul(SQUARES);
+        self.key.reserve_total(n);
+        self.squares.reserve_total(n);
+        self.when.reserve_total(ticks);
+        self.key.resize(n, NO_KEY);
+        self.squares.resize(n, Patch::EMPTY);
+        self.when.resize(ticks, When::default());
+    }
+
+    /// Empty block `b` and keep it for `key`.
+    pub(crate) fn reset(&mut self, b: usize, key: u32) {
+        if let (Some(k), Some(squares)) = (self.key.get_mut(b), self.squares.get_mut(b)) {
+            *k = key;
+            *squares = Patch::EMPTY;
+        }
+    }
+
+    /// Keep block `b` for `key`, emptying it first if it was kept for anyone else.
+    pub(crate) fn claim(&mut self, b: usize, key: u32) {
+        if self.key.get(b) != Some(&key) {
+            self.reset(b, key);
+        }
+    }
+
+    fn slot(b: usize, square: Square) -> usize {
+        b.saturating_mul(SQUARES)
+            .saturating_add(usize::from(square.raw()))
+    }
+
+    /// When block `b` holds that `square` was fired from.
+    fn when(&self, b: usize, square: Square) -> Option<When> {
+        self.squares
+            .get(b)
+            .filter(|squares| squares.holds(square))
+            .and_then(|_| self.when.get(FiredBlocks::slot(b, square)).copied())
+    }
+
+    /// A gun of block `b`'s holder fired from `square` at `tick`.
+    pub(crate) fn mark(&mut self, b: usize, square: Square, tick: u32) {
+        let once = When {
+            last: tick,
+            stretches: 1,
+        };
+        self.join(b, square, once);
+    }
+
+    fn join(&mut self, b: usize, square: Square, when: When) {
+        let joined = match self.when(b, square) {
+            Some(held) => held.joined(when, self.span),
+            None => when,
+        };
+        if let (Some(squares), Some(slot)) = (
+            self.squares.get_mut(b),
+            self.when.get_mut(FiredBlocks::slot(b, square)),
+        ) {
+            *squares = squares.joined(Patch::only(square));
+            *slot = joined;
+        }
+    }
+
+    /// What block `b` holds while it is kept for `key`, and nothing otherwise.
+    pub(crate) fn of(&self, b: usize, key: u32) -> Fired {
+        let mut fired = Fired {
+            span: self.span,
+            ..Fired::NONE
+        };
+        if self.key.get(b) == Some(&key) {
+            for square in self.held(b) {
+                if let (Some(slot), Some(when)) = (
+                    fired.when.get_mut(usize::from(square.raw())),
+                    self.when(b, square),
+                ) {
+                    *slot = when;
+                    fired.squares = fired.squares.joined(Patch::only(square));
+                }
+            }
+        }
+        fired
+    }
+
+    /// The squares block `b` holds, ascending.
+    fn held(&self, b: usize) -> impl Iterator<Item = Square> + use<> {
+        // E7: rule: a block past the table holds none
+        self.squares.get(b).copied().unwrap_or_default().squares()
+    }
+
+    /// Take `fired` into block `b`.
+    pub(crate) fn take_in(&mut self, b: usize, fired: &Fired) {
+        for square in fired.squares.squares() {
+            if let Some(when) = fired.when(square) {
+                self.join(b, square, when);
+            }
+        }
+    }
+
+    /// Forget every square last fired from before `since`.
+    fn forget_before(&mut self, since: u32) {
+        for b in 0..self.key.len() {
+            for square in self.held(b) {
+                if self.when(b, square).is_some_and(|when| when.last < since)
+                    && let Some(squares) = self.squares.get_mut(b)
+                {
+                    *squares = squares.without(square);
+                }
+            }
+        }
+    }
+
+    /// As [`HeardBlocks::encode`]: each held square and when, for a row.
+    fn encode(&self, enc: &mut Enc, tag: u8) {
+        let held =
+            || (0..self.key.len()).filter(|b| self.squares.get(*b).is_some_and(|s| !s.is_empty()));
+        let blocks = held().count();
+        if blocks == 0 {
+            return;
+        }
+        enc.u8(tag);
+        enc.len(count(blocks));
+        for b in held() {
+            enc.u32(count(b));
+            // E7: cannot miss: the table holds block `b`
+            enc.u32(self.key.get(b).copied().unwrap_or(NO_KEY));
+            enc.len(count(self.held(b).count()));
+            for square in self.held(b) {
+                enc.u8(square.raw());
+                // E7: cannot miss: a square the block holds has its ticks
+                let when = self.when(b, square).unwrap_or_default();
+                enc.u32(when.last);
+                enc.u64(when.stretches);
+            }
+        }
+    }
+}
+
+/// The rooms of the tables ([`EarTables::new`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct EarRooms {
+    /// The seats of the match.
+    pub seats: u32,
+    /// The beacon table's rows.
+    pub beacons: u32,
+    /// The unit table's rows.
+    pub units: u32,
+    /// Rows a unit keeps: `sensing.unit_ear_room`.
+    pub of_a_unit: u32,
+    /// Rows a group keeps: `sensing.group_ear_room`.
+    pub of_a_group: u32,
+    /// Rows a seat keeps: `sensing.seat_ear_room`.
+    pub of_a_seat: u32,
+    /// The ticks a holder remembers a shot of its own for.
+    pub fired_memory: u32,
+}
+
+/// One noise of the round, as every ear listens for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Sounding {
+    pub(crate) noise: Noise,
+    /// Where it is heard from: over the square's middle column.
+    pub(crate) from: crate::sight::line::End,
+}
+
+/// Every holder's rows and squares, the board, and the scratch that moves them.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct EarTables {
+    pub(crate) board: NoiseBoard,
+    /// The groups', a block a naming Stake's row.
+    pub(crate) groups: HeardBlocks,
+    /// The units', a block a unit row.
+    pub(crate) units: HeardBlocks,
+    /// The seats', a block a seat.
+    pub(crate) seats: HeardBlocks,
+    pub(crate) fired_groups: FiredBlocks,
+    pub(crate) fired_units: FiredBlocks,
+    pub(crate) fired_seats: FiredBlocks,
+    /// Scratch, empty between ticks: the round's noises.
+    pub(crate) soundings: Reserved<Sounding>,
+    /// Scratch: the rows one report or one hand-off moves.
+    pub(crate) moved: Reserved<Heard>,
+    /// Scratch: the rows a pass that re-forms the groups gathered, each with the
+    /// holder it is for, as `World::regroup` packs one.
+    pub(crate) gather: Reserved<(u32, Heard)>,
+    /// Scratch: as `gather`, the squares fired from.
+    pub(crate) gather_fired: Reserved<(u32, Fired)>,
+}
+
+impl EarTables {
+    /// Tables of `rooms`, nobody having heard anything.
+    #[must_use]
+    pub fn new(rooms: EarRooms) -> EarTables {
+        let mut tables = EarTables::default();
+        tables.reserve(rooms);
+        tables
+    }
+
+    /// The rooms [`EarTables::new`] gives, kept for what is held.
+    pub fn reserve(&mut self, rooms: EarRooms) {
+        self.board.reserve();
+        self.groups.reserve(rooms.beacons, rooms.of_a_group);
+        self.units.reserve(rooms.units, rooms.of_a_unit);
+        self.seats.reserve(rooms.seats, rooms.of_a_seat);
+        self.fired_groups.reserve(rooms.beacons, rooms.fired_memory);
+        self.fired_units.reserve(rooms.units, rooms.fired_memory);
+        self.fired_seats.reserve(rooms.seats, rooms.fired_memory);
+        self.soundings.reserve_total(SQUARES);
+        let widest = rooms.of_a_seat.max(rooms.of_a_group).max(rooms.of_a_unit);
+        self.moved.reserve_total(crate::math::index::row(widest));
+        // At most one source a Stake that a new group holds, and so a beacon row's
+        // worth of whole blocks.
+        self.gather.reserve_total(crate::math::index::row(
+            rooms.beacons.saturating_mul(widest),
+        ));
+        self.gather_fired
+            .reserve_total(crate::math::index::row(rooms.beacons));
+    }
+
+    /// The groups' rows, a block a naming Stake's row.
+    #[must_use]
+    pub const fn groups(&self) -> &HeardBlocks {
+        &self.groups
+    }
+
+    /// The units' rows, a block a unit row.
+    #[must_use]
+    pub const fn units(&self) -> &HeardBlocks {
+        &self.units
+    }
+
+    /// The seats' rows, a block a seat.
+    #[must_use]
+    pub const fn seats(&self) -> &HeardBlocks {
+        &self.seats
+    }
+
+    /// The squares that fire now.
+    #[must_use]
+    pub const fn board(&self) -> &NoiseBoard {
+        &self.board
+    }
+
+    /// Forget every row last heard before `rows`, and every square last fired from
+    /// before `fired`.
+    pub(crate) fn forget_before(&mut self, rows: u32, fired: u32) {
+        for blocks in [&mut self.groups, &mut self.units, &mut self.seats] {
+            for b in 0..blocks.blocks() {
+                blocks.forget(b, |row| row.last < rows);
+            }
+        }
+        for blocks in [
+            &mut self.fired_groups,
+            &mut self.fired_units,
+            &mut self.fired_seats,
+        ] {
+            blocks.forget_before(fired);
+        }
+    }
+
+    /// The board, then each kind of holder's rows, then their squares: each
+    /// nothing while it holds nothing (decisions-log item 136's block rule).
+    pub fn encode(&self, enc: &mut Enc) {
+        self.board.encode(enc);
+        self.groups.encode(enc, HeardBlocks::GROUP_HASH_TAG);
+        self.units.encode(enc, HeardBlocks::UNIT_HASH_TAG);
+        self.seats.encode(enc, HeardBlocks::SEAT_HASH_TAG);
+        self.fired_groups.encode(enc, FiredBlocks::GROUP_HASH_TAG);
+        self.fired_units.encode(enc, FiredBlocks::UNIT_HASH_TAG);
+        self.fired_seats.encode(enc, FiredBlocks::SEAT_HASH_TAG);
+    }
+}
+
+/// One noise on the board as the snapshot carries it: its square, its number, the
+/// ticks of its first and last shot, and the seats an event told of it, a bit each.
+pub type NoiseRow = (u8, u32, u32, u32, u64);
+
+/// One square a holder's guns fired from as the snapshot carries it: the square, the
+/// last tick, and the stretches before it, a bit each.
+pub type FiredRow = (u8, u32, u64);
+
+/// One [`Heard`] as the snapshot carries it: its noise and that noise's square;
+/// what made it and what it sounds like ([`SoundKind::id`]); its patch's words; its
+/// [`Strength::id`]; the ticks of the first and last shot heard and of the first
+/// telling; and whether its seat was told it is tight.
+pub type HeardRow = (u32, u8, u8, u8, [u64; 4], u8, u32, u32, u32, bool);
+
+/// One kind of holder's blocks of `R` as the snapshot carries them, in block order,
+/// the ones that hold nothing left out: each block's index, its key and its rows.
+pub type BlockRows<R> = Vec<(u32, u32, Vec<R>)>;
+
+/// [`EarTables`] as the snapshot carries them.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct EarsFile {
+    /// The board, ascending by square.
+    pub board: Vec<NoiseRow>,
+    /// The number the next noise gets.
+    pub next: u32,
+    /// The groups' rows, each block's ascending by noise.
+    pub groups: BlockRows<HeardRow>,
+    /// The units'.
+    pub units: BlockRows<HeardRow>,
+    /// The seats'.
+    pub seats: BlockRows<HeardRow>,
+    /// The squares each group's guns fired from, ascending.
+    pub fired_groups: BlockRows<FiredRow>,
+    /// Each unit's.
+    pub fired_units: BlockRows<FiredRow>,
+    /// Each seat's.
+    pub fired_seats: BlockRows<FiredRow>,
+}
+
+/// A column of an [`EarsFile`] that no run writes, by its name.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct EarsRefused(pub &'static str);
+
+/// Whom a restore finds a block may be kept for: every id by its row.
+#[derive(Clone, Copy, Debug)]
+pub struct EarHolders<'a> {
+    /// The beacon table's ids.
+    pub beacons: &'a [u32],
+    /// The unit table's ids.
+    pub units: &'a [u32],
+    /// The tick of the save.
+    pub tick: u32,
+    /// `sensing.ear_tight_squares`.
+    pub tight: u32,
+}
+
+impl EarsFile {
+    /// `tables` as the snapshot carries them.
+    #[must_use]
+    pub fn of(tables: &EarTables) -> EarsFile {
+        let heard = |blocks: &HeardBlocks| {
+            (0..blocks.blocks())
+                .filter(|b| !blocks.rows(*b).is_empty())
+                .map(|b| {
+                    let rows = blocks.rows(b).iter().map(|row| {
+                        (
+                            row.noise,
+                            row.source.raw(),
+                            row.made_by.id(),
+                            row.sounds_like.id(),
+                            row.patch.words(),
+                            row.strength.id(),
+                            row.first,
+                            row.last,
+                            row.told,
+                            row.announced,
+                        )
+                    });
+                    // E7: cannot miss: the table holds block `b`
+                    let key = blocks.key.get(b).copied().unwrap_or(NO_KEY);
+                    (count(b), key, rows.collect())
+                })
+                .collect()
+        };
+        let fired = |blocks: &FiredBlocks| {
+            (0..blocks.key.len())
+                .filter(|b| blocks.squares.get(*b).is_some_and(|s| !s.is_empty()))
+                .map(|b| {
+                    let rows = blocks
+                        .held(b)
+                        .filter_map(|square| Some((square, blocks.when(b, square)?)))
+                        .map(|(square, when)| (square.raw(), when.last, when.stretches));
+                    // E7: cannot miss: the table holds block `b`
+                    let key = blocks.key.get(b).copied().unwrap_or(NO_KEY);
+                    (count(b), key, rows.collect())
+                })
+                .collect()
+        };
+        EarsFile {
+            board: tables
+                .board
+                .rows
+                .iter()
+                .map(|noise| {
+                    (
+                        noise.square.raw(),
+                        noise.number,
+                        noise.first,
+                        noise.last,
+                        noise.said,
+                    )
+                })
+                .collect(),
+            next: tables.board.next,
+            groups: heard(&tables.groups),
+            units: heard(&tables.units),
+            seats: heard(&tables.seats),
+            fired_groups: fired(&tables.fired_groups),
+            fired_units: fired(&tables.fired_units),
+            fired_seats: fired(&tables.fired_seats),
+        }
+    }
+
+    /// The tables of `rooms` that hold this.
+    ///
+    /// # Errors
+    ///
+    /// [`EarsRefused`] for what no run writes: rows out of order or twice, more
+    /// than a room, a block for no holder or an empty one, a kind or a strength
+    /// this build does not define, a number not yet given, ticks out of order or
+    /// not yet played, a patch that does not hold its noise's square, a noise with
+    /// two squares, and a telling where none was due.
+    pub fn restore(
+        &self,
+        rooms: EarRooms,
+        holders: EarHolders<'_>,
+    ) -> Result<EarTables, EarsRefused> {
+        let mut tables = EarTables::new(rooms);
+        // Every number met and its square: one noise has one.
+        let mut sources: Vec<(u32, u8)> = Vec::new();
+        tables
+            .board
+            .rows
+            .extend(self.board_rows(rooms.seats, holders.tick)?);
+        for noise in &tables.board.rows {
+            sources.push((noise.number, noise.square.raw()));
+        }
+        tables.board.next = self.next;
+        let seat_keys: Vec<u32> = (0..rooms.seats).collect();
+        for (file, blocks, keys, what) in [
+            (
+                &self.groups,
+                &mut tables.groups,
+                holders.beacons,
+                "ears_groups",
+            ),
+            (&self.units, &mut tables.units, holders.units, "ears_units"),
+            (&self.seats, &mut tables.seats, &seat_keys, "ears_seats"),
+        ] {
+            let refused = || EarsRefused(what);
+            let told = what == "ears_seats";
+            check_blocks(file, blocks.blocks(), keys).ok_or_else(refused)?;
+            for (b, key, rows) in file {
+                if rows.len() > crate::math::index::row(blocks.room) {
+                    return Err(refused());
+                }
+                let b = crate::math::index::row(*b);
+                blocks.reset(b, *key);
+                let mut after = None;
+                for row in rows {
+                    let heard = self
+                        .heard(row, holders.tick)
+                        .filter(|heard| after.is_none_or(|after| after < heard.noise))
+                        .filter(|heard| {
+                            !heard.announced || (told && heard.patch.count() <= holders.tight)
+                        })
+                        .ok_or_else(refused)?;
+                    after = Some(heard.noise);
+                    sources.push((heard.noise, heard.source.raw()));
+                    blocks.write(b, heard);
+                }
+            }
+        }
+        sources.sort_unstable();
+        let two = sources
+            .iter()
+            .zip(sources.iter().skip(1))
+            .any(|(a, b)| a.0 == b.0 && a.1 != b.1);
+        if two {
+            return Err(EarsRefused("ears_noise"));
+        }
+        for (file, blocks, keys, what) in [
+            (
+                &self.fired_groups,
+                &mut tables.fired_groups,
+                holders.beacons,
+                "ears_fired_groups",
+            ),
+            (
+                &self.fired_units,
+                &mut tables.fired_units,
+                holders.units,
+                "ears_fired_units",
+            ),
+            (
+                &self.fired_seats,
+                &mut tables.fired_seats,
+                &seat_keys,
+                "ears_fired_seats",
+            ),
+        ] {
+            let refused = || EarsRefused(what);
+            check_blocks(file, blocks.key.len(), keys).ok_or_else(refused)?;
+            for (b, key, rows) in file {
+                let b = crate::math::index::row(*b);
+                blocks.reset(b, *key);
+                let mut after = None;
+                for (square, last, stretches) in rows {
+                    let when = When {
+                        last: *last,
+                        stretches: *stretches,
+                    };
+                    if after.is_some_and(|after| after >= *square)
+                        || !when.can_be(holders.tick, blocks.span)
+                    {
+                        return Err(refused());
+                    }
+                    after = Some(*square);
+                    blocks.join(b, Square::from_raw(*square), when);
+                }
+            }
+        }
+        Ok(tables)
+    }
+
+    /// The board read back, for a match of `seats_of_match` seats saved at `tick`.
+    fn board_rows(&self, seats_of_match: u32, tick: u32) -> Result<Vec<Noise>, EarsRefused> {
+        // A tick gives a number to each square at most.
+        let given = u64::from(tick).saturating_add(1).saturating_mul(256);
+        if u64::from(self.next) > given {
+            return Err(EarsRefused("ears_board"));
+        }
+        let mut board: Vec<Noise> = Vec::new();
+        // The bits of the seats of the match.
+        let seats = (0..64)
+            .filter(|seat| u32::from(*seat) < seats_of_match)
+            .fold(0, |bits, seat| bits | seat_bit(seat));
+        for (square, number, first, last, said) in &self.board {
+            let after = board.last().map(|noise| noise.square.raw());
+            if after.is_some_and(|after| after >= *square)
+                || *number >= self.next
+                || first > last
+                || *last > tick
+                || said & !seats != 0
+            {
+                return Err(EarsRefused("ears_board"));
+            }
+            board.push(Noise {
+                square: Square::from_raw(*square),
+                number: *number,
+                first: *first,
+                last: *last,
+                said: *said,
+            });
+        }
+        Ok(board)
+    }
+
+    /// `row` read back, or `None` for one no run writes.
+    fn heard(&self, row: &HeardRow, tick: u32) -> Option<Heard> {
+        let (noise, source, made_by, sounds_like, words, strength, first, last, told, announced) =
+            *row;
+        let heard = Heard {
+            noise,
+            source: Square::from_raw(source),
+            made_by: SoundKind::from_id(made_by)?,
+            sounds_like: SoundKind::from_id(sounds_like)?,
+            patch: Patch::from_words(words),
+            strength: Strength::from_id(strength)?,
+            first,
+            last,
+            told,
+            announced,
+        };
+        let stands = noise < self.next
+            && heard.patch.holds(heard.source)
+            && first <= last
+            && last <= tick
+            && first <= told
+            && told <= tick;
+        stands.then_some(heard)
+    }
+}
+
+/// Whether `file`'s blocks are ones a table of `blocks` writes: ascending, each
+/// holding something, and each kept for the holder in its row, `keys` naming them.
+fn check_blocks<R>(file: &BlockRows<R>, blocks: usize, keys: &[u32]) -> Option<()> {
+    let mut after = None;
+    for (b, key, rows) in file {
+        let at = crate::math::index::row(*b);
+        let stands = after.is_none_or(|after| after < *b)
+            && at < blocks
+            && keys.get(at) == Some(key)
+            && !rows.is_empty();
+        if !stands {
+            return None;
+        }
+        after = Some(*b);
+    }
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heard(noise: u32, last: u32) -> Heard {
+        Heard {
+            noise,
+            source: Square::FIRST,
+            patch: Patch::only(Square::FIRST),
+            first: last,
+            last,
+            told: last,
+            ..BLANK
+        }
+    }
+
+    fn patch(squares: &[u8]) -> Patch {
+        squares.iter().fold(Patch::EMPTY, |patch, raw| {
+            patch.joined(Patch::only(Square::from_raw(*raw)))
+        })
+    }
+
+    /// Crossing, the better strength, the ends and the telling: none cares which
+    /// hearing came first.
+    #[test]
+    fn merging_is_the_same_in_every_order() {
+        let rows = [
+            (patch(&[0, 1, 2]), Strength::Faint, 10, 30, 31),
+            (patch(&[0, 2, 9]), Strength::Plain, 12, 40, 44),
+            (patch(&[0, 1, 2, 9]), Strength::Clear, 8, 9, 50),
+        ]
+        .map(|(patch, strength, first, last, told)| Heard {
+            patch,
+            strength,
+            first,
+            last,
+            told,
+            ..heard(4, 0)
+        });
+        let [a, b, c] = rows;
+        let whole = a.merged(b).merged(c);
+        for (one, two, three) in [(a, c, b), (b, a, c), (b, c, a), (c, a, b), (c, b, a)] {
+            assert_eq!(one.merged(two).merged(three), whole);
+            assert_eq!(one.merged(two.merged(three)), whole);
+        }
+        assert_eq!(whole.patch, patch(&[0, 2]));
+        assert_eq!((whole.first, whole.last, whole.told), (8, 40, 31));
+        assert_eq!(whole.merged(whole), whole);
+    }
+
+    /// In a full block the row last heard longest ago makes way, whatever order they
+    /// came in, and a row that would be the lowest is the one not kept.
+    #[test]
+    fn what_makes_way_is_the_oldest_and_is_counted() {
+        let rows = [(5, 50), (1, 10), (4, 40), (2, 20), (3, 30)].map(|(n, t)| heard(n, t));
+        for turn in 0..rows.len() {
+            let mut blocks = HeardBlocks::default();
+            blocks.reserve(2, 3);
+            blocks.reset(1, 7);
+            let mut dropped = 0;
+            for row in rows.iter().cycle().skip(turn).take(rows.len()) {
+                dropped += u32::from(blocks.write(1, *row));
+            }
+            let kept: Vec<u32> = blocks.rows_for(1, 7).iter().map(|row| row.noise).collect();
+            assert_eq!(kept, [3, 4, 5], "from {turn}");
+            assert_eq!(dropped, 2);
+            assert!(blocks.rows(0).is_empty() && blocks.rows_for(1, 8).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_square_keeps_its_number_until_it_is_silent_or_old() {
+        let mut board = NoiseBoard::default();
+        board.reserve();
+        let ends = (200, 1_200);
+        let number = |board: &NoiseBoard, raw: u8| {
+            let square = Square::from_raw(raw);
+            let held = board.rows().iter().find(|noise| noise.square == square);
+            held.map(|noise| noise.number)
+        };
+        // Numbered by the squares' order, not by who fired first.
+        assert_eq!(board.mark(patch(&[9, 3]), 0, ends), Ok(()));
+        assert_eq!((number(&board, 3), number(&board, 9)), (Some(0), Some(1)));
+        for tick in (100..1_200).step_by(100) {
+            assert_eq!(board.mark(patch(&[3]), tick, ends), Ok(()));
+        }
+        assert_eq!((number(&board, 3), number(&board, 9)), (Some(0), None));
+        assert_eq!(board.mark(patch(&[3]), 1_200, ends), Ok(()));
+        assert_eq!(number(&board, 3), Some(2), "a minute old");
+        assert_eq!(board.mark(patch(&[3]), 1_400, ends), Ok(()));
+        assert_eq!(number(&board, 3), Some(3), "ten seconds silent");
+        board.next = u32::MAX;
+        assert_eq!(board.mark(patch(&[4]), 1_401, ends), Err(NoisesSpent));
+    }
+
+    #[test]
+    fn a_holders_own_fire_accounts_for_a_round_and_no_more() {
+        let mut blocks = FiredBlocks::default();
+        blocks.reserve(1, 4_810);
+        blocks.reset(0, 0);
+        blocks.mark(0, Square::FIRST, 100);
+        let own = blocks.of(0, 0);
+        for (first, ours) in [(90, true), (109, true), (110, false)] {
+            assert_eq!(
+                own.accounts_for(&heard(1, first)),
+                ours,
+                "first heard at {first}"
+            );
+        }
+        assert!(blocks.of(0, 1).is_empty(), "kept for another");
+        blocks.mark(0, Square::FIRST, 60);
+        assert_eq!(
+            blocks.when(0, Square::FIRST).map(|when| when.last),
+            Some(100)
+        );
+        blocks.forget_before(101);
+        assert!(blocks.of(0, 0).is_empty());
+    }
+
+    /// Fire since does not account for what was heard before it, and fire on and off
+    /// accounts for each time it was heard, whichever order it was told in.
+    #[test]
+    fn a_holders_own_fire_is_told_from_an_earlier_strangers() {
+        for ticks in [[1_000, 2_000, 4_000], [4_000, 1_000, 2_000]] {
+            let mut blocks = FiredBlocks::default();
+            blocks.reserve(2, 4_810);
+            blocks.reset(0, 0);
+            blocks.reset(1, 0);
+            for tick in ticks {
+                blocks.mark(1, Square::FIRST, tick);
+                blocks.take_in(0, &blocks.of(1, 0));
+                blocks.reset(1, 0);
+            }
+            let own = blocks.of(0, 0);
+            for (at, ours) in [
+                (500, false),
+                (1_000, true),
+                (1_500, false),
+                (2_005, true),
+                (3_000, false),
+                (4_009, true),
+                (4_010, false),
+            ] {
+                assert_eq!(own.accounts_for(&heard(1, at)), ours, "heard at {at}");
+            }
+        }
+    }
+}

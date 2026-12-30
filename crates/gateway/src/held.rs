@@ -173,7 +173,8 @@ pub fn placing(event: &Event) -> Placing {
         | EventKind::SightingRefreshed
         | EventKind::HandReported
         | EventKind::CutFound
-        | EventKind::LossReported => Placing::Live,
+        | EventKind::LossReported
+        | EventKind::GunfireHeard => Placing::Live,
         EventKind::StakeEntered
         | EventKind::BookClean
         | EventKind::StakeSetApart

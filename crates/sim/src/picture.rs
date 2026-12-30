@@ -1266,6 +1266,8 @@ pub struct Pictures {
     pub(crate) parent: Reserved<u32>,
     /// Scratch: each beacon row's holder as this pass works it out.
     pub(crate) next: Reserved<u32>,
+    /// Scratch: the packed key of each holder a pass re-forms.
+    pub(crate) rebuilt: Reserved<u32>,
     /// Scratch: the looks gathered for each holder a pass re-forms, by the
     /// new holder's naming row (or [`HOLDER_SEAT`] with the seat beside it).
     pub(crate) gather: Reserved<(u32, Look)>,
@@ -1319,6 +1321,7 @@ impl Pictures {
             reach: Reserved::default(),
             parent: Reserved::default(),
             next: Reserved::default(),
+            rebuilt: Reserved::default(),
             gather: Reserved::default(),
             gather_struck: Reserved::default(),
             moved: Reserved::default(),
@@ -1358,6 +1361,7 @@ impl Pictures {
         self.reach.reserve_total(beacons);
         self.parent.reserve_total(beacons);
         self.next.reserve_total(beacons);
+        self.rebuilt.reserve_total(beacons);
         self.gather.reserve_total(gathered);
         self.gather_struck.reserve_total(gathered);
         let moved = crate::math::index::row(seat_room.max(unit_room));

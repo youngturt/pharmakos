@@ -746,6 +746,14 @@ gp.v1.RulesTable.Sensing
   news_room                    7   uint32
   unit_ground_room             8   uint32
   group_ground_room            9   uint32
+  gunfire_reach_voxels         10  uint32
+  gunfire_silence_ms           11  uint32
+  gunfire_anew_ms              12  uint32
+  ear_memory_ms                13  uint32
+  unit_ear_room                14  uint32
+  group_ear_room               15  uint32
+  seat_ear_room                16  uint32
+  ear_tight_squares            17  uint32
 
 gp.v1.RulesTable.StructureKind
   oneof: _idle_draw_kw
