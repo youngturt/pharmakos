@@ -98,14 +98,14 @@ fn best_of<'a>(rows: impl IntoIterator<Item = &'a Heard>) -> Result<Best, Error>
     Ok(best)
 }
 
-/// The rows `seat` is told as its own: what it holds, and in a Push what its
-/// commander hears itself.
+/// The rows `seat` is told as its own: what it holds, and in a Push crossed with what
+/// its commander hears itself in the field ([`World::seat_heard_with_commander`]).
 fn seat_rows(world: &World, seat: SeatId, told: Told) -> Vec<Heard> {
-    let mut rows = world.heard_by(Holder::Seat(seat)).to_vec();
-    if told != Told::Reported {
-        rows.extend(commander_hears(world, seat));
+    if told == Told::Reported {
+        world.heard_by(Holder::Seat(seat)).to_vec()
+    } else {
+        world.seat_heard_with_commander(seat)
     }
-    rows
 }
 
 /// What `seat` is told was heard, as of the tick `now`: what is heard now first,
@@ -171,33 +171,6 @@ pub(super) fn heard_by(
         )
     });
     Ok(rows)
-}
-
-/// What `seat`'s commander hears itself in the field.
-///
-/// Its list also holds what a Stake's group handed it as it left, and at a Stake
-/// it reads the group's: neither is told before that group reports, so the rows it
-/// was handed and those of a Stake out of touch are left out. A row it heard
-/// itself was told it within the round it was heard.
-fn commander_hears(world: &World, seat: SeatId) -> impl Iterator<Item = &Heard> {
-    let rows = match world.commander_of(seat) {
-        Some(commander) => world.unit_heard(commander),
-        // A seat out of the match has no commander, and it hears nothing.
-        None => &[][..],
-    };
-    let beacons = world.beacons();
-    let of_a_stake_out = beacons
-        .ids()
-        .iter()
-        .zip(beacons.seats())
-        .enumerate()
-        .filter(|(row, (_, owner))| {
-            **owner == seat.raw() && crate::own::stake_out(world, *row).is_some()
-        })
-        .any(|(_, (id, _))| world.beacon_heard(pharmakos_sim::tables::BeaconId::new(*id)) == rows);
-    let own = if of_a_stake_out { &[][..] } else { rows };
-    own.iter()
-        .filter(|row| row.told.saturating_sub(row.first) < ROUND_TICKS)
 }
 
 /// What every unit and Stake of `seat`'s holds, each holder's rows once: the Stakes of

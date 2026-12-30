@@ -289,7 +289,7 @@ it left with, until it hears.
 
 *Decided for M8's `ears1` (the owner can veto), under the ruling that guns are heard and prove nothing
 (`signals.md`; decisions-log item 396). The sum is `crates/sim/src/air.rs`'s. Survey reads a hearing from
-`ears2`, below; what a player is shown of one comes with `ears3`.*
+`ears2`, below; what a player is shown of one is `ears3`'s, in section 7.*
 
 - **A hearing is never confirmed, and names nobody.** It holds the squares the sound may have come from, of the
   256 the map is cut into, how well it was heard, when, and what it sounded like. It never says which gun, whose,
@@ -616,9 +616,11 @@ the cable's are built in `sense1b3-news`.
 - **What was heard has a list of its own** in every view (built in M8's `ears3`; decided, the owner can veto).
   A row is a patch of the map's squares, what it sounded like, how well it was heard at best, its age in
   steps and whether it was heard in the last ten seconds. It has no handle, owner, place or number.
-  - **Who is told:** the seat's own rows, and in a Push what its commander hears itself in the field. What
-    only another unit or a cut-off Stake heard is not there until it is told, unless the test switch is on,
-    which marks it. What a cut-off Stake's group handed the commander as it left waits for the Push's close.
+  - **Who is told:** the seat's own rows, and in a Push what its commander hears itself in the field
+    (`World::seat_heard_with_commander`). Guns that both hear are one row, as narrow as the two make it, and
+    guns the seat knows for its own are none. What only another unit or a cut-off Stake heard is not there
+    until it is told, unless the test switch is on, which marks it. What a cut-off Stake's group knows while
+    the commander stands there, or handed it as it left or as the Stake fell, waits for the Push's close.
   - **What the list gives away is only what its rows say.** Sounds of one patch are one row, whatever
     number there are, and the order is made of what is sent. A row gives no exact age, and the ten seconds
     are the silence that ends a noise (`sensing.gunfire_silence_ms`), because the time between shots would

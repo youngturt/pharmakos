@@ -2297,7 +2297,7 @@ fn switch_strays(path: &str, text: &str) -> Vec<String> {
         let ears = ([
             "unit_heard",
             "beacon_heard",
-            "commander_hears",
+            "seat_heard_with_commander",
             "machines_hold",
         ]
         .iter()

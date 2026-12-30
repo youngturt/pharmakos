@@ -23,6 +23,8 @@ use pharmakos_gateway::scopes::{Scope, ScopeSet};
 use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::token::{Subject, Token};
 use pharmakos_proto::json::{Json, base64};
+use pharmakos_sim::air::Patch;
+use pharmakos_sim::ears::{Heard, ROUND_TICKS};
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Damage;
@@ -477,6 +479,165 @@ fn what_the_commander_hears_is_sent_as_it_happens() {
     );
 }
 
+/// The reader's Stake at `at`.
+fn mine_at(world: &World, [x, y]: [i32; 2]) -> BeaconId {
+    let (beacons, to) = (world.beacons(), on(world, [x, y]));
+    let row = (0..beacons.ids().len())
+        .find(|row| {
+            let at = beacons.positions()[*row];
+            beacons.seats()[*row] == ME.raw() && at[..2] == to[..2]
+        })
+        .expect("a Stake there");
+    BeaconId::new(beacons.ids()[row])
+}
+
+/// What the reader's commander knows was heard, its Stake's group's while it stands
+/// at one.
+fn commanders(surface: &Surface) -> &[Heard] {
+    let world = world_of(surface);
+    world.unit_heard(world.commander_of(ME).expect("a commander"))
+}
+
+/// A Stake on no cable falls a moment after it first heard the guns: what it handed
+/// the commander, however young, waits for the Push's close.
+#[test]
+fn what_a_falling_stake_handed_the_commander_waits() {
+    let (mut surface, mut fallen) = scene(Ears::ToldAtTheClose, (ONE, OTHER), &[FIELD]);
+    let token = seat_token(&mut surface, 0);
+    let post = mine_at(world_of(&surface), [FIELD[0] - OFF, FIELD[1]]);
+    assert!(surface.begin_push().expect("a hosted match"));
+    for _ in 0..A_WHILE {
+        if !world_of(&surface).beacon_heard(post).is_empty() {
+            break;
+        }
+        step(&mut surface, 1);
+    }
+    assert_eq!(world_of(&surface).beacon_heard(post).len(), 1);
+    // The guns with it, so that the commander hears nothing more of them itself.
+    fallen.push(DamageTarget::Beacon(post));
+    silence(&mut surface, &fallen);
+    step(&mut surface, 1);
+    assert!(
+        world_of(&surface).beacon_heard(post).is_empty(),
+        "the Stake fell"
+    );
+    let handed = commanders(&surface);
+    assert_eq!(handed.len(), 1, "{handed:?}");
+    assert!(
+        handed[0].told - handed[0].first < ROUND_TICKS,
+        "no later than what it heard itself would be: {handed:?}"
+    );
+    for _ in 0..30 {
+        assert!(heard(&mut surface, &token).is_empty());
+        step(&mut surface, 1);
+    }
+    to_the_recap(&mut surface);
+    assert_eq!(heard(&mut surface, &token).len(), 1, "told at the close");
+}
+
+/// At a Stake on no cable the commander knows what the Stake's group does, and the
+/// seat is not told it until the Push closes.
+#[test]
+fn a_commander_at_a_stake_out_of_touch_tells_nothing_yet() {
+    let ears = Ears::ToldAtTheClose;
+    let mut surface = pushed(ears, (ONE, OTHER), &[FIELD], A_WHILE);
+    let token = seat_token(&mut surface, 0);
+    assert_eq!(commanders(&surface).len(), 1, "the scene");
+    assert!(heard(&mut surface, &token).is_empty());
+    to_the_recap(&mut surface);
+    assert_eq!(heard(&mut surface, &token).len(), 1);
+}
+
+/// One row of the wire's, for `patch`.
+fn as_sent(patch: Patch) -> Vec<u8> {
+    (patch.words().iter())
+        .flat_map(|word| word.to_le_bytes())
+        .collect()
+}
+
+/// Guns that the seat and its commander both hear are one row, as narrow as the two
+/// make it together.
+#[test]
+fn guns_the_seat_and_its_commander_hear_are_one_row() {
+    let mut surface = edited_from(&hosted(3, PUSH_MS, 3), PUSH_MS, |world| {
+        set_ears(world, Ears::OnePost);
+        let commander = world.commander_of(ME).expect("a commander");
+        let out = on(world, [FIELD[0], FIELD[1] - OFF]);
+        assert!(world.place_unit_directly(commander, out));
+        fight(world, (ONE, OTHER), FIELD);
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    assert!(surface.begin_push().expect("a hosted match"));
+    step(&mut surface, A_WHILE);
+    let token = seat_token(&mut surface, 0);
+    let seats = world_of(&surface).heard_by(Holder::Seat(ME));
+    let its = commanders(&surface);
+    assert_eq!((seats.len(), its.len()), (1, 1), "the scene");
+    assert_ne!(seats[0].patch, its[0].patch, "the scene");
+    let both = seats[0].patch.crossed(its[0].patch);
+    let rows = heard(&mut surface, &token);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(squares_of(&rows[0]), as_sent(both));
+}
+
+/// The seat knows its own gun beside its core for its own, so what the commander hears
+/// of it in the field is not shown.
+#[test]
+fn the_seats_own_gun_is_not_shown_for_the_commanders_hearing_it() {
+    let mut surface = edited_from(&hosted(3, PUSH_MS, 3), PUSH_MS, |world| {
+        set_ears(world, Ears::Commander);
+        let [gun_home, _] = fight(world, (ME, OTHER), FIELD);
+        let DamageTarget::Beacon(gun_home) = gun_home else {
+            panic!("a fight's first is its Stake");
+        };
+        assert!(world.lay_cable_directly(ME, core(world, ME), gun_home));
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    assert!(surface.begin_push().expect("a hosted match"));
+    step(&mut surface, A_WHILE);
+    let token = seat_token(&mut surface, 0);
+    assert_eq!(commanders(&surface).len(), 1, "it hears it");
+    assert!(
+        world_of(&surface).heard_by(Holder::Seat(ME)).is_empty(),
+        "and the seat knows whose it is"
+    );
+    let rows = heard(&mut surface, &token);
+    assert!(rows.is_empty(), "{rows:?}");
+}
+
+/// A commander whose Stake, in touch, falls beside it goes on showing what it hears of
+/// the same guns: the seat was told all that the Stake handed it.
+#[test]
+#[ignore = "waits for ears2's fix, by which a Stake in touch marks nothing it hands over"]
+fn a_commander_leaving_a_stake_in_touch_goes_on_telling() {
+    let mut surface = edited_from(&hosted(3, LONG_PUSH_MS, 3), LONG_PUSH_MS, |world| {
+        set_ears(world, Ears::ToldAtTheClose);
+        let post = mine_at(world, [FIELD[0] - OFF, FIELD[1]]);
+        assert!(world.lay_cable_directly(ME, core(world, ME), post));
+        fight(world, (ONE, OTHER), FIELD);
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    let post = mine_at(world_of(&surface), [FIELD[0] - OFF, FIELD[1]]);
+    assert!(surface.begin_push().expect("a hosted match"));
+    step(&mut surface, A_WHILE);
+    let token = seat_token(&mut surface, 0);
+    let held = world_of(&surface).heard_by(Holder::Seat(ME));
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(commanders(&surface), held, "at the Stake");
+    silence(&mut surface, &[DamageTarget::Beacon(post)]);
+    step(&mut surface, 230);
+    // Nobody tells the seat any more, and its commander still hears them.
+    let tick = world_of(&surface).tick().raw();
+    let seats = world_of(&surface).heard_by(Holder::Seat(ME));
+    let its = commanders(&surface);
+    assert_eq!((seats.len(), its.len()), (1, 1), "the scene");
+    assert!(tick - seats[0].last > 200, "the scene: {seats:?}");
+    assert!(tick - its[0].last < 60, "the scene: {its:?}");
+    let rows = heard(&mut surface, &token);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].get("now"), Some(&Json::Bool(true)), "{rows:?}");
+}
+
 /// Two noises told are one sentence with one place, and no number but the square's and
 /// the clock's.
 #[test]
@@ -618,11 +779,7 @@ fn squares_of(row: &Json) -> Vec<u8> {
 /// spells their patches.
 fn in_hidden_order(surface: &Surface) -> Vec<Vec<u8>> {
     (world_of(surface).heard_by(Holder::Seat(ME)).iter())
-        .map(|row| {
-            (row.patch.words().iter())
-                .flat_map(|word| word.to_le_bytes())
-                .collect()
-        })
+        .map(|row| as_sent(row.patch))
         .collect()
 }
 

@@ -41,8 +41,9 @@ play back: the rules table is at revision 25 and the save's world has changed.
 - **Your machines hear guns they cannot see**, and place them roughly. Two that hear the same gunfire place it
   better than one. Your feed names the square once it is narrowed to a few ("Gunfire heard about square C6."),
   and never whose guns they were: it may be your own raid, out of touch. The recap says where you first heard
-  it, or that it was too rough to name a square, and the briefing lists the places you still hold. A place gets
-  narrower only as more machines hear the guns. Nothing ever fires on it.
+  it, or that it was too rough to name a square, and the briefing lists the places you still hold. In a
+  Push you are told at once what your commander hears in the field too. A place gets narrower only as more
+  machines hear the guns. Nothing ever fires on it.
 - **A Survey Stake's scout goes to look**, once, where gunfire was narrowed to a few squares, unless it knows of a
   gun on the way, could not be home before the Lull, or your own raid is fighting there. With nothing heard, scouts do
   what they did.

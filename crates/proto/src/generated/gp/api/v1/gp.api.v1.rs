@@ -4204,9 +4204,11 @@ pub struct GetViewResponse {
     #[prost(message, optional, tag="9")]
     pub seen_cells: ::core::option::Option<SeenCells>,
     /// Where the calling seat heard gunfire that it cannot account for (M8's
-    /// `ears3`; docs/design/sensing.md, section 3.6): what it was told, and, in a
-    /// Push, what its commander hears itself in the field. What only another unit
-    /// or a Stake out of touch heard is not here until it is reported. A row is a
+    /// `ears3`; docs/design/sensing.md, section 3.6): what it was told, crossed, in
+    /// a Push, with what its commander hears itself in the field, so guns that both
+    /// hear are one row. What only another unit or a Stake out of touch heard, and
+    /// what a Stake out of touch handed the commander, is not here until it is
+    /// reported. What the seat's own guns account for is not here either. A row is a
     /// patch of the map and never a contact: nothing is known of who fired, how
     /// many did, or with what, and no row says so.
     ///
