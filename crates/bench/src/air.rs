@@ -196,7 +196,7 @@ impl Rows {
                     let at = usize::try_from(left.trailing_zeros())
                         .map_err(|_| Error::Overflow("a square"))?;
                     left &= left - 1;
-                    let held = patches.get(at).map_or(0, |patch| patch.count());
+                    let held = patches.get(at).ok_or(Error::Overflow("a square"))?.count();
                     if held == 0 {
                         return Err(Error::Drift(
                             "two hearings of one sound crossed to nothing".to_owned(),
@@ -484,10 +484,10 @@ pub fn gate_load(root: &Path, seed: u64, segment_ms: i32) -> Result<(Listened, u
         let grid = grid_of(ground)?;
         for shot in world.shots() {
             let [x, y, _] = shot.at.map(pharmakos_sim::math::fixed::Fx::floor_voxels);
-            let square = i16::try_from(x)
-                .ok()
-                .zip(i16::try_from(y).ok())
-                .and_then(|(x, y)| grid.square_at(x, y))
+            let [x, y] = [i16::try_from(x), i16::try_from(y)];
+            let off = |_| Error::Overflow("a shot's place");
+            let square = grid
+                .square_at(x.map_err(off)?, y.map_err(off)?)
                 .ok_or_else(|| Error::Layout("a shot off the map".to_owned()))?;
             firing.insert(square);
             shots += 1;
@@ -591,7 +591,10 @@ pub fn ceiling(root: &Path, seed: u64) -> Result<[Listened; 2], Error> {
             ..*fire
         })
         .collect();
-    let open = |x: i32, y: i32| std::hint::black_box(stands(x, y)).clamp(1, 1);
+    let open = |x: i32, y: i32| {
+        std::hint::black_box(stands(x, y));
+        1
+    };
     Ok([
         measure(
             "the ceiling, on the ground".to_owned(),
@@ -769,10 +772,10 @@ pub fn listened_line(load: &Listened) -> String {
         let tenths = squares
             .zip(heard)
             .and_then(|(squares, heard)| (squares * 10).checked_div(heard));
-        tenths.map_or_else(
-            || "none".to_owned(),
-            |tenths| format!("{}.{}", tenths.div_euclid(10), tenths.rem_euclid(10)),
-        )
+        match tenths {
+            Some(tenths) => format!("{}.{}", tenths.div_euclid(10), tenths.rem_euclid(10)),
+            None => "none".to_owned(),
+        }
     };
     format!(
         "{}: {} ears, {} sounds, {pairs} pairs, {lines} lines of {columns} columns; heard {heard:?} \
