@@ -41,7 +41,8 @@ play back: the rules table is at revision 25 and the save's world has changed.
 - **Your machines hear guns they cannot see**, and place them roughly. Two that hear the same gunfire place it
   better than one. Your feed names the square once it is narrowed to a few ("Gunfire heard about square C6."),
   and never whose guns they were: it may be your own raid, out of touch. The recap says where you first heard
-  it, and the briefing lists the places you still hold. Nothing acts on it yet, and nothing ever fires on it.
+  it, or that it was too rough to name a square, and the briefing lists the places you still hold. A place gets
+  narrower only as more machines hear the guns. Nothing acts on it yet, and nothing ever fires on it.
 
 ### Radio Mast
 

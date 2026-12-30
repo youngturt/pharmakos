@@ -61,21 +61,51 @@ pub(super) struct HeardPatch {
 /// The best of the rows of one patch: the last tick any was heard, and how well.
 type Best = BTreeMap<(SoundKind, Patch), (u32, Strength)>;
 
-/// Take `row` into `best`.
+/// Take a row of `patch`, last heard at `last` as well as `strength`, into `best`.
 ///
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] for a patch of no square, which the sim never
 /// keeps: the square a sound came from is always in it.
-fn take_in(best: &mut Best, row: &Heard) -> Result<(), Error> {
-    if row.patch.is_empty() {
+fn take_in(
+    best: &mut Best,
+    (kind, patch): (SoundKind, Patch),
+    (last, strength): (u32, Strength),
+) -> Result<(), Error> {
+    if patch.is_empty() {
         return Err(Error::internal("a sound was heard from no square"));
     }
-    let of = (row.last, row.strength);
-    best.entry((row.sounds_like, row.patch))
-        .and_modify(|held| *held = (held.0.max(of.0), held.1.max(of.1)))
-        .or_insert(of);
+    best.entry((kind, patch))
+        .and_modify(|held| *held = (held.0.max(last), held.1.max(strength)))
+        .or_insert((last, strength));
     Ok(())
+}
+
+/// The best of `rows`.
+///
+/// # Errors
+///
+/// As [`take_in`].
+fn best_of<'a>(rows: impl IntoIterator<Item = &'a Heard>) -> Result<Best, Error> {
+    let mut best = Best::new();
+    for row in rows {
+        take_in(
+            &mut best,
+            (row.sounds_like, row.patch),
+            (row.last, row.strength),
+        )?;
+    }
+    Ok(best)
+}
+
+/// The rows `seat` is told as its own: what it holds, and in a Push what its
+/// commander hears itself.
+fn seat_rows(world: &World, seat: SeatId, told: Told) -> Vec<Heard> {
+    let mut rows = world.heard_by(Holder::Seat(seat)).to_vec();
+    if told != Told::Reported {
+        rows.extend(commander_hears(world, seat));
+    }
+    rows
 }
 
 /// What `seat` is told was heard, as of the tick `now`: what is heard now first,
@@ -91,17 +121,9 @@ pub(super) fn heard_by(
     now: Tick,
     told: Told,
 ) -> Result<Vec<HeardPatch>, Error> {
-    let mut reported = Best::new();
-    for row in world.heard_by(Holder::Seat(seat)) {
-        take_in(&mut reported, row)?;
-    }
-    if told != Told::Reported {
-        for row in commander_hears(world, seat) {
-            take_in(&mut reported, row)?;
-        }
-    }
-    // A noise is one until its square is silent this long, so that is how long it is
-    // heard now. A shorter while would come and go between the shots of a slow gun,
+    let reported = best_of(&seat_rows(world, seat, told))?;
+    // A noise is one until its square is silent this long, so for this long it was
+    // heard "now". A shorter while would come and go between the shots of a slow gun,
     // and tell it from a quick one.
     let silence = world.rules().sensing().gunfire_silence_ticks.get();
     let of = |(key, held): (&(SoundKind, Patch), &(u32, Strength)), unreported| {
@@ -119,15 +141,16 @@ pub(super) fn heard_by(
         .map(|row| of(row, false))
         .collect::<Result<Vec<HeardPatch>, Error>>()?;
     if told == Told::Everything {
-        let mut unreported = Best::new();
-        for row in machines_hold(world, seat) {
-            take_in(&mut unreported, row)?;
-        }
-        for row in &unreported {
+        for row in &best_of(machines_hold(world, seat))? {
             let row = of(row, true)?;
-            // What the seat was told as fresh and as well is no news.
+            // One no narrower, fresher or better heard than a patch the seat was told
+            // that it shares a square with is taken for the same sound, as a scout's
+            // older copy is. Nobody can say that it is: another sound close by, which
+            // the seat was not told of, is left out with it.
             let known = rows.iter().any(|told| {
-                (told.kind, told.patch) == (row.kind, row.patch)
+                told.kind == row.kind
+                    && !told.patch.crossed(row.patch).is_empty()
+                    && told.patch.count() <= row.patch.count()
                     && told.now >= row.now
                     && told.step <= row.step
                     && told.strength >= row.strength
@@ -177,16 +200,24 @@ fn commander_hears(world: &World, seat: SeatId) -> impl Iterator<Item = &Heard> 
         .filter(|row| row.told.saturating_sub(row.first) < ROUND_TICKS)
 }
 
-/// What every unit and Stake of `seat`'s holds.
+/// What every unit and Stake of `seat`'s holds, each holder's rows once: the Stakes of
+/// a group and the units at them all read the group's.
 fn machines_hold(world: &World, seat: SeatId) -> impl Iterator<Item = &Heard> {
     let (units, beacons) = (world.units(), world.beacons());
     let of_units = (units.ids().iter().zip(units.seats()))
         .filter(move |(_, owner)| **owner == seat.raw())
-        .flat_map(|(id, _)| world.unit_heard(pharmakos_sim::tables::UnitId::new(*id)));
+        .map(|(id, _)| world.unit_heard(pharmakos_sim::tables::UnitId::new(*id)));
     let of_stakes = (beacons.ids().iter().zip(beacons.seats()))
         .filter(move |(_, owner)| **owner == seat.raw())
-        .flat_map(|(id, _)| world.beacon_heard(pharmakos_sim::tables::BeaconId::new(*id)));
-    of_units.chain(of_stakes)
+        .map(|(id, _)| world.beacon_heard(pharmakos_sim::tables::BeaconId::new(*id)));
+    let mut holders: Vec<&[Heard]> = Vec::new();
+    for rows in of_units.chain(of_stakes) {
+        // One holder's rows are one slice, wherever they are read from.
+        if !rows.is_empty() && !holders.iter().any(|held| std::ptr::eq(*held, rows)) {
+            holders.push(rows);
+        }
+    }
+    holders.into_iter().flatten()
 }
 
 /// A patch as the wire writes it: a bit a square, the lowest first.
@@ -227,8 +258,9 @@ impl HeardPatch {
 }
 
 /// The briefing's sentence of what `seat` heard and still holds, or `None` where
-/// it holds nothing: in a Lull, whose rows are all reported. A page of them, two
-/// that read the same said once.
+/// it holds nothing: in a Lull, whose rows are all reported. A page of them, each
+/// place once, as it was last heard: two rows of one place are two noises, and saying
+/// both would count them.
 ///
 /// # Errors
 ///
@@ -239,15 +271,26 @@ pub(super) fn briefing_line(
     now: Tick,
 ) -> Result<Option<String>, Error> {
     let tight = world.rules().sensing().ear_tight_squares.get();
+    let (listed, more) = study_page(places_said(
+        &heard_by(world, seat, now, Told::Reported)?,
+        tight,
+    ));
+    Ok(strings::briefing_heard(&listed, more))
+}
+
+/// The briefing's words for `rows`, freshest first: each place once, by the first row
+/// there.
+fn places_said(rows: &[HeardPatch], tight: u32) -> Vec<String> {
+    let mut places: Vec<String> = Vec::new();
     let mut said: Vec<String> = Vec::new();
-    for row in heard_by(world, seat, now, Told::Reported)? {
-        let words = strings::heard_patch(row.patch, tight, row.strength, row.step);
-        if !said.contains(&words) {
-            said.push(words);
+    for row in rows {
+        let place = strings::heard_place(row.patch, tight);
+        if !places.contains(&place) {
+            said.push(strings::heard_patch(&place, row.strength, row.step));
+            places.push(place);
         }
     }
-    let (listed, more) = study_page(said);
-    Ok(strings::briefing_heard(&listed, more))
+    said
 }
 
 /// The square a `gunfire_heard` event names.
@@ -267,12 +310,15 @@ pub(super) fn square_of(event: &Event) -> Result<Square, Error> {
 }
 
 /// Both times of a `gunfire_heard` line, told at `at_ms`, where its seat was told
-/// more than a round of listening after the last shot heard; `None` for one told
+/// a round of listening or more after the last shot heard; `None` for one told
 /// as it is heard, and for every other kind.
 ///
 /// The event does not carry when, so it is read off the seat's own row: a tight
-/// patch with that square for its middle, as the event names one. Of two, the one
-/// heard last.
+/// patch with that square for its middle, as the event names one, and first told this
+/// tick where there is one, so that a fresher row of the same square does not hide
+/// that the line is late. Of two alike, the one heard last: so two patches of one
+/// middle told on one tick both say the later time, and one the seat was told of
+/// before, that a late report narrows, may take the time of a fresher one.
 ///
 /// # Errors
 ///
@@ -288,12 +334,10 @@ pub(super) fn times_of(
     };
     let square = square_of(event)?;
     let tight = world.rules().sensing().ear_tight_squares.get();
-    let last = world
-        .heard_by(Holder::Seat(seat))
-        .iter()
+    let rows = (world.heard_by(Holder::Seat(seat)).iter())
         .filter(|row| row.patch.count() <= tight && row.patch.middle() == Some(square))
-        .map(|row| row.last)
-        .max()
+        .map(|row| (row.told, row.last));
+    let last = last_heard(rows, event.tick.raw())
         .ok_or_else(|| Error::internal("a seat was told of gunfire that it does not hold"))?;
     let carried = age_ms(event.tick.raw(), last)?;
     if carried < age_ms(ROUND_TICKS, 0)? {
@@ -311,6 +355,36 @@ pub(super) fn times_of(
     }))
 }
 
+/// The last of `rows`' ticks, each the tick a row was told and the tick it was last
+/// heard: among those told on `tick` where there are any, and otherwise of all.
+fn last_heard(rows: impl Iterator<Item = (u32, u32)>, tick: u32) -> Option<u32> {
+    rows.max_by_key(|(told, last)| (*told == tick, *last))
+        .map(|(_, last)| last)
+}
+
+/// What the recap tells of a round's gunfire, by seat.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct RoundHeard {
+    /// The first that each seat's feed named a square for.
+    pub(super) placed: Vec<FirstHeard>,
+    /// The seats that hold some of the round that is too broad for one.
+    pub(super) unplaced: Vec<SeatId>,
+}
+
+/// The seats that hold, as the round closes, gunfire heard or told in it whose patch
+/// is too broad for the feed to name. What a seat forgot before then is not known, so
+/// the recap says nothing of it.
+pub(super) fn unplaced(world: &World, since: Tick) -> Vec<SeatId> {
+    let tight = world.rules().sensing().ear_tight_squares.get();
+    (world.seats().seats().iter())
+        .map(|seat| SeatId::new(*seat))
+        .filter(|seat| {
+            (world.heard_by(Holder::Seat(*seat)).iter())
+                .any(|row| row.patch.count() > tight && row.last.max(row.told) > since.raw())
+        })
+        .collect()
+}
+
 /// The first gunfire a seat was told of in a segment, for the recap: never how
 /// often there was more.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -323,10 +397,25 @@ pub(crate) struct FirstHeard {
     pub(super) heard: Option<Ms>,
 }
 
-/// Keep `first` unless its seat has one.
+impl FirstHeard {
+    /// When it was told, and then when it was heard: as it was told, where the line
+    /// gives no other time.
+    const fn order(&self) -> (Ms, Ms) {
+        match self.heard {
+            Some(heard) => (self.told, heard),
+            None => (self.told, self.told),
+        }
+    }
+}
+
+/// Keep `first` unless its seat has one told before it, or told with it and heard no
+/// later: the feed's order within one tick is the patches', and not when they were
+/// heard.
 pub(super) fn keep_first(kept: &mut Vec<FirstHeard>, first: FirstHeard) {
-    if kept.iter().all(|held| held.seat != first.seat) {
-        kept.push(first);
+    match kept.iter_mut().find(|held| held.seat == first.seat) {
+        Some(held) if first.order() < held.order() => *held = first,
+        Some(_) => {}
+        None => kept.push(first),
     }
 }
 
@@ -354,17 +443,165 @@ pub(super) fn first_of_feed(feed: &SegmentFeed) -> Vec<FirstHeard> {
 
 /// The recap's sentence for `seat`, or `None` where it was told of no gunfire.
 /// `kept` is `None` where a resume did not keep the segment's feed.
-pub(super) fn recap_line(kept: Option<&[FirstHeard]>, seat: SeatId) -> Option<String> {
+pub(super) fn recap_line(kept: Option<&RoundHeard>, seat: SeatId) -> Option<String> {
     let Some(kept) = kept else {
         return Some(strings::RECAP_HEARD_UNKEPT.to_owned());
     };
-    let first = kept.iter().find(|first| first.seat == seat)?;
-    Some(strings::recap_heard(first.square, first.told, first.heard))
+    match kept.placed.iter().find(|first| first.seat == seat) {
+        Some(first) => Some(strings::recap_heard(first.square, first.told, first.heard)),
+        None => (kept.unplaced.contains(&seat)).then(|| strings::RECAP_HEARD_BROADLY.to_owned()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AgeStep, HeardPatch, Patch, SoundKind, Square, Strength, wire_patch};
+    use super::{
+        AgeStep, Best, FirstHeard, HeardPatch, Ms, Patch, RoundHeard, SeatId, SoundKind, Square,
+        Strength, first_of_feed, keep_first, last_heard, places_said, recap_line, take_in,
+        wire_patch,
+    };
+    use crate::strings;
+
+    const SEAT: SeatId = SeatId::new(0);
+
+    /// Two rows of one patch are its freshest tick and its best strength, whichever
+    /// comes first, and another patch is its own.
+    #[test]
+    fn two_rows_of_one_patch_are_its_freshest_and_best() {
+        let of = |raw| (SoundKind::Gunfire, Patch::only(Square::from_raw(raw)));
+        let rows = [
+            (of(7), (40, Strength::Plain)),
+            (of(7), (90, Strength::Faint)),
+            (of(8), (10, Strength::Clear)),
+        ];
+        let backwards: Vec<_> = rows.iter().rev().copied().collect();
+        for order in [&rows[..], &backwards] {
+            let mut best = Best::new();
+            for (patch, row) in order {
+                take_in(&mut best, *patch, *row).expect("a patch of a square");
+            }
+            assert_eq!(best.get(&of(7)), Some(&(90, Strength::Plain)));
+            assert_eq!(best.get(&of(8)), Some(&(10, Strength::Clear)));
+            assert_eq!(best.len(), 2);
+        }
+        let nowhere = (SoundKind::Gunfire, Patch::EMPTY);
+        assert!(take_in(&mut Best::new(), nowhere, (1, Strength::Faint)).is_err());
+    }
+
+    /// One place is said once, however differently its rows read.
+    #[test]
+    fn the_briefing_says_a_place_once() {
+        let row = |patch, strength, step| HeardPatch {
+            kind: SoundKind::Gunfire,
+            patch,
+            strength,
+            step,
+            now: false,
+            unreported: false,
+        };
+        let c6 = Square::from_raw(156);
+        // Another patch with the same square for its middle.
+        let wide = (Square::all())
+            .map(|other| Patch::only(c6).joined(Patch::only(other)))
+            .find(|patch| patch.count() == 2 && patch.middle() == Some(c6))
+            .expect("a square beside it");
+        let said = places_said(
+            &[
+                row(Patch::only(c6), Strength::Faint, AgeStep::Fresh),
+                row(wide, Strength::Plain, AgeStep::AMinute),
+            ],
+            6,
+        );
+        assert_eq!(
+            said,
+            ["about square C6, heard faintly, less than a minute ago"]
+        );
+    }
+
+    /// A line told on a tick takes the time of what was told on it, and not of a
+    /// fresher row the seat had already.
+    #[test]
+    fn a_fresher_row_does_not_hide_a_late_line() {
+        let rows = [(100, 480), (500, 200), (500, 210)];
+        assert_eq!(last_heard(rows.into_iter(), 500), Some(210));
+        assert_eq!(last_heard(rows.into_iter(), 501), Some(480));
+        assert_eq!(last_heard([].into_iter(), 1), None);
+    }
+
+    /// The first is the first told, and of what was told at once the first heard.
+    #[test]
+    fn the_first_told_is_kept_and_of_one_tick_the_first_heard() {
+        let row = |raw, told, heard: Option<i32>| FirstHeard {
+            seat: SEAT,
+            square: Some(Square::from_raw(raw)),
+            told: Ms::new(told),
+            heard: heard.map(Ms::new),
+        };
+        let mut kept = Vec::new();
+        for first in [
+            row(1, 9_000, None),
+            row(2, 9_000, Some(7_000)),
+            row(3, 9_000, Some(4_000)),
+            row(4, 9_000, Some(5_000)),
+            row(5, 9_500, Some(1_000)),
+        ] {
+            keep_first(&mut kept, first);
+        }
+        assert_eq!(kept, [row(3, 9_000, Some(4_000))]);
+    }
+
+    /// A resumed feed's lines give the same first, and one that names no square, as an
+    /// earlier build wrote it, is told without one. A resume that has no feed says so.
+    #[test]
+    fn a_resumed_recap_says_what_it_can() {
+        use crate::feed::{Event, Kind, SegmentFeed, Witnesses};
+        let line = |text: &str, seen: i32| Event {
+            at_ms: Ms::new(9_000),
+            kind: Kind::new("gunfire_heard").expect("a kind"),
+            text: text.to_owned(),
+            audience: super::Audience::Private(SEAT),
+            memo: None,
+            place: None,
+            seen_ms: Some(Ms::new(seen)),
+            brought_to: None,
+            caption: None,
+            out_of_touch: false,
+        };
+        let said = |lines: Vec<Event>| {
+            let mut feed = SegmentFeed::new(1, 1, 1);
+            for line in lines {
+                feed.publish(line, Witnesses::NONE).expect("a line");
+            }
+            let kept = RoundHeard {
+                placed: first_of_feed(&feed),
+                unplaced: Vec::new(),
+            };
+            recap_line(Some(&kept), SEAT)
+        };
+        assert_eq!(said(Vec::new()), None);
+        assert_eq!(
+            said(vec![line("The machines of seat 0 heard gunfire.", 4_000)]).as_deref(),
+            Some("Your machines heard gunfire, first reported at 9 s and heard at 4 s.")
+        );
+        assert_eq!(
+            said(vec![
+                line("Gunfire heard about square C6.", 6_000),
+                line("Gunfire heard about square 40.", 4_000),
+            ])
+            .as_deref(),
+            Some(
+                "Your machines heard gunfire, first about square 40, reported at 9 s and heard at 4 s."
+            )
+        );
+        assert_eq!(
+            recap_line(None, SEAT).as_deref(),
+            Some(strings::RECAP_HEARD_UNKEPT)
+        );
+        assert_eq!(
+            strings::RECAP_HEARD_UNKEPT,
+            "This match was resumed since, and what your machines heard in this round was not kept."
+        );
+    }
 
     #[test]
     fn a_square_is_its_bit_on_the_wire() {

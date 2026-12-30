@@ -597,20 +597,28 @@ the cable's are built in `sense1b3-news`.
   on nothing in sight. A mark made no later than the tick the seat struck its contact off puts no row
   there either (built in `sense1b3-news`).
 - **What was heard has a list of its own** in every view (built in M8's `ears3`; decided, the owner can veto).
-  A row is a patch of the map's squares, what it sounded like, how well it was heard, its age in steps and
-  whether it still goes on. It has no handle, owner, place or number.
+  A row is a patch of the map's squares, what it sounded like, how well it was heard at best, its age in
+  steps and whether it was heard in the last ten seconds. It has no handle, owner, place or number.
   - **Who is told:** the seat's own rows, and in a Push what its commander hears itself in the field. What
     only another unit or a cut-off Stake heard is not there until it is told, unless the test switch is on,
     which marks it. What a cut-off Stake's group handed the commander as it left waits for the Push's close.
   - **What the list gives away is only what its rows say.** Sounds of one patch are one row, whatever
-    number there are, and the order is made of what is sent. No exact age is told, and "still goes on"
-    lasts as long as the silence that ends a noise, because the time between shots would tell one gun from
-    another.
+    number there are, and the order is made of what is sent. A row gives no exact age, and the ten seconds
+    are the silence that ends a noise (`sensing.gunfire_silence_ms`), because the time between shots would
+    tell one gun from another. So the mark does not say that a gun fires at this moment.
+  - **A patch narrows only as more machines hear the guns.** Once they stop, nothing narrows it but a report
+    of what was heard already.
+  - **With the test switch on**, what a machine out of touch heard is sent, marked unreported. It is left out
+    where a row the seat was told shares a square with it and is as narrow, as fresh and as well heard: that is
+    taken for the same sound, though it may be another one close by.
   - **In words**, a square is its column from the west and its row from the north, 0 to F: "Gunfire heard about
-    square C6." Told more than half a second after it was heard, the line gives both times. The recap has one
-    sentence, with the first place the feed named, and never says how much there was. The next briefing
-    lists what the seat still holds: a place by its square, a broad patch by the columns and rows it spans.
-    Nothing says that gunfire was missed.
+    square C6." Told half a second or more after it was heard, the line gives both times. Where the seat was
+    told of two patches with one middle, the line may give the later one's time. The recap has one sentence,
+    with the first place the feed named: of several told at once, the first heard. Where the feed named none
+    and the seat still holds broad gunfire of that round as it closes, the recap says that it heard some too
+    roughly to name a square. It never says how much there was. The next briefing lists what the seat still
+    holds, each place once: by its square, or a broad patch by the columns and rows it spans. Nothing says
+    that gunfire was missed.
 - **An age is told in steps as well as in milliseconds**: fresh, from a minute, from three minutes, and
   older, from five. The gateway names the step on a remembered contact, on the briefing's known guns and
   Stakes and beside each last report, so that the client draws it and compares nothing. The three

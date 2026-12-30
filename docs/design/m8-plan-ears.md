@@ -408,8 +408,8 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
 - **Built** (**decided** where it differs): one row for each patch and kind, at its freshest and best, since
   two rows of one patch would count noises. The rows are paged after `remembered`, under the same byte cap,
   and not held to the first page or to 128: a seat's room and its commander's make 144, and more with the
-  test switch on, so `ears5` joins pages. "Now" lasts `sensing.gunfire_silence_ms`, not a round, so that it
-  does not follow single shots. Of the commander's rows, only what it heard itself in the field is sent
+  test switch on, so `ears5` joins pages. "Now" is the last ten seconds (`sensing.gunfire_silence_ms`), not a
+  round, so that it does not follow single shots. Of the commander's rows, only what it heard itself in the field is sent
   before the Push closes.
 
 ### `ears4` — two things a player can write

@@ -3234,30 +3234,4 @@ mod tests {
         assert!(!private_to(Viewer::Spectator { nofog: false }, Some(0)));
         assert!(!private_to(Viewer::Admin, Some(0)));
     }
-
-    /// What was heard is paged with the entities, however much there is: every page is
-    /// under the cap and each row comes once, after the entities.
-    #[test]
-    fn what_was_heard_is_paged_under_the_cap() {
-        use super::{EntityList, VIEW_PAGE_BYTES, entities_that_fit};
-        use crate::viewfeed::listed_bytes;
-        use pharmakos_proto::json::Json;
-        let row = |n: usize| Json::String(format!("{n:0>200}"));
-        let heard: Vec<Json> = (0..6_000).map(row).collect();
-        let list = EntityList::new(vec![Json::Null], Vec::new(), heard.clone());
-        let (mut at, mut pages, mut sent) = (0, 0, Vec::new());
-        while at < list.items().len() {
-            let taken = entities_that_fit(list.items().split_at(at).1, 0, true);
-            assert!(taken > 0, "a page is never empty while rows wait");
-            let page = list.split(at, at + taken).expect("a run of the list");
-            assert_eq!(page.entities.len(), usize::from(at == 0));
-            let bytes: usize = page.heard.iter().map(listed_bytes).sum();
-            assert!(bytes <= VIEW_PAGE_BYTES);
-            sent.extend_from_slice(page.heard);
-            at += taken;
-            pages += 1;
-        }
-        assert!(pages > 1, "more than a page holds");
-        assert_eq!(sent, heard);
-    }
 }

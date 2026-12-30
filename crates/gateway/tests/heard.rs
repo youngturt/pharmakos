@@ -17,6 +17,7 @@
 mod support;
 
 use pharmakos_gateway::host::Host;
+use pharmakos_gateway::limit::Limits;
 use pharmakos_gateway::save::Boundary;
 use pharmakos_gateway::scopes::{Scope, ScopeSet};
 use pharmakos_gateway::surface::Surface;
@@ -27,7 +28,9 @@ use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Damage;
 use pharmakos_sim::picture::Holder;
 use pharmakos_sim::seams::MandateKind;
-use pharmakos_sim::tables::{BeaconId, Common, PRIORITY_NORMAL, SeatId, UnitId, UnitKind};
+use pharmakos_sim::tables::{
+    BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
+};
 use pharmakos_sim::world::{DamageOrder, DamageTarget, World};
 use support::{
     admin_token, array_of, call, edited_from, hosted, result, seat_token, spectator_token, step,
@@ -45,6 +48,9 @@ const FREE_FIRE: u8 = 3;
 /// 400 ticks.
 const PUSH_MS: i32 = 20_000;
 
+/// 1 600 ticks: past the minute after which an age is told as another step.
+const LONG_PUSH_MS: i32 = 80_000;
+
 /// How far off a fight the reader's ears are: past every eye, inside gunfire's reach.
 const OFF: i32 = 40;
 
@@ -57,6 +63,9 @@ const FIELD: [i32; 2] = [192, 192];
 /// A fight the two posts place apart from [`FIELD`]'s.
 const APART: [i32; 2] = [140, 218];
 
+/// And another, in a lower square than either.
+const SOUTH_WEST: [i32; 2] = [140, 166];
+
 /// One they place alike with it, and one that a far post does.
 const ALIKE: [i32; 2] = [218, 192];
 const ALIKE_FROM_AFAR: [i32; 2] = [166, 218];
@@ -68,6 +77,9 @@ enum Ears {
     Posts,
     /// The same two, cabled to each other and not to the core.
     CutOff,
+    /// The same, with the commander beside one of them: what they hear is told as the
+    /// Push closes.
+    ToldAtTheClose,
     /// One Stake cabled to the core, far off: a broad patch.
     OnePost,
     /// A scout in the field.
@@ -118,37 +130,87 @@ fn fight(world: &mut World, seats: (SeatId, SeatId), [x, y]: [i32; 2]) -> [Damag
     [DamageTarget::Beacon(gun_home), DamageTarget::Unit(gun)]
 }
 
-/// A match in round 1's Lull with a fight at each of `fights` once its Push opens, and
-/// each fight's gun and the Stake that would raise another.
-fn scene(ears: Ears, seats: (SeatId, SeatId), fights: &[[i32; 2]]) -> (Surface, Vec<DamageTarget>) {
-    let mut guns = Vec::new();
-    let surface = edited_from(&hosted(3, PUSH_MS, 3), PUSH_MS, |world| {
-        let [x, y] = FIELD;
-        let home = core(world, ME);
-        let post = |world: &mut World, at| stake(world, ME, at, MandateKind::Survey, HOLD_FIRE);
-        match ears {
-            Ears::Posts | Ears::CutOff => {
-                let west = post(world, [x - OFF, y]);
-                let south = post(world, [x, y - OFF]);
-                assert!(world.lay_cable_directly(ME, west, south));
-                if ears == Ears::Posts {
-                    assert!(world.lay_cable_directly(ME, home, west));
-                }
+/// Put the reader's `ears` in the field.
+fn set_ears(world: &mut World, ears: Ears) {
+    let [x, y] = FIELD;
+    let home = core(world, ME);
+    let post = |world: &mut World, at| stake(world, ME, at, MandateKind::Survey, HOLD_FIRE);
+    let send = |world: &mut World, at| {
+        let commander = world.commander_of(ME).expect("a commander");
+        let at = on(world, at);
+        assert!(world.place_unit_directly(commander, at));
+    };
+    match ears {
+        Ears::Posts | Ears::CutOff | Ears::ToldAtTheClose => {
+            let west = post(world, [x - OFF, y]);
+            let south = post(world, [x, y - OFF]);
+            assert!(world.lay_cable_directly(ME, west, south));
+            if ears == Ears::Posts {
+                assert!(world.lay_cable_directly(ME, home, west));
             }
-            Ears::OnePost => {
-                let far = post(world, [x - 2 * OFF, y]);
-                assert!(world.lay_cable_directly(ME, home, far));
+            if ears == Ears::ToldAtTheClose {
+                send(world, [x - OFF - 1, y]);
             }
-            Ears::Scout => {
-                unit(world, home, UnitKind::Scout, [x - OFF, y]);
-            }
-            Ears::Commander => {
-                let commander = world.commander_of(ME).expect("a commander");
-                let at = on(world, [x - OFF, y]);
-                assert!(world.place_unit_directly(commander, at));
-            }
-            Ears::Nobody => {}
         }
+        Ears::OnePost => {
+            let far = post(world, [x - 2 * OFF, y]);
+            assert!(world.lay_cable_directly(ME, home, far));
+        }
+        Ears::Scout => {
+            unit(world, home, UnitKind::Scout, [x - OFF, y]);
+        }
+        Ears::Commander => send(world, [x - OFF, y]),
+        Ears::Nobody => {}
+    }
+}
+
+/// What fires in [`another_gun_or_a_second_one_changes_nothing`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Arms {
+    OneAutocannon,
+    TwoAutocannons,
+    ARaider,
+}
+
+/// A fight inside one square, laid out as [`fight`] does, with `arms` for its gun.
+fn arms_at(world: &mut World, arms: Arms) {
+    let [x, y] = [FIELD[0] + 6, FIELD[1]];
+    let home = stake(world, ONE, [x - 3, y], MandateKind::Defend, FREE_FIRE);
+    let mark = stake(world, OTHER, [x + 6, y], MandateKind::Defend, HOLD_FIRE);
+    unit(world, mark, UnitKind::Raider, [x + 5, y]);
+    let places = match arms {
+        Arms::OneAutocannon => &[0][..],
+        Arms::TwoAutocannons => &[0, 2][..],
+        Arms::ARaider => {
+            unit(world, home, UnitKind::Raider, [x - 1, y]);
+            &[]
+        }
+    };
+    for dy in places {
+        let at = on(world, [x - 1, y + dy]);
+        world
+            .raise_structure(ONE, home, StructureKind::Autocannon, at)
+            .expect("a gun");
+    }
+}
+
+/// A match in round 1's Lull with a fight at each of `fights` once its Push opens, and
+/// each fight's Stake that would raise another gun and its gun.
+fn scene(ears: Ears, seats: (SeatId, SeatId), fights: &[[i32; 2]]) -> (Surface, Vec<DamageTarget>) {
+    scene_of(&hosted(3, PUSH_MS, 3), PUSH_MS, ears, seats, fights)
+}
+
+/// [`scene`] made from `hosted`, whose Pushes last `push_ms`.
+fn scene_of(
+    hosted: &Surface,
+    push_ms: i32,
+    ears: Ears,
+    seats: (SeatId, SeatId),
+    fights: &[[i32; 2]],
+) -> (Surface, Vec<DamageTarget>) {
+    let mut guns = Vec::new();
+    let surface = edited_from(hosted, push_ms, |world| {
+        set_ears(world, ears);
         for at in fights {
             guns.extend(fight(world, seats, *at));
         }
@@ -355,6 +417,21 @@ fn somebody_holds_it(surface: &Surface) -> bool {
     })
 }
 
+/// The reader's token at the host's own client, with the test switch on.
+fn switched_on(surface: &mut Surface) -> Token {
+    let scopes = ScopeSet::of(&[Scope::Observe, Scope::Plan, Scope::PlanSubmit, Scope::Docs]);
+    let (tick, held) = (surface.time().tick, surface.match_id().to_owned());
+    let (mine, handle) = surface
+        .tokens()
+        .mint(Subject::Seat(ME), &held, scopes, tick)
+        .expect("minted");
+    surface.offer_unreported_view(handle);
+    let admin = admin_token(surface);
+    let on = call(surface, &admin, "set_unreported_view", r#"{"on":true}"#);
+    let _on = result(&on, "set_unreported_view");
+    mine
+}
+
 /// The test switch shows it, marked, in a Push and in no other phase, and to the
 /// host's own client alone.
 #[test]
@@ -362,21 +439,7 @@ fn it_is_with_the_test_switch() {
     for ears in [Ears::Scout, Ears::CutOff] {
         let mut surface = pushed(ears, (ONE, OTHER), &[FIELD], A_WHILE);
         let other = seat_token(&mut surface, 0);
-        let scopes = ScopeSet::of(&[Scope::Observe, Scope::Plan, Scope::PlanSubmit, Scope::Docs]);
-        let (tick, held) = (surface.time().tick, surface.match_id().to_owned());
-        let (mine, handle) = surface
-            .tokens()
-            .mint(Subject::Seat(ME), &held, scopes, tick)
-            .expect("minted");
-        surface.offer_unreported_view(handle);
-        let admin = admin_token(&mut surface);
-        let on = call(
-            &mut surface,
-            &admin,
-            "set_unreported_view",
-            r#"{"on":true}"#,
-        );
-        let _on = result(&on, "set_unreported_view");
+        let mine = switched_on(&mut surface);
         let rows = heard(&mut surface, &mine);
         assert!(!rows.is_empty(), "{ears:?}");
         for row in &rows {
@@ -544,4 +607,347 @@ fn now_lasts_until_the_guns_are_silent() {
     let rows = heard(&mut surface, &token);
     assert_eq!(rows.len(), 1, "still held");
     assert_eq!(rows[0].get("now"), None, "{rows:?}");
+}
+
+/// A row's patch as the wire spells it.
+fn squares_of(row: &Json) -> Vec<u8> {
+    base64::decode(&text_of(row, "patch")).expect("base64")
+}
+
+/// The seat's rows in the sim's own order, which is the hidden number's, as the wire
+/// spells their patches.
+fn in_hidden_order(surface: &Surface) -> Vec<Vec<u8>> {
+    (world_of(surface).heard_by(Holder::Seat(ME)).iter())
+        .map(|row| {
+            (row.patch.words().iter())
+                .flat_map(|word| word.to_le_bytes())
+                .collect()
+        })
+        .collect()
+}
+
+/// What is sent comes by whether it was heard now, then by its age step, then by its
+/// patch, where the sim's order, by a number no seat may learn, is another.
+#[test]
+fn the_order_is_made_of_what_is_sent() {
+    let fights = [SOUTH_WEST, FIELD, APART];
+    let (mut surface, guns) = scene_of(
+        &hosted(3, LONG_PUSH_MS, 3),
+        LONG_PUSH_MS,
+        Ears::Posts,
+        (ONE, OTHER),
+        &fights,
+    );
+    let token = seat_token(&mut surface, 0);
+    assert!(surface.begin_push().expect("a hosted match"));
+    let sent = |surface: &mut Surface| -> Vec<Vec<u8>> {
+        heard(surface, &token).iter().map(squares_of).collect()
+    };
+    step(&mut surface, A_WHILE);
+    let hidden = in_hidden_order(&surface);
+    let [low, middle, high] = &hidden[..] else {
+        panic!("three noises: {hidden:?}");
+    };
+    // By the patches' bytes alone.
+    let by_patch = [middle.clone(), high.clone(), low.clone()];
+    assert!(by_patch.is_sorted(), "{by_patch:?}");
+    assert_eq!(sent(&mut surface), by_patch);
+
+    // FIELD's guns fall silent: it is last, though its patch is first.
+    silence(&mut surface, &guns[2..4]);
+    step(&mut surface, 230);
+    let expected = [high.clone(), low.clone(), middle.clone()];
+    let rows = heard(&mut surface, &token);
+    let now: Vec<bool> = rows.iter().map(|row| row.get("now").is_some()).collect();
+    assert_eq!(now, [true, true, false]);
+    assert_eq!(in_hidden_order(&surface), hidden, "one noise each still");
+    assert_eq!(sent(&mut surface), expected);
+
+    // Then all of them: none is now, and the one silent for a minute is last.
+    silence(&mut surface, &guns);
+    step(&mut surface, 990);
+    let rows = heard(&mut surface, &token);
+    let steps: Vec<String> = rows.iter().map(|row| text_of(row, "age_step")).collect();
+    assert_eq!(steps, ["fresh", "fresh", "a_minute"]);
+    assert!(rows.iter().all(|row| row.get("now").is_none()));
+    assert_eq!(sent(&mut surface), expected);
+}
+
+/// Neither the kind of gun that fires from a square nor how many there are changes a
+/// byte of what the reader is shown or of its feed, but for when the first shot was
+/// told, since one gun opens fire sooner than another.
+#[test]
+fn another_gun_or_a_second_one_changes_nothing() {
+    let told = |arms: Arms| {
+        let mut surface = edited_from(&hosted(3, PUSH_MS, 3), PUSH_MS, |world| {
+            set_ears(world, Ears::Posts);
+            arms_at(world, arms);
+            world.step(&mut Enc::default()).expect("a tick");
+        });
+        assert!(surface.begin_push().expect("a hosted match"));
+        step(&mut surface, A_WHILE);
+        let token = seat_token(&mut surface, 0);
+        let line = lines(&mut surface, &token);
+        assert_eq!(line.len(), 1, "{arms:?}: {line:?}");
+        let when = format!(r#""at_ms": {}"#, number(&line[0], "at_ms"));
+        let feed = call(
+            &mut surface,
+            &token,
+            "get_segment_feed",
+            r#"{"detail":"full"}"#,
+        );
+        let feed = pharmakos_proto::json::write(&feed);
+        assert_eq!(feed.matches(&when).count(), 1, "{arms:?}: {feed}");
+        let view = call(&mut surface, &token, "get_view", "{}");
+        assert!(
+            view.get("result")
+                .and_then(|page| page.get("heard"))
+                .is_some()
+        );
+        let told = [
+            pharmakos_proto::json::write(&view),
+            feed.replace(&when, "told"),
+        ];
+        let shots = world_of(&surface).heard_by(Holder::Seat(ME)).len();
+        assert_eq!(shots, 1, "{arms:?}: one square fires");
+        told
+    };
+    let one = told(Arms::OneAutocannon);
+    for other in [Arms::TwoAutocannons, Arms::ARaider] {
+        for (a, b) in one.iter().zip(&told(other)) {
+            assert_eq!(a, b, "{other:?}");
+        }
+    }
+}
+
+/// Of two fights told as one the recap names the one heard first, whose line is not
+/// the first in the feed, and so it does after a resume.
+#[test]
+fn the_first_of_several_told_at_once_is_the_first_heard() {
+    let (mut surface, guns) = scene(Ears::ToldAtTheClose, (ONE, OTHER), &[FIELD, APART]);
+    let token = seat_token(&mut surface, 0);
+    assert!(surface.begin_push().expect("a hosted match"));
+    step(&mut surface, A_WHILE);
+    silence(&mut surface, &guns[2..]);
+    step(&mut surface, 100);
+    silence(&mut surface, &guns[..2]);
+    to_the_recap(&mut surface);
+    let told = lines(&mut surface, &token);
+    assert_eq!(told.len(), 2, "{told:?}");
+    let seen: Vec<i64> = told.iter().map(|line| number(line, "seen_ms")).collect();
+    let (first, second) = if seen[0] < seen[1] { (0, 1) } else { (1, 0) };
+    assert_eq!(first, 1, "the feed's order is not the hearing's: {told:?}");
+    let square = |at: usize| text_of(&told[at], "text")[..29].replace("Gunfire heard ", "");
+    let recap = prose(&mut surface, &token, "get_recap");
+    assert!(
+        recap.contains(&format!("gunfire, first {}, reported", square(first))),
+        "{recap} {told:?}"
+    );
+    assert!(!recap.contains(&square(second)), "{recap}");
+
+    next_lull(&mut surface);
+    let recap = prose(&mut surface, &token, "get_recap");
+    assert_eq!(resumed_recap(&surface, Boundary::Lull), recap);
+}
+
+fn number(row: &Json, key: &str) -> i64 {
+    match row.get(key) {
+        Some(Json::Number(lexeme)) => lexeme.parse().expect("a whole number"),
+        other => panic!("{key} is a number, not {other:?}"),
+    }
+}
+
+/// `get_recap`'s words after a resume from a save of `surface`, which is in round 2's
+/// Lull.
+fn resumed_recap(surface: &Surface, boundary: Boundary) -> String {
+    let last = surface.last_push(boundary).expect("the last Push");
+    let mut resumed = resumed_from(surface);
+    resumed
+        .restore_last_push(boundary, &last)
+        .expect("a save's own record");
+    let token = seat_token(&mut resumed, 0);
+    prose(&mut resumed, &token, "get_recap")
+}
+
+/// A seat that heard gunfire only roughly has no line in its feed, and its recap says
+/// so, with no place and no time, and after a resume. One made as the next Push begins
+/// has neither, and the recap says that.
+#[test]
+fn gunfire_too_broad_to_place_is_in_the_recap() {
+    const BROADLY: &str = "Your machines heard gunfire, but too roughly to name a square.";
+    const UNKEPT: &str =
+        "This match was resumed since, and what your machines heard in this round was not kept.";
+    let mut surface = pushed(Ears::OnePost, (ONE, OTHER), &[FIELD], A_WHILE);
+    let token = seat_token(&mut surface, 0);
+    to_the_recap(&mut surface);
+    assert!(lines(&mut surface, &token).is_empty());
+    let recap = prose(&mut surface, &token, "get_recap");
+    assert!(recap.contains(BROADLY), "{recap}");
+    assert_eq!(recap.matches("gunfire").count(), 1, "{recap}");
+    // The others fired, and hold nothing they cannot account for.
+    for seat in [1, 2] {
+        let token = seat_token(&mut surface, seat);
+        let recap = prose(&mut surface, &token, "get_recap");
+        assert_eq!(
+            recap.contains(BROADLY),
+            holds_broad(&surface, seat),
+            "{recap}"
+        );
+    }
+
+    next_lull(&mut surface);
+    let recap = prose(&mut surface, &token, "get_recap");
+    assert!(recap.contains(BROADLY), "{recap}");
+    assert_eq!(resumed_recap(&surface, Boundary::Lull), recap);
+    let sealed = resumed_recap(&surface, Boundary::Sealed);
+    assert!(sealed.contains(UNKEPT), "{sealed}");
+    assert!(!sealed.contains(BROADLY), "{sealed}");
+}
+
+fn holds_broad(surface: &Surface, seat: u8) -> bool {
+    let world = world_of(surface);
+    let tight = world.rules().sensing().ear_tight_squares.get();
+    (world.heard_by(Holder::Seat(SeatId::new(seat))).iter()).any(|row| row.patch.count() > tight)
+}
+
+/// A scout's older and broader copy of what the seat was told since is no news, and
+/// the test switch does not mark one.
+#[test]
+fn a_scouts_older_copy_is_not_unreported() {
+    let mut surface = edited_from(&hosted(3, PUSH_MS, 3), PUSH_MS, |world| {
+        set_ears(world, Ears::Posts);
+        let home = core(world, ME);
+        let [x, y] = FIELD;
+        unit(world, home, UnitKind::Scout, [x - 50, y - 50]);
+        fight(world, (ONE, OTHER), FIELD);
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    assert!(surface.begin_push().expect("a hosted match"));
+    step(&mut surface, A_WHILE);
+    let mine = switched_on(&mut surface);
+    let world = world_of(&surface);
+    let scout = (0..world.units().ids().len())
+        .map(|row| UnitId::new(world.units().ids()[row]))
+        .find(|unit| {
+            let rows = world.unit_heard(*unit);
+            !rows.is_empty() && rows != world.heard_by(Holder::Seat(ME))
+        })
+        .expect("the scout heard it too");
+    let (theirs, told) = (
+        world.unit_heard(scout)[0],
+        world.heard_by(Holder::Seat(ME))[0],
+    );
+    assert_ne!(theirs.patch, told.patch, "the scene");
+    assert!(theirs.patch.count() > told.patch.count(), "the scene");
+    let rows = heard(&mut surface, &mine);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].get("unreported"), None, "{rows:?}");
+}
+
+/// What was heard comes after a list of entities past a page, each row once, in one
+/// order, and a page's cut may fall between two rows: all through `get_view`.
+#[test]
+fn what_was_heard_is_paged_after_the_entities() {
+    use pharmakos_gateway::viewfeed::VIEW_PAGE_BYTES;
+    const ENVELOPE: usize = 2 * 1024;
+    let fights = [SOUTH_WEST, FIELD, APART];
+    let (mut surface, _) = scene_of(
+        &hosted(3, LONG_PUSH_MS, 3),
+        LONG_PUSH_MS,
+        Ears::Posts,
+        (ONE, OTHER),
+        &fights,
+    );
+    assert!(surface.begin_push().expect("a hosted match"));
+    step(&mut surface, A_WHILE);
+    surface.set_limits(Limits {
+        per_tick: u32::MAX,
+        per_window: u32::MAX,
+        window_ticks: 1,
+    });
+    let token = seat_token(&mut surface, 0);
+    let all: Vec<Vec<u8>> = heard(&mut surface, &token).iter().map(squares_of).collect();
+    assert_eq!(all.len(), fights.len());
+    let mut sites = lone_ground(&surface);
+    // More than a page of them, to learn what a full one takes.
+    let mut walls = 1_700;
+    let mut cut = false;
+    for _ in 0..60 {
+        lay(&mut surface, sites.drain(..walls));
+        // Past the chunks, so that a page holds only the lists.
+        let cursor = view_pages(&mut surface, &token, "")
+            .last()
+            .map(|page| text_of(page, "next_cursor"))
+            .expect("a page");
+        let pages = view_pages(&mut surface, &token, &cursor);
+        let (mut rows, mut pages_with, mut lengths) = (Vec::new(), 0, Vec::new());
+        for page in &pages {
+            let bytes = pharmakos_proto::json::write(page).len();
+            assert!(bytes <= VIEW_PAGE_BYTES + ENVELOPE, "{bytes} bytes");
+            let entities = array_of(page, "entities");
+            assert!(
+                pages_with == 0 || entities.is_empty(),
+                "the entities come first"
+            );
+            if page.get("heard").is_some() {
+                pages_with += 1;
+                rows.extend(array_of(page, "heard"));
+            }
+            if !entities.is_empty() || page.get("heard").is_some() {
+                lengths.push(bytes);
+            }
+        }
+        let patches: Vec<Vec<u8>> = rows.iter().map(squares_of).collect();
+        assert_eq!(patches, all, "each once, in one order");
+        cut |= pages_with > 1;
+        if cut {
+            break;
+        }
+        // A wall takes some 305 bytes and the rows some 600 together, so near a page's
+        // end a wall at a time cannot step over them.
+        let last = lengths.last().expect("a page");
+        walls = (lengths[0].saturating_sub(*last))
+            .checked_div(310)
+            .expect("not nought")
+            .max(1);
+    }
+    assert!(cut, "a page's cut fell among the rows");
+}
+
+/// Lone ground voxels far from every fight and ear, none touching another.
+fn lone_ground(surface: &Surface) -> Vec<[i32; 3]> {
+    use pharmakos_sim::voxels::Material;
+    let world = world_of(surface);
+    let top = |x: i32, y: i32| {
+        (0..64).rev().map(|z| [x, y, z]).find(|at| {
+            world
+                .voxels()
+                .get(*at)
+                .is_some_and(|held| held != Material::AIR)
+        })
+    };
+    (4..120)
+        .chain(280..380)
+        .step_by(2)
+        .flat_map(|y| (4..380).step_by(2).filter_map(move |x| top(x, y)))
+        .collect()
+}
+
+/// Walls of the reader's own at `sites`, through the host's queue.
+fn lay(surface: &mut Surface, sites: impl Iterator<Item = [i32; 3]>) {
+    use pharmakos_sim::voxels::{Material, VoxelEdit};
+    for at in sites {
+        let edit = VoxelEdit::Set {
+            at,
+            material: Material::WALL_SEAT_0,
+            by: None,
+        };
+        while (surface.host_mut().expect("a match"))
+            .file_voxel_edit(edit)
+            .is_err()
+        {
+            assert_eq!(step(surface, 1), 1, "a tick takes the queue's share");
+        }
+    }
+    assert_eq!(step(surface, 1), 1, "the last land");
 }

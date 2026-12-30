@@ -1846,23 +1846,30 @@ pub fn recap_heard(square: Option<Square>, told: Ms, heard: Option<Ms>) -> Strin
     let told = clock(told);
     match late {
         Some(heard) => {
-            format!("Your machines heard gunfire, first{place}, reported at {told} and {heard}.")
+            let comma = if place.is_empty() { "" } else { "," };
+            format!(
+                "Your machines heard gunfire, first{place}{comma} reported at {told} and {heard}."
+            )
         }
         None => format!("Your machines heard gunfire, first{place} at {told}."),
     }
 }
+
+/// The recap's line where all the gunfire its seat holds of the round is from patches
+/// too broad for the feed to name a square.
+pub const RECAP_HEARD_BROADLY: &str =
+    "Your machines heard gunfire, but too roughly to name a square.";
 
 /// The recap's line where the match was resumed as the next Push began, from a save
 /// that holds no feed of the round.
 pub const RECAP_HEARD_UNKEPT: &str =
     "This match was resumed since, and what your machines heard in this round was not kept.";
 
-/// Where a patch is, how well it was heard and how long ago, for the briefing. One
-/// of at most `tight` squares is told by its middle, as the feed tells it; a
-/// broader one by the columns and rows it spans.
+/// Where a patch is, for the briefing. One of at most `tight` squares is told by its
+/// middle, as the feed tells it; a broader one by the columns and rows it spans.
 #[must_use]
-pub fn heard_patch(patch: Patch, tight: u32, strength: Strength, step: AgeStep) -> String {
-    let place = match patch.middle() {
+pub fn heard_place(patch: Patch, tight: u32) -> String {
+    match patch.middle() {
         Some(middle) if patch.count() <= tight => format!("about square {}", square_name(middle)),
         _ => {
             let places = || patch.squares().map(column_and_row);
@@ -1875,7 +1882,12 @@ pub fn heard_patch(patch: Patch, tight: u32, strength: Strength, step: AgeStep) 
             );
             format!("somewhere in {across}, {down}")
         }
-    };
+    }
+}
+
+/// [`heard_place`]'s `place`, how well it was heard and how long ago.
+#[must_use]
+pub fn heard_patch(place: &str, strength: Strength, step: AgeStep) -> String {
     let how = match strength {
         Strength::Faint => "faintly",
         Strength::Clear => "clearly",
@@ -3305,7 +3317,11 @@ mod tests {
             "Gunfire heard about square C6. Reported at 5:10, heard at 3:40."
         );
 
-        let tight = super::heard_patch(Patch::only(c6), 6, Strength::Plain, AgeStep::Fresh);
+        let tight = super::heard_patch(
+            &super::heard_place(Patch::only(c6), 6),
+            Strength::Plain,
+            AgeStep::Fresh,
+        );
         assert_eq!(
             tight,
             "about square C6, heard plainly, less than a minute ago"
@@ -3316,7 +3332,11 @@ mod tests {
             .fold(Patch::EMPTY, |patch, raw| {
                 patch.joined(Patch::only(Square::from_raw(raw)))
             });
-        let broad = super::heard_patch(broad, 2, Strength::Faint, AgeStep::AMinute);
+        let broad = super::heard_patch(
+            &super::heard_place(broad, 2),
+            Strength::Faint,
+            AgeStep::AMinute,
+        );
         assert_eq!(
             broad,
             "somewhere in columns 2 to 4, rows A to F, heard faintly, a minute ago or more"

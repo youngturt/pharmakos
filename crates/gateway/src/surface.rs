@@ -587,10 +587,11 @@ pub struct Surface {
     /// The first gunfire each seat was told of in the segment (M8's `ears3`),
     /// gathered as [`Surface::segment_sentry_fire`] is.
     segment_heard: Vec<heard::FirstHeard>,
-    /// The closed segment's, for the recap: beside its record and not in it, since
-    /// a save holds the feed these are read off again
-    /// ([`heard::first_of_feed`]). `None` where a resume had no feed to read.
-    recap_heard: Option<Vec<heard::FirstHeard>>,
+    /// The closed segment's, for the recap, with who heard some it could not place:
+    /// beside its record and not in it, since a save holds the feed and the world
+    /// these are read off again ([`heard::first_of_feed`], [`heard::unplaced`]).
+    /// `None` where a resume had no feed to read.
+    recap_heard: Option<heard::RoundHeard>,
     /// Each guarantor's own name, its ordinal, by its raw asset id: a
     /// guarantor's row is freed once its death settles, before the tick's
     /// surety pass tells its wards dropped ([`pharmakos_sim::world`]'s
@@ -4152,7 +4153,10 @@ impl Surface {
         use pharmakos_sim::events::EventKind;
         match event.kind {
             EventKind::SegmentEnded => {
-                self.recap_heard = Some(std::mem::take(&mut self.segment_heard));
+                self.recap_heard = Some(heard::RoundHeard {
+                    unplaced: heard::unplaced(self.host()?.world(), self.feed_anchor),
+                    placed: std::mem::take(&mut self.segment_heard),
+                });
             }
             EventKind::GunfireHeard => {
                 let times = heard::times_of(self.host()?.world(), event, at_ms)?;
@@ -4187,7 +4191,7 @@ impl Surface {
             heard: times.map(|times| times.seen),
         };
         let kept = match self.recap_heard.as_mut() {
-            Some(kept) if self.recap_tick == Some(event.tick) => kept,
+            Some(kept) if self.recap_tick == Some(event.tick) => &mut kept.placed,
             _ => &mut self.segment_heard,
         };
         heard::keep_first(kept, first);

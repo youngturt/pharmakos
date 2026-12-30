@@ -1055,7 +1055,8 @@ pub struct GetRecapResponse {
     /// where the two read apart in whole seconds, when it was seen. What the seat
     /// was never told is not here, and nothing says that something is missing. From
     /// M8's `ears3` one sentence names where the first gunfire its feed told it of
-    /// was heard; it never says how much there was.
+    /// was heard, or, where the feed told of none, says that the seat holds some too
+    /// broad to name a square; it never says how much there was.
     #[prost(string, tag="1")]
     pub prose: ::prost::alloc::string::String,
     /// The Ledger's settlement for the calling seat at this recap (spec section
@@ -4209,9 +4210,10 @@ pub struct GetViewResponse {
     /// patch of the map and never a contact: nothing is known of who fired, how
     /// many did, or with what, and no row says so.
     ///
-    /// One row for each patch and kind, however many sounds lie behind it. What is
-    /// heard now comes first, then by `age_step`, then by the rows' other fields, so
-    /// the order says nothing the rows do not.
+    /// One row for each patch and kind the seat was told of, however many sounds lie
+    /// behind it; with the test switch on, an `unreported` row may repeat a patch.
+    /// Rows whose `now` is true come first, then by `age_step`, then by the rows'
+    /// other fields, so the order says nothing the rows do not.
     ///
     /// After `remembered`, and paged with it: up to the page where `complete` is
     /// true, under the same byte cap, each row once. A client joins the rows of a
@@ -4232,7 +4234,9 @@ pub struct HeardPatch {
     /// What it sounded like.
     #[prost(enumeration="heard_patch::Kind", tag="1")]
     pub kind: i32,
-    /// The squares it may have come from, one bit a square, 32 bytes. The map is
+    /// The squares it may have come from, one bit a square, 32 bytes. It narrows as
+    /// more machines hear the same guns, so once they stop, only a report of what
+    /// was heard already can narrow it. The map is
     /// cut into 16 by 16 squares, numbered from 0 along x and then along y, from the
     /// lowest of each: square n is bit `n % 8`, the lowest being bit 0, of byte
     /// `n / 8`. At least one is set.
@@ -4247,17 +4251,21 @@ pub struct HeardPatch {
     #[prost(enumeration="heard_patch::Strength", tag="3")]
     pub strength: i32,
     /// How long ago it was last heard, in the steps a remembered contact's age is
-    /// drawn by: always set. No finer time is told: the ticks of single shots would
-    /// tell one gun from another.
+    /// drawn by: always set. A row gives no finer time, since a view read again and
+    /// again would then give the ticks of single shots, and tell one gun from another.
+    /// The feed gives one, once, on a line told late (`Event.seen_ms`).
     #[prost(enumeration="remembered_contact::AgeStep", tag="4")]
     pub age_step: i32,
-    /// True while it goes on, in a Push only: heard within the silence that ends a
-    /// noise, `sensing.gunfire_silence_ms` in the rules table. So it does not come and
-    /// go between the shots of a slow gun.
+    /// True where it was heard in the last ten seconds
+    /// (`sensing.gunfire_silence_ms` in the rules table, the silence that ends a
+    /// noise), in a Push only. It does not say that a gun fires at this moment; a
+    /// shorter time would come and go between the shots of a slow gun.
     #[prost(bool, tag="5")]
     pub now: bool,
-    /// True where the seat was not told of it: a unit of its own or a Stake out of
-    /// touch has it. Only ever true in a Push whose test switch is on
+    /// True where a unit of the seat's own or a Stake out of touch has it, and no row
+    /// the seat was told that shares a square with it is as narrow, as fresh and as
+    /// well heard: such a one is taken for the same sound and is not sent, though
+    /// nobody can say that it is. Only ever true in a Push whose test switch is on
     /// (`unreported_view_on`), as ViewEntity.unreported is.
     #[prost(bool, tag="6")]
     pub unreported: bool,
@@ -4292,7 +4300,9 @@ pub mod heard_patch {
             }
         }
     }
-    /// How well a sound was heard: the better, the narrower the patch.
+    /// How well a sound was heard by the machine that heard it best. The better one
+    /// machine hears, the narrower its patch; several that hear faintly may together
+    /// give a narrower one.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum Strength {
