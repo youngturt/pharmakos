@@ -444,6 +444,12 @@ impl Grid {
         Some(Square(row << 4 | along))
     }
 
+    /// How many columns the longer side of a square is.
+    #[must_use]
+    pub fn side(self) -> i32 {
+        self.wide.max(self.deep)
+    }
+
     /// The column a square's sounds are heard from: its middle, or the higher
     /// of its two middle columns each way when its side is even.
     #[must_use]
@@ -524,8 +530,14 @@ impl Patch {
     /// It without `square`.
     #[must_use]
     pub fn without(self, square: Square) -> Patch {
+        self.less(Patch::only(square))
+    }
+
+    /// It without the squares of `other`.
+    #[must_use]
+    pub fn less(self, other: Patch) -> Patch {
         let mut words = self.0;
-        for (word, gone) in words.iter_mut().zip(Patch::only(square).0) {
+        for (word, gone) in words.iter_mut().zip(other.0) {
             *word &= !gone;
         }
         Patch(words)

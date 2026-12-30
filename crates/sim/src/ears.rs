@@ -29,6 +29,13 @@
 //! Every patch holds the square its noise came from: a hearing is cut that way,
 //! a cross of two that do does, and a save with one that does not is refused. So
 //! no cross is ever empty.
+//!
+//! # What a scout has looked at
+//!
+//! A row also says which of its squares a Survey scout has looked at since
+//! ([`Heard::looked`]), and moves as the rest of it does. A scout that goes to look
+//! claims the noise ([`EarTables::claim_of`]), so no other of its group does
+//! (`crates/sim/src/survey/sounds.rs`).
 
 use serde::{Deserialize, Serialize};
 
@@ -239,6 +246,10 @@ pub struct Heard {
     pub last: u32,
     /// The tick this holder was first told of it.
     pub told: u32,
+    /// The squares of [`Heard::patch`] that a Survey scout has looked at since, as
+    /// far as this holder knows. More shots leave it as it is: only a new noise is
+    /// a new row.
+    pub looked: Patch,
     /// Whether the seat was told that the patch is tight. A seat's rows only.
     pub(crate) announced: bool,
 }
@@ -252,22 +263,30 @@ impl core::fmt::Debug for Heard {
             .field("first", &self.first)
             .field("last", &self.last)
             .field("told", &self.told)
+            .field("looked", &self.looked)
             .finish_non_exhaustive()
     }
 }
 
 /// What puts one row before another where one must make way: its age, then what
 /// can be read of it. The number comes last, where the two rows read the same.
-type Rank = (u32, Patch, Strength, u32, u32, u32);
+pub(crate) type Rank = (u32, Patch, Strength, u32, u32, u32);
+
+/// No noise: what a unit that has none to look at claims. No noise has this number
+/// ([`NoiseBoard::mark`]).
+const NO_NOISE: u32 = u32::MAX;
 
 impl Heard {
     /// This row and `other`, both of one noise, as one: the squares both hold, the
-    /// better strength, the earliest first, the latest last, and the earliest
-    /// telling. The same whichever way round.
+    /// better strength, the earliest first, the latest last, the earliest telling,
+    /// and those of the squares left that either was looked at in. The same whichever
+    /// way round.
     #[must_use]
     pub(crate) fn merged(self, other: Heard) -> Heard {
+        let patch = self.patch.crossed(other.patch);
         Heard {
-            patch: self.patch.crossed(other.patch),
+            patch,
+            looked: self.looked.joined(other.looked).crossed(patch),
             strength: self.strength.max(other.strength),
             first: self.first.min(other.first),
             last: self.last.max(other.last),
@@ -277,7 +296,13 @@ impl Heard {
         }
     }
 
-    const fn rank(&self) -> Rank {
+    /// The squares nobody has looked at yet, as far as the holder knows.
+    #[must_use]
+    pub fn unlooked(&self) -> Patch {
+        self.patch.less(self.looked)
+    }
+
+    pub(crate) const fn rank(&self) -> Rank {
         (
             self.last,
             self.patch,
@@ -314,6 +339,7 @@ const BLANK: Heard = Heard {
     first: 0,
     last: 0,
     told: 0,
+    looked: Patch::EMPTY,
     announced: false,
 };
 
@@ -325,6 +351,13 @@ impl HeardBlocks {
     pub const UNIT_HASH_TAG: u8 = 65;
     /// See [`HeardBlocks::GROUP_HASH_TAG`].
     pub const SEAT_HASH_TAG: u8 = 66;
+    /// The hash tags of what was looked at, for the three kinds of block, after
+    /// [`FiredBlocks::SEAT_HASH_TAG`].
+    pub const GROUP_LOOKED_HASH_TAG: u8 = 70;
+    /// See [`HeardBlocks::GROUP_LOOKED_HASH_TAG`].
+    pub const UNIT_LOOKED_HASH_TAG: u8 = 71;
+    /// See [`HeardBlocks::GROUP_LOOKED_HASH_TAG`].
+    pub const SEAT_LOOKED_HASH_TAG: u8 = 72;
 
     /// Room for `blocks` blocks of `room` rows. Another room than the table's
     /// re-lays every block, keeping none.
@@ -503,6 +536,31 @@ impl HeardBlocks {
                 enc.u32(row.last);
                 enc.u32(row.told);
                 enc.bool(row.announced);
+            }
+        }
+    }
+
+    /// Nothing while no row was looked at, and otherwise the tag, how many were, and
+    /// for each in block order its block, its noise and the squares. Apart from the
+    /// rows, so a match where nobody goes to look hashes as it did.
+    fn encode_looked(&self, enc: &mut Enc, tag: u8) {
+        let looked = || {
+            (0..self.blocks()).flat_map(|b| {
+                let rows = self.rows(b).iter().filter(|row| !row.looked.is_empty());
+                rows.map(move |row| (b, row))
+            })
+        };
+        let rows = looked().count();
+        if rows == 0 {
+            return;
+        }
+        enc.u8(tag);
+        enc.len(count(rows));
+        for (b, row) in looked() {
+            enc.u32(count(b));
+            enc.u32(row.noise);
+            for word in row.looked.words() {
+                enc.u64(word);
             }
         }
     }
@@ -814,6 +872,8 @@ pub struct EarTables {
     pub(crate) fired_groups: FiredBlocks,
     pub(crate) fired_units: FiredBlocks,
     pub(crate) fired_seats: FiredBlocks,
+    /// The number of the noise each unit row is out to look at, or [`NO_NOISE`].
+    claims: Reserved<u32>,
     /// Scratch, empty between ticks: the round's noises.
     pub(crate) soundings: Reserved<Sounding>,
     /// Scratch: the rows one report or one hand-off moves.
@@ -826,6 +886,9 @@ pub struct EarTables {
 }
 
 impl EarTables {
+    /// The hash tag of the claims, after [`HeardBlocks::SEAT_LOOKED_HASH_TAG`].
+    pub const CLAIM_HASH_TAG: u8 = 73;
+
     /// Tables of `rooms`, nobody having heard anything.
     #[must_use]
     pub fn new(rooms: EarRooms) -> EarTables {
@@ -843,6 +906,9 @@ impl EarTables {
         self.fired_groups.reserve(rooms.beacons, rooms.fired_memory);
         self.fired_units.reserve(rooms.units, rooms.fired_memory);
         self.fired_seats.reserve(rooms.seats, rooms.fired_memory);
+        let units = crate::math::index::row(rooms.units);
+        self.claims.reserve_total(units);
+        self.claims.resize(units, NO_NOISE);
         self.soundings.reserve_total(SQUARES);
         let widest = rooms.of_a_seat.max(rooms.of_a_group).max(rooms.of_a_unit);
         self.moved.reserve_total(crate::math::index::row(widest));
@@ -873,6 +939,27 @@ impl EarTables {
         &self.seats
     }
 
+    /// The number of the noise the unit in `row` is out to look at.
+    pub(crate) fn claim_of(&self, row: usize) -> Option<u32> {
+        self.claims
+            .get(row)
+            .copied()
+            .filter(|noise| *noise != NO_NOISE)
+    }
+
+    /// The unit in `row` is out to look at `noise`, or at none.
+    pub(crate) fn set_claim(&mut self, row: usize, noise: Option<u32>) {
+        if let Some(slot) = self.claims.get_mut(row) {
+            // E7: rule: no claim is written as the number no noise has
+            *slot = noise.unwrap_or(NO_NOISE);
+        }
+    }
+
+    /// Every claim: a unit row and its noise's number, ascending by row.
+    fn claimed(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        (0..self.claims.len()).filter_map(|row| Some((count(row), self.claim_of(row)?)))
+    }
+
     /// The squares that fire now.
     #[must_use]
     pub const fn board(&self) -> &NoiseBoard {
@@ -896,8 +983,8 @@ impl EarTables {
         }
     }
 
-    /// The board, then each kind of holder's rows, then their squares: each
-    /// nothing while it holds nothing (decisions-log item 136's block rule).
+    /// The board, then each kind of holder's rows, then their squares, then what was
+    /// looked at and who is out to look: each nothing while it holds nothing (decisions-log item 136's block rule).
     pub fn encode(&self, enc: &mut Enc) {
         self.board.encode(enc);
         self.groups.encode(enc, HeardBlocks::GROUP_HASH_TAG);
@@ -906,6 +993,21 @@ impl EarTables {
         self.fired_groups.encode(enc, FiredBlocks::GROUP_HASH_TAG);
         self.fired_units.encode(enc, FiredBlocks::UNIT_HASH_TAG);
         self.fired_seats.encode(enc, FiredBlocks::SEAT_HASH_TAG);
+        self.groups
+            .encode_looked(enc, HeardBlocks::GROUP_LOOKED_HASH_TAG);
+        self.units
+            .encode_looked(enc, HeardBlocks::UNIT_LOOKED_HASH_TAG);
+        self.seats
+            .encode_looked(enc, HeardBlocks::SEAT_LOOKED_HASH_TAG);
+        let claims = self.claimed().count();
+        if claims > 0 {
+            enc.u8(EarTables::CLAIM_HASH_TAG);
+            enc.len(count(claims));
+            for (row, noise) in self.claimed() {
+                enc.u32(row);
+                enc.u32(noise);
+            }
+        }
     }
 }
 
@@ -920,8 +1022,9 @@ pub type FiredRow = (u8, u32, u64);
 /// One [`Heard`] as the snapshot carries it: its noise and that noise's square;
 /// what made it and what it sounds like ([`SoundKind::id`]); its patch's words; its
 /// [`Strength::id`]; the ticks of the first and last shot heard and of the first
-/// telling; and whether its seat was told it is tight.
-pub type HeardRow = (u32, u8, u8, u8, [u64; 4], u8, u32, u32, u32, bool);
+/// telling; whether its seat was told it is tight; and the words of the squares
+/// looked at.
+pub type HeardRow = (u32, u8, u8, u8, [u64; 4], u8, u32, u32, u32, bool, [u64; 4]);
 
 /// One kind of holder's blocks of `R` as the snapshot carries them, in block order,
 /// the ones that hold nothing left out: each block's index, its key and its rows.
@@ -946,6 +1049,9 @@ pub struct EarsFile {
     pub fired_units: BlockRows<FiredRow>,
     /// Each seat's.
     pub fired_seats: BlockRows<FiredRow>,
+    /// Who is out to look at what: a unit row and its noise's number, ascending by
+    /// row.
+    pub claims: Vec<(u32, u32)>,
 }
 
 /// A column of an [`EarsFile`] that no run writes, by its name.
@@ -985,6 +1091,7 @@ impl EarsFile {
                             row.last,
                             row.told,
                             row.announced,
+                            row.looked.words(),
                         )
                     });
                     // E7: cannot miss: the table holds block `b`
@@ -1029,6 +1136,7 @@ impl EarsFile {
             fired_groups: fired(&tables.fired_groups),
             fired_units: fired(&tables.fired_units),
             fired_seats: fired(&tables.fired_seats),
+            claims: tables.claimed().collect(),
         }
     }
 
@@ -1039,8 +1147,11 @@ impl EarsFile {
     /// [`EarsRefused`] for what no run writes: rows out of order or twice, more
     /// than a room, a block for no holder or an empty one, a kind or a strength
     /// this build does not define, a number not yet given, ticks out of order or
-    /// not yet played, a patch that does not hold its noise's square, a noise with
-    /// two squares, and a telling where none was due.
+    /// not yet played, a patch that does not hold its noise's square, a square looked
+    /// at outside its patch, a noise with two squares, a telling where none was due,
+    /// and claims out of order, past the units or on a number not yet given. Whether
+    /// a claim is a scout's, on a noise it knows of, is the snapshot's to say
+    /// (`Snapshot::check_claims`).
     pub fn restore(
         &self,
         rooms: EarRooms,
@@ -1141,7 +1252,23 @@ impl EarsFile {
                 }
             }
         }
+        self.claims_into(&mut tables, rooms.units)?;
         Ok(tables)
+    }
+
+    /// The claims read back into `tables`, which hold `units` unit rows.
+    fn claims_into(&self, tables: &mut EarTables, units: u32) -> Result<(), EarsRefused> {
+        let mut after = None;
+        for (row, noise) in &self.claims {
+            let stands =
+                after.is_none_or(|after| after < *row) && *row < units && *noise < self.next;
+            if !stands {
+                return Err(EarsRefused("ears_claims"));
+            }
+            after = Some(*row);
+            tables.set_claim(crate::math::index::row(*row), Some(*noise));
+        }
+        Ok(())
     }
 
     /// The board read back, for a match of `seats_of_match` seats saved at `tick`.
@@ -1179,8 +1306,19 @@ impl EarsFile {
 
     /// `row` read back, or `None` for one no run writes.
     fn heard(&self, row: &HeardRow, tick: u32) -> Option<Heard> {
-        let (noise, source, made_by, sounds_like, words, strength, first, last, told, announced) =
-            *row;
+        let (
+            noise,
+            source,
+            made_by,
+            sounds_like,
+            words,
+            strength,
+            first,
+            last,
+            told,
+            announced,
+            looked,
+        ) = *row;
         let heard = Heard {
             noise,
             source: Square::from_raw(source),
@@ -1191,10 +1329,12 @@ impl EarsFile {
             first,
             last,
             told,
+            looked: Patch::from_words(looked),
             announced,
         };
         let stands = noise < self.next
             && heard.patch.holds(heard.source)
+            && heard.looked.less(heard.patch).is_empty()
             && first <= last
             && last <= tick
             && first <= told
@@ -1248,16 +1388,17 @@ mod tests {
     #[test]
     fn merging_is_the_same_in_every_order() {
         let rows = [
-            (patch(&[0, 1, 2]), Strength::Faint, 10, 30, 31),
-            (patch(&[0, 2, 9]), Strength::Plain, 12, 40, 44),
-            (patch(&[0, 1, 2, 9]), Strength::Clear, 8, 9, 50),
+            (patch(&[0, 1, 2]), patch(&[1]), Strength::Faint, 10, 30, 31),
+            (patch(&[0, 2, 9]), patch(&[2]), Strength::Plain, 12, 40, 44),
+            (patch(&[0, 1, 2, 9]), patch(&[9]), Strength::Clear, 8, 9, 50),
         ]
-        .map(|(patch, strength, first, last, told)| Heard {
+        .map(|(patch, looked, strength, first, last, told)| Heard {
             patch,
             strength,
             first,
             last,
             told,
+            looked,
             ..heard(4, 0)
         });
         let [a, b, c] = rows;
@@ -1267,6 +1408,8 @@ mod tests {
             assert_eq!(one.merged(two.merged(three)), whole);
         }
         assert_eq!(whole.patch, patch(&[0, 2]));
+        assert_eq!(whole.looked, patch(&[2]), "of the squares left");
+        assert_eq!(whole.unlooked(), patch(&[0]));
         assert_eq!((whole.first, whole.last, whole.told), (8, 40, 31));
         assert_eq!(whole.merged(whole), whole);
     }

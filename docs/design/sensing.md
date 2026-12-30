@@ -288,8 +288,8 @@ it left with, until it hears.
 ### 3.6 What is heard
 
 *Decided for M8's `ears1` (the owner can veto), under the ruling that guns are heard and prove nothing
-(`signals.md`; decisions-log item 396). The sum is `crates/sim/src/air.rs`'s. What reads a hearing comes
-with M8's later lanes: this section is how one is kept and moved.*
+(`signals.md`; decisions-log item 396). The sum is `crates/sim/src/air.rs`'s. Survey reads a hearing from
+`ears2`, below; what a player is shown of one comes with `ears3`.*
 
 - **A hearing is never confirmed, and names nobody.** It holds the squares the sound may have come from, of the
   256 the map is cut into, how well it was heard, when, and what it sounded like. It never says which gun, whose,
@@ -318,6 +318,19 @@ with M8's later lanes: this section is how one is kept and moved.*
   fewer, its feed has one line, once while that noise lasts, and one for two noises placed alike. The sim's event
   names one of the squares, and has no other place and no subject; the words say only that gunfire was heard,
   until `ears3` says where.
+- **A scout goes to look** (M8's `ears2`; decided, the owner can veto). A hearing of at most
+  `sensing.ear_tight_squares` squares is a place a Survey scout walks to: after a sighting that needs a second
+  look, and before a scan; the freshest first, then the soonest walk; outside its probe areas too. A broader one
+  sends nobody, and only says which of the ground due a scan is scanned first. The scout goes by what it knows
+  itself: its Stake's group's hearings while it stands at one, and its own once it is out. Nothing else goes to
+  look, and nothing fires on a hearing.
+- **It looks once.** A square is done with once a scout stands on its middle or sees that ground, however
+  long the guns go on; a new noise is a new reason to go. What was looked at is part of the hearing, and moves as it does.
+  A scout that finds a gun over its way, or no way, is done with the whole of that hearing.
+- **What it does not do.** One scout goes to a place for the whole group, and at most one of a Stake's while that Stake
+  has ground never explored. None goes by a way that passes a gun it knows of, where it could not be home before
+  the Lull, for guns heard within a round of its being hit itself, or to a square on or beside the
+  straight way of its own group's raid, from where the raid gathers to what it goes after.
 
 ## 4. What acts on what
 
@@ -333,7 +346,7 @@ with M8's later lanes: this section is how one is kept and moved.*
 | Attack: whether to launch, at what, by which way, and whether that way is closed | its Stake's group's picture and ground, as the force leaves (built in `sense1b`, item 357, and the ground in `sense1c-raid`) |
 | Attack in the field: the weak point, lost, gone, retarget, whether the way is closed and where to breach | the party's eyes and the ground it has learnt, then what it left with (built for the weak point, lost, gone and arrival in `sense1a`, and for the way, an unseen quarry and a retarget in `sense1c-raid`; a Stake a member of the force has found gone is left out, and told to its group when the force comes home: items 354 (3) and 357) |
 | Defend: a warning, sending guards, a picket | its Stake's group's picture; once out, the party's eyes (built in `sense1a`: "once out" is past the sphere, where a quarry is chosen and kept only by what a guard or picket sees; item 354 (4)) |
-| Survey: which contacts and which ground to look at again | its Stake's group's picture as it leaves; once out, what it carries, the cells it has covered included (built in `sense1b`, item 357) |
+| Survey: which contacts and which ground to look at again, and where guns were heard | its Stake's group's picture as it leaves; once out, what it carries, the cells it has covered included (built in `sense1b`, item 357; what was heard in M8's `ears2`, 3.6) |
 | Build and Mine crews: whom they flee | in their Stake's ground, its group's picture; away from it, their own eyes; seam safety, the group's picture |
 | A playbook's conditions, guards, `most_threatened`, `SAFEST`, `AVOID_KNOWN_THREATS` | in a Push: what the commander sees, and what it was last told at a Stake (ruled, question 2; item 351) |
 | The commander walking to a Stake it is to work on | the Stake's place as last told; never its true place where the seat has none |

@@ -202,7 +202,8 @@ as the units' refuges do, and a kept protect list has a room of its own (`KeptTa
 decisions-log item 398). What was heard has a fixed room for each unit, group and seat
 (`sensing.unit_ear_room` and its two fellows), where the hearing last heard longest ago makes way and
 is counted; the noise board and each holder's list of squares its own guns fired from have a row for
-each of the map's 256 squares, which cannot be passed (`EarTables::reserve`). The raiders a Stake has not heard are lost have, for each seat, its share of
+each of the map's 256 squares, which cannot be passed (`EarTables::reserve`), and which noise a scout is
+out to look at is one number for each unit. The raiders a Stake has not heard are lost have, for each seat, its share of
 the unit table (`seat_loss_room_of`): past it the Stake takes the raider for lost at once, and the
 world counts it (item 398). A restore refuses a save with a seat over its beacon share, its list
 room, its avoid-area room, its loss room, its sighting room, its last reports' room or its fallen

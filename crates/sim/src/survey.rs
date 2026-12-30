@@ -160,6 +160,10 @@
 //!   That holds a scout's walk steady although which cells are open moves
 //!   with what its seat sees on the tick: every cell under a gun turns a
 //!   scout once, at the edge of its sight, and then waits out reach memory.
+//! * **Where guns were heard** (M8's `ears2`; [`sounds`]): before a scan, and
+//!   after a sighting it must leave for, a scout goes to look at a place guns
+//!   were heard firing from, if they were placed closely enough; and of the
+//!   cells due again, those where guns were placed less closely come first.
 //! * **Several scouts** share the work: a sighting is in one scout's list (the
 //!   refresh pass above), and a scout leaves alone a cell that another of the
 //!   same beacon in a lower row is already walking to, or that any other of
@@ -177,6 +181,9 @@
 //!
 //! With nothing to scan and nothing due, the scout idles at its beacon.
 
+mod sounds;
+
+use crate::air::Patch;
 use crate::attack::Party;
 use crate::events::{Emission, EventKind, SightingLine};
 use crate::ids::Row;
@@ -270,6 +277,7 @@ pub(crate) fn record_sightings(world: &mut World) {
         };
         if seat_alive(world, sensor.seat) {
             explore(world, &sensor, party, row);
+            sounds::look_about(world, &sensor, row);
         }
     }
     // One walk over every sensor, each look written to the sensor's holder
@@ -924,7 +932,8 @@ fn cell_due(world: &World, explored: u32, now: u32) -> bool {
 /// for it, the one whose scan column it walks to soonest over the ground its
 /// seat knows, ties to the lowest cell ([`crate::targeting::soonest`]). Never
 /// under one of `threats`, nor a cell another scout has for its own
-/// ([`claimed`]).
+/// ([`claimed`]), nor one scanned from outside the squares of `inside`, where it is
+/// given.
 ///
 /// One selection and one order for both picks (S3's `pred`, the main
 /// session's ruling on decision 7's tie-break): decision 7 adds no rule of its
@@ -933,7 +942,7 @@ fn nearest_cell<M: crate::seams::Meter + ?Sized>(
     world: &mut World,
     ((seat, party), row): ((SeatId, Party), usize),
     here: [Fx; 3],
-    pick: Pick,
+    (pick, inside): (Pick, Option<Patch>),
     threats: &[([Fx; 3], Sq)],
     meter: &M,
 ) -> Option<[Fx; 3]> {
@@ -950,6 +959,11 @@ fn nearest_cell<M: crate::seams::Meter + ?Sized>(
         each_cell(world, known, party, here, pick, &mut |cell, point| {
             let [x, y] = column_of(point);
             if !threatened(threats, point)
+                && inside.is_none_or(|patch| {
+                    world
+                        .square_of(point)
+                        .is_some_and(|square| patch.holds(square))
+                })
                 && let Some(node) = graph.surface.node_of(x, y)
             {
                 scratch.add_place(&graph, start, node, (u64::from(cell), cell));
@@ -1154,6 +1168,18 @@ pub(crate) fn is_survey_scout(world: &World, row: usize) -> bool {
             .is_some_and(|hp| hp.is_alive())
 }
 
+/// Whether the unit in `row` is a Survey scout whose program runs: its home is lit
+/// and it is not retreating.
+pub(crate) fn goes_out(world: &World, row: usize) -> bool {
+    let units = world.units();
+    is_survey_scout(world, row)
+        && units.retreats().get(row).is_some_and(|to| !to.is_some())
+        && units
+            .homes()
+            .get(row)
+            .is_some_and(|home| crate::power::beacon_is_live(world, *home))
+}
+
 /// Whose scouts a Survey decision plans for: the seat, the picture it
 /// weighs, the members it decides and whether any of them is away.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1192,9 +1218,7 @@ fn member(world: &World, seat: SeatId, members: Members, row: usize) -> bool {
             let units = world.units();
             let home = units.homes().get(row).copied();
             units.seats().get(row).copied() == Some(seat.raw())
-                && is_survey_scout(world, row)
-                && units.retreats().get(row).is_some_and(|to| !to.is_some())
-                && home.is_some_and(|home| crate::power::beacon_is_live(world, home))
+                && goes_out(world, row)
                 && match members {
                     Members::Group(picture) => {
                         world.kept_of_unit(row).is_none()
@@ -2818,6 +2842,9 @@ fn index_legs(index: usize) -> i64 {
 /// when it must, and every other member scans, re-scans or idles; a member
 /// that arrived parks.
 ///
+/// Before it scans, a Survey scout goes to look where guns were heard firing
+/// ([`sounds::next_look`]; M8's `ears2`).
+///
 /// A member walking to a scan column a known threat covers has looked at
 /// that cell ([`looked_from_afar`]), whether it then leaves for its list or
 /// scans on. A member that scans on takes the nearest open cell, read afresh
@@ -2879,6 +2906,20 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         if shut && let Some((cell, _)) = scan_walk(world, known, party, here, to) {
             looked_from_afar(world, (seat, party), row, here, cell);
         }
+        let scout = sounds::Scout {
+            seat,
+            party,
+            row,
+            here,
+            to,
+        };
+        // It lets go of the sound it was out to look at here, and takes it up again
+        // below if it is still what it does.
+        let claim = world.sound_claimed(row);
+        world.claim_sound(row, None);
+        if shut && let Some(noise) = claim {
+            sounds::give_up(world, row, noise);
+        }
         let homeward = world.home_place(row) == Some(to) && world.carries_ground(row);
         if shut || homeward {
             crate::programs::idle_at_home(world, unit);
@@ -2894,10 +2935,11 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         }
         let target = if leaves {
             head
+        } else if let Some((noise, to)) = sounds::next_look(world, scout, claim, threats, meter) {
+            world.claim_sound(row, Some(noise));
+            Some(to)
         } else {
-            let scout = ((seat, party), row);
-            nearest_cell(world, scout, here, Pick::Unexplored, threats, meter)
-                .or_else(|| nearest_cell(world, scout, here, Pick::Due, threats, meter))
+            scan_on(world, scout, threats, meter)
         };
         match target {
             // Arrived (on the map, whatever the heights): park, so the end of
@@ -2914,6 +2956,48 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
     }
 }
 
+/// Where `scout` scans next: the nearest cell never explored, and where none is left
+/// the nearest due again. Of those due, the ones where guns were heard over too much
+/// ground to be a place of their own come first ([`sounds::loud_ground`]); while there
+/// are any, a scout on its way to a cell that is due goes on to it, since what is heard
+/// changes from one decision to the next.
+fn scan_on<M: crate::seams::Meter + ?Sized>(
+    world: &mut World,
+    scout: sounds::Scout,
+    threats: &[([Fx; 3], Sq)],
+    meter: &M,
+) -> Option<[Fx; 3]> {
+    let sounds::Scout {
+        seat,
+        party,
+        row,
+        here,
+        to,
+    } = scout;
+    let who = ((seat, party), row);
+    let unexplored = (Pick::Unexplored, None);
+    if let Some(cell) = nearest_cell(world, who, here, unexplored, threats, meter) {
+        return Some(cell);
+    }
+    if let Some(loud) = sounds::loud_ground(world, scout, meter) {
+        let known = Known {
+            seat,
+            scout: Some(row),
+        };
+        if let Some((_, point)) = scan_walk(world, known, party, here, to)
+            && !threatened(threats, point)
+            && !claimed(world, party, row, point)
+        {
+            return Some(point);
+        }
+        let first = nearest_cell(world, who, here, (Pick::Due, Some(loud)), threats, meter);
+        if first.is_some() {
+            return first;
+        }
+    }
+    nearest_cell(world, who, here, (Pick::Due, None), threats, meter)
+}
+
 /// Whether the Survey scout in unit `row`, of `party` and standing at
 /// `here`, goes home to tell what it carries (M7's `sense1b`): it is out
 /// from its Stake's group (its looks go to its own list, or to the group of
@@ -2925,7 +3009,8 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
 /// walk home, at the octile bound and the same slack a list's walk takes
 /// ([`list_leaves_time`]), only just fits before the Lull. A scout that
 /// carries nothing its group does not know already, the looks it was handed
-/// as it left among them, has nothing to tell and scans on.
+/// as it left among them, has nothing to tell and scans on. That it looked where guns
+/// were heard is news of the second kind ([`sounds::carries_looks`]).
 fn goes_home(world: &World, row: usize, party: Party, here: [Fx; 3]) -> bool {
     let Some(picture) = world.picture_of_party(party) else {
         return false;
@@ -2940,11 +3025,12 @@ fn goes_home(world: &World, row: usize, party: Party, here: [Fx; 3]) -> bool {
     if carried == picture {
         return false;
     }
-    if !carries_news(world, row, carried, picture) {
-        return false;
-    }
-    if news_to_plan_by(world, row, carried, picture) {
+    let news = carries_news(world, row, carried, picture);
+    if news && news_to_plan_by(world, row, carried, picture) {
         return true;
+    }
+    if !news && !sounds::carries_looks(world, carried, picture) {
+        return false;
     }
     let Some(stake) = world.home_place(row) else {
         return false;
