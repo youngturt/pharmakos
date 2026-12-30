@@ -542,6 +542,10 @@ pub fn gate_load(root: &Path, seed: u64, segment_ms: i32) -> Result<(Listened, u
 /// The ticks [`whole_ticks`] plays: eight rounds, inside a pair's life.
 const WHOLE_TICKS: usize = 80;
 
+/// How often each tick is heard again: more than [`RUNS`], for a tick is over so soon
+/// that one interruption covers five.
+const WHOLE_RUNS: usize = 25;
+
 /// Where the units of [`whole_ticks`] stand.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fought {
@@ -566,7 +570,8 @@ pub struct Whole {
     pub squares: usize,
     /// The hearings that made way for want of room.
     pub made_way: u64,
-    /// The dearest tick's hearing, each tick the fastest of [`RUNS`], in nanoseconds.
+    /// The dearest tick's hearing, each tick the fastest of [`WHOLE_RUNS`], in
+    /// nanoseconds.
     pub dearest_ns: u128,
     /// Every tick's, together.
     pub all_ns: u128,
@@ -607,7 +612,7 @@ pub fn whole_ticks(root: &Path, seed: u64, fought: Fought) -> Result<Whole, Erro
                 world.run_phase(phase).map_err(stepping)?;
                 let after = world.ears().clone();
                 let mut best = u128::MAX;
-                for _ in 0..RUNS {
+                for _ in 0..WHOLE_RUNS {
                     let before = before.clone();
                     let started = Instant::now();
                     let heard = world.hear_again(before);
