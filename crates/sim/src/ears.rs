@@ -891,7 +891,8 @@ pub(crate) struct Sounding {
 }
 
 /// How many scouts of the match ask the way to where guns were heard on one decision
-/// tick: each prices one walk there and one home. A bound on a tick's work, as the
+/// tick: each goes on telling which of several squares is the soonest, or prices one walk
+/// there and one home. A bound on a tick's work, as the
 /// router's repaths a tick are; a scout that waits goes on as if it had heard nothing.
 ///
 /// PLACEHOLDER: one scout a decision tick of the match — owner, at S4's close.
@@ -903,22 +904,169 @@ pub(crate) struct Search {
     /// Whether it waits for its turn to ask the way
     /// ([`crate::world::World::deal_walks`]).
     pub(crate) waiting: bool,
-    /// The square it found soonest of several, which it asks the way to in its next turn.
-    pub(crate) chosen: Option<Square>,
-    /// The squares it is not to go to: under a gun it knows of or past one, too far to
-    /// be home from before the Lull, or with no way there.
-    pub(crate) refused: Patch,
-    /// The guns and the ground it knew as they were refused, in one number; zero while
-    /// none is.
+    /// The squares it is telling the soonest of; none unless it waits.
+    pub(crate) weighing: Weighing,
+    /// The squares it was refused: under a gun it knew of or by a way past one, there or
+    /// home, too far to be home from before the Lull, or with no way there.
+    pub(crate) refused: Refusals,
+    /// The guns and the ground it knew, and the square it asked from, as the last of
+    /// them were refused, in one number that is never zero; zero once it knows others.
     pub(crate) stamp: u64,
+}
+
+/// Every square of `rows`' patches.
+pub(crate) fn squares_of(rows: &[Heard]) -> Patch {
+    let patches = rows.iter().map(|heard| heard.patch);
+    patches.fold(Patch::EMPTY, Patch::joined)
+}
+
+/// The squares a scout is telling the soonest of, over as many turns as it takes: a turn
+/// prices no more walks than [`crate::survey`] lets it. All are of something it has
+/// heard, and it was refused none of them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Weighing {
+    /// The soonest so far, and what the walk to it costs.
+    pub(crate) best: Option<(Square, i64)>,
+    /// Those no walk was priced to yet.
+    pub(crate) left: Patch,
+}
+
+impl Weighing {
+    pub(crate) const NONE: Weighing = Weighing {
+        best: None,
+        left: Patch::EMPTY,
+    };
+
+    /// Whether there is nothing to tell apart.
+    pub(crate) fn is_over(&self) -> bool {
+        self.best.is_none() && self.left.is_empty()
+    }
+
+    /// What is left of it where only `squares` may be gone to.
+    pub(crate) fn among(self, squares: Patch) -> Weighing {
+        Weighing {
+            best: self.best.filter(|(best, _)| squares.holds(*best)),
+            left: self.left.less(self.left.less(squares)),
+        }
+    }
+}
+
+/// The squares a scout was refused, the one refused longest ago first.
+///
+/// The last [`Refusals::now`] of them were refused by the guns and the ground it knows,
+/// from where it stands, and it does not ask for those. The rest are old: it asks for
+/// them again, longest ago first, once there is nothing it never asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Refusals {
+    /// Their numbers; zeros past `len`.
+    squares: [u8; SQUARES],
+    len: u16,
+    now: u16,
+    /// How many of the last were refused since the scout took up the noise it is out to,
+    /// or last set out for a square of it; zero while it is out to none.
+    since: u16,
+}
+
+impl Refusals {
+    const NONE: Refusals = Refusals {
+        squares: [0; SQUARES],
+        len: 0,
+        now: 0,
+        since: 0,
+    };
+
+    /// What `squares`, `now` and `since` say, as a save carries them, or `None` where no
+    /// scout holds that.
+    fn read(squares: &[u8], now: u16, since: u16) -> Option<Refusals> {
+        let mut read = Refusals::NONE;
+        for square in squares {
+            let square = Square::from_raw(*square);
+            if read.all().holds(square) {
+                return None;
+            }
+            read.refuse(square);
+        }
+        (now <= read.len && since <= read.len).then_some(Refusals { now, since, ..read })
+    }
+
+    /// The numbers of the squares, the one refused longest ago first.
+    fn listed(&self) -> &[u8] {
+        // E7: cannot miss: at most every square of the map is listed, once each
+        self.squares.get(..usize::from(self.len)).unwrap_or(&[])
+    }
+
+    /// The last `count` of them.
+    fn last(&self, count: u16) -> Patch {
+        let last = self.listed().iter().rev().take(usize::from(count));
+        last.fold(Patch::EMPTY, |last, square| {
+            last.joined(Patch::only(Square::from_raw(*square)))
+        })
+    }
+
+    pub(crate) fn all(&self) -> Patch {
+        self.last(self.len)
+    }
+
+    /// Those refused by what the scout knows still.
+    pub(crate) fn now(&self) -> Patch {
+        self.last(self.now)
+    }
+
+    /// Those refused since the scout last set out for the noise it is out to.
+    pub(crate) fn since(&self) -> Patch {
+        self.last(self.since)
+    }
+
+    /// Of `squares`, the one refused longest ago.
+    pub(crate) fn oldest(&self, squares: Patch) -> Option<Square> {
+        let mut listed = self.listed().iter().map(|square| Square::from_raw(*square));
+        listed.find(|square| squares.holds(*square))
+    }
+
+    /// `square` is refused now.
+    pub(crate) fn refuse(&mut self, square: Square) {
+        let held = self.listed().iter().position(|raw| *raw == square.raw());
+        let len = usize::from(self.len);
+        // Whether it is not among the last `count` already.
+        let joins = |count: u16| {
+            let from = len.checked_sub(usize::from(count));
+            held.is_none_or(|at| from.is_some_and(|from| at < from))
+        };
+        let (now, since) = (joins(self.now), joins(self.since));
+        let end = match held {
+            Some(at) => {
+                if let Some(left) = self.squares.get_mut(at..len) {
+                    left.rotate_left(1);
+                }
+                len.checked_sub(1)
+            }
+            None => Some(len),
+        };
+        if let Some(slot) = end.and_then(|end| self.squares.get_mut(end)) {
+            *slot = square.raw();
+            self.len = self.len.saturating_add(u16::from(held.is_none()));
+            self.now = self.now.saturating_add(u16::from(now));
+            self.since = self.since.saturating_add(u16::from(since));
+        }
+    }
+
+    /// The scout knows other guns or other ground, or asks from elsewhere.
+    pub(crate) fn grow_old(&mut self) {
+        self.now = 0;
+    }
+
+    /// The scout sets out, or is out to nothing.
+    pub(crate) fn begin_anew(&mut self) {
+        self.since = 0;
+    }
 }
 
 impl Search {
     /// Nothing refused, and nothing to ask.
     const NONE: Search = Search {
         waiting: false,
-        chosen: None,
-        refused: Patch::EMPTY,
+        weighing: Weighing::NONE,
+        refused: Refusals::NONE,
         stamp: 0,
     };
 }
@@ -1075,24 +1223,31 @@ impl EarTables {
         self.searches.get(row).copied().unwrap_or(Search::NONE)
     }
 
-    pub(crate) fn set_search(&mut self, row: usize, search: Search) {
+    /// Whether the scout in unit row `row` was refused anything, or waits to ask.
+    pub(crate) fn is_searching(&self, row: usize) -> bool {
+        self.searches
+            .get(row)
+            .is_some_and(|search| *search != Search::NONE)
+    }
+
+    pub(crate) fn set_search(&mut self, row: usize, search: &Search) {
         if let Some(slot) = self.searches.get_mut(row) {
-            *slot = search;
+            *slot = *search;
         }
     }
 
-    /// Of the unit rows `of` says yes to that wait to ask the way: the one that found
-    /// where to in the seat's turn before, or else the first from the turn of seat `seat`
+    /// Of the unit rows `of` says yes to that wait to ask the way: the one that began to
+    /// tell its squares apart in a turn of the seat's before, or else the first from the turn of seat `seat`
     /// on and round again; the seat's next turn begins past it.
     pub(crate) fn take_turn(&mut self, seat: usize, of: impl Fn(usize) -> bool) -> Option<usize> {
         let count = self.searches.len();
         let turn = self.turns.get_mut(seat)?;
         let from = crate::math::index::row(*turn).min(count);
         let searches = &self.searches;
-        let waits = |row: &usize, found: bool| {
+        let waits = |row: &usize, begun: bool| {
             searches
                 .get(*row)
-                .is_some_and(|search| search.waiting && (!found || search.chosen.is_some()))
+                .is_some_and(|search| search.waiting && (!begun || !search.weighing.is_over()))
                 && of(*row)
         };
         let next = (0..count)
@@ -1102,16 +1257,16 @@ impl EarTables {
         Some(next)
     }
 
-    /// Every search that holds something: its unit row, ascending, whether it waits, the
-    /// squares refused and their stamp.
-    fn searched(&self) -> impl Iterator<Item = SearchRow> + '_ {
+    /// Forget what every scout was refused, and who waits to ask the way.
+    pub(crate) fn clear_searches(&mut self) {
+        self.searches.fill(Search::NONE);
+    }
+
+    /// Every search that holds something, by its unit row, ascending.
+    fn searching(&self) -> impl Iterator<Item = (u32, &Search)> + '_ {
         let rows = self.searches.iter().enumerate();
         rows.filter(|(_, search)| **search != Search::NONE)
-            .map(|(row, search)| {
-                let refused = search.refused.words();
-                let chosen = search.chosen.map(Square::raw);
-                (count(row), search.waiting, chosen, refused, search.stamp)
-            })
+            .map(|(row, search)| (count(row), search))
     }
 
     /// Every claim: a unit row and its noise's number, ascending by row.
@@ -1178,20 +1333,27 @@ impl EarTables {
                 enc.u32(row);
             }
         }
-        let searches = self.searched().count();
+        let searches = self.searching().count();
         if searches > 0 {
             enc.u8(EarTables::SEARCH_HASH_TAG);
             enc.len(count(searches));
-            for (row, waiting, chosen, refused, stamp) in self.searched() {
+            for (row, search) in self.searching() {
                 enc.u32(row);
-                enc.bool(waiting);
-                enc.bool(chosen.is_some());
-                // E7: rule: the byte before says that there is none
-                enc.u8(chosen.unwrap_or(0));
-                for word in refused {
+                enc.bool(search.waiting);
+                enc.bool(search.weighing.best.is_some());
+                if let Some((best, cost)) = search.weighing.best {
+                    enc.u8(best.raw());
+                    enc.i64(cost);
+                }
+                for word in search.weighing.left.words() {
                     enc.u64(word);
                 }
-                enc.u64(stamp);
+                let refused = &search.refused;
+                enc.len(u32::from(refused.len));
+                enc.bytes(refused.listed());
+                enc.u16(refused.now);
+                enc.u16(refused.since);
+                enc.u64(search.stamp);
             }
         }
         if self.turns.iter().any(|turn| *turn > 0) {
@@ -1232,8 +1394,21 @@ pub type HeardRow = (
     bool,
 );
 
-/// What one scout was refused as the snapshot carries it ([`EarsFile::searches`]).
-pub type SearchRow = (u32, bool, Option<u8>, [u64; 4], u64);
+/// What one scout was refused as the snapshot carries it ([`EarsFile::searches`]): its
+/// unit row; whether it waits; the soonest square so far with what the walk there costs,
+/// and the words of those still to weigh; the squares it was refused, longest ago first;
+/// how many of the last by what it knows still, and how many since it set out; and what
+/// it knew, in one number.
+pub type SearchRow = (
+    u32,
+    bool,
+    Option<(u8, i64)>,
+    [u64; 4],
+    Vec<u8>,
+    u16,
+    u16,
+    u64,
+);
 
 /// One kind of holder's blocks of `R` as the snapshot carries them, in block order,
 /// the ones that hold nothing left out: each block's index, its key and its rows.
@@ -1265,8 +1440,9 @@ pub struct EarsFile {
     /// cell, ascending.
     pub owing: Vec<u32>,
     /// What scouts were refused, ascending by unit row: whether each waits for its turn
-    /// to ask the way, the square it is to ask it to, the words of the squares refused,
-    /// and the guns and ground they were refused by, in one number.
+    /// to ask the way, the square it is to ask it to, the squares refused, longest ago
+    /// first, how many of the last by what it knows still, how many since it last set out
+    /// for the noise it is out to, and what it knew as they were, in one number.
     pub searches: Vec<SearchRow>,
     /// The unit row each seat's next turn to ask the way begins at, or nothing while
     /// none has had one.
@@ -1358,7 +1534,22 @@ impl EarsFile {
             fired_seats: fired(&tables.fired_seats),
             claims: tables.claimed().collect(),
             owing: tables.owing().collect(),
-            searches: tables.searched().collect(),
+            searches: tables
+                .searching()
+                .map(|(row, search)| {
+                    let refused = &search.refused;
+                    (
+                        row,
+                        search.waiting,
+                        search.weighing.best.map(|(best, cost)| (best.raw(), cost)),
+                        search.weighing.left.words(),
+                        refused.listed().to_vec(),
+                        refused.now,
+                        refused.since,
+                        search.stamp,
+                    )
+                })
+                .collect(),
             turns: if tables.turns.iter().any(|turn| *turn > 0) {
                 tables.turns.to_vec()
             } else {
@@ -1505,29 +1696,44 @@ impl EarsFile {
         if !ascending || self.owing.iter().any(|row| *row >= units) {
             return Err(EarsRefused("ears_owing"));
         }
+        // Whoever is out owes one.
+        let owes = |(row, _): &(u32, u32)| self.owing.binary_search(row).is_ok();
+        if !self.claims.iter().all(owes) {
+            return Err(EarsRefused("ears_owing"));
+        }
         for row in &self.owing {
             tables.set_owing(crate::math::index::row(*row), true);
         }
         let mut after = None;
-        for (row, waiting, chosen, refused, stamp) in &self.searches {
+        for (row, waiting, best, left, squares, now, since, stamp) in &self.searches {
+            let Some(refused) = Refusals::read(squares, *now, *since) else {
+                return Err(EarsRefused("ears_searches"));
+            };
             let search = Search {
                 waiting: *waiting,
-                chosen: chosen.map(Square::from_raw),
-                refused: Patch::from_words(*refused),
+                weighing: Weighing {
+                    best: best.map(|(best, cost)| (Square::from_raw(best), cost)),
+                    left: Patch::from_words(*left),
+                },
+                refused,
                 stamp: *stamp,
             };
+            let out = self.claims.iter().any(|(of, _)| of == row);
             let stands = after.is_none_or(|after| after < *row)
                 && *row < units
                 && search != Search::NONE
-                && search
-                    .chosen
-                    .is_none_or(|next| search.waiting && !search.refused.holds(next))
-                && (*stamp == 0 || !search.refused.is_empty());
+                && (search.waiting || search.weighing.is_over())
+                && search.weighing.left.crossed(refused.all()).is_empty()
+                && search.weighing.best.is_none_or(|(best, cost)| {
+                    cost >= 0 && !refused.all().holds(best) && !search.weighing.left.holds(best)
+                })
+                && (*stamp == 0) == (*now == 0)
+                && (*since == 0 || out);
             if !stands {
                 return Err(EarsRefused("ears_searches"));
             }
             after = Some(*row);
-            tables.set_search(crate::math::index::row(*row), search);
+            tables.set_search(crate::math::index::row(*row), &search);
         }
         let turns = &self.turns;
         let taken = turns.len() == tables.turns.len()
@@ -1796,5 +2002,53 @@ mod tests {
                 assert_eq!(own.accounts_for(&heard(1, at)), ours, "heard at {at}");
             }
         }
+    }
+
+    /// A square refused again goes to the end, and is counted among the last once.
+    #[test]
+    fn what_was_refused_is_kept_longest_ago_first() {
+        let square = Square::from_raw;
+        let these = |squares: &[u8]| {
+            let squares = squares.iter().map(|raw| Patch::only(square(*raw)));
+            squares.fold(Patch::EMPTY, Patch::joined)
+        };
+        let mut refused = Refusals::NONE;
+        for raw in [5, 3, 9] {
+            refused.refuse(square(raw));
+        }
+        assert_eq!(refused.listed(), [5, 3, 9]);
+        assert_eq!(
+            (refused.now(), refused.since()),
+            (these(&[3, 5, 9]), these(&[3, 5, 9]))
+        );
+        refused.grow_old();
+        assert_eq!(
+            (refused.now(), refused.all()),
+            (Patch::EMPTY, these(&[3, 5, 9]))
+        );
+        assert_eq!(refused.oldest(these(&[3, 9])), Some(square(3)));
+        refused.begin_anew();
+        for _ in 0..2 {
+            refused.refuse(square(5));
+            assert_eq!(refused.listed(), [3, 9, 5]);
+            assert_eq!((refused.now(), refused.since()), (these(&[5]), these(&[5])));
+        }
+        refused.refuse(square(9));
+        assert_eq!(
+            (refused.now(), refused.all()),
+            (these(&[5, 9]), these(&[3, 5, 9]))
+        );
+        assert_eq!(refused.oldest(these(&[3, 5, 9])), Some(square(3)));
+        // Every square there is, and round again.
+        for _ in 0..2 {
+            for one in Square::all() {
+                refused.refuse(one);
+            }
+            assert_eq!(refused.listed().len(), SQUARES);
+            assert_eq!(refused.now().count(), 256);
+        }
+        assert_eq!(refused.oldest(refused.all()), Some(Square::FIRST));
+        let again = Refusals::read(refused.listed(), 256, 256);
+        assert_eq!(again, Some(refused));
     }
 }

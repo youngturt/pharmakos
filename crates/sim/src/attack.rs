@@ -5295,6 +5295,54 @@ mod tests {
         }
     }
 
+    /// A raider that hears its Stake's word at a staging point, out of its group's reach,
+    /// leaves the force and tells the group nothing: the word goes one way there.
+    #[test]
+    fn a_raider_at_a_staging_point_tells_its_group_nothing() {
+        use super::Phase;
+        use crate::seams::MandateKind;
+        use crate::tables::{SeatId, UnitKind};
+        let (mut runner, post, out) = a_raid_in_a_push();
+        let world = runner.world_mut();
+        let home = crate::defend::live_beacon_at(world, post).unwrap_or_else(|| panic!("stands"));
+        let [x, y, _] = home.map(Fx::floor_voxels);
+        let staging = [x + 50, y];
+        let at = world.standing_point([staging[0], staging[1], 0]);
+        let there = world.field_unit(SeatId::new(0), post, UnitKind::Raider, at);
+        let there = there.unwrap_or_else(|| panic!("a raider"));
+        world.units_report(|_, _| false);
+        let row = world.beacons().row_of(post);
+        let row = row.unwrap_or_else(|error| panic!("{error:?}")).index();
+        world.set_beacon_mandate(row, MandateKind::Survey);
+        assert_eq!(world.attack().forces().len(), 1, "both go on");
+        let unit = world.units().row_of(there);
+        let unit = unit.unwrap_or_else(|error| panic!("{error:?}")).index();
+        let force = world.attack_mut().force_mut(0);
+        let force = force.unwrap_or_else(|| panic!("a force"));
+        (force.row.phase, force.row.believed) = (Phase::Gathering, Phase::Returning);
+        let side = |at: i32| i16::try_from(at).unwrap_or_else(|error| panic!("{error}"));
+        if let Some(orders) = &mut force.row.orders {
+            orders.settings.staging = Some([side(staging[0]), side(staging[1]), 0]);
+        }
+        let picture = world.picture_of_beacon(post);
+        let picture = picture.unwrap_or_else(|| panic!("it stands"));
+        assert!(!world.unit_in_touch(unit, picture));
+        let members = |world: &crate::world::World| {
+            let raids = |row: usize| world.raids_for(row, super::Party::Force(0));
+            [unit, crate::math::index::row(out)].map(raids)
+        };
+        assert_eq!(members(world), [true, true]);
+        push(&mut runner);
+        assert_eq!(
+            members(runner.world()),
+            [false, true],
+            "the one there hears"
+        );
+        let believed = runner.world().attack().forces().first();
+        let believed = believed.map(|force| force.row.believed);
+        assert_eq!(believed, Some(Phase::Returning), "and says nothing");
+    }
+
     /// A Stake takes a force that has turned home for one that is out, or on its way
     /// home, and never one that is out for one that gathers: a save that says
     /// otherwise is refused.

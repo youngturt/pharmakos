@@ -30,6 +30,12 @@ use std::path::{Path, PathBuf};
 /// exactly one line.
 const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     (
+        "src/scouting.rs",
+        "i16::try_from(at.clamp(0, long - 1)).map_err(|_| Error::Overflow(\"a column\"))",
+        "the ground to scan is the part of a box about a post that is on the map, which a \
+         clamp to the map's sides is exactly; a post stands on the map, so there is some",
+    ),
+    (
         "src/stats.rs",
         "let count = u128::try_from(sample.len()).ok()?;",
         "a `usize` fits a `u128` on every target Rust builds for, so the `None` is unreachable; \

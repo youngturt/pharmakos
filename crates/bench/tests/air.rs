@@ -19,7 +19,7 @@ use pharmakos_bench::air::{
 };
 use pharmakos_bench::p3::P3_SEEDS;
 use pharmakos_bench::quick::committed_rules;
-use pharmakos_bench::scouting::{self, scouting_line};
+use pharmakos_bench::scouting::{self, Load, scouting_line};
 use pharmakos_bench::workspace_root;
 use pharmakos_sim::runner::MatchSettings;
 use pharmakos_sim::world::{World, WorldConfig};
@@ -60,8 +60,8 @@ fn the_air_figures() {
 }
 
 /// What it costs that scouts go to look: the gate's 27 with few guns known and with
-/// many, and as many as the limits allow; each beside the same with nothing heard. Run
-/// by hand as `the_air_figures` is.
+/// many, and as many as the limits allow; each with all ground explored, and with guns
+/// that move and ground to scan. Run by hand as `the_air_figures` is.
 #[test]
 #[ignore = "sizing figures for M8, run by hand (--release --ignored --exact)"]
 fn the_scouts_figures() {
@@ -73,9 +73,13 @@ fn the_scouts_figures() {
     );
     for (scouts, sentries, decisions) in [(9, 0, 120), (9, 28, 120), (200, 0, 150), (200, 28, 150)]
     {
-        for heard in [false, true] {
-            let of = scouting::decisions(&root, P3_SEEDS[0], (scouts, sentries), heard, decisions)
-                .expect("the match");
+        for unsettled in [false, true] {
+            let load = Load {
+                scouts,
+                sentries,
+                unsettled,
+            };
+            let of = scouting::decisions(&root, P3_SEEDS[0], load, decisions).expect("the match");
             println!("{}", scouting_line(&of));
         }
     }
@@ -84,17 +88,20 @@ fn the_scouts_figures() {
 #[test]
 fn a_short_scouting_run_measures_scouts_that_look() {
     let root = workspace_root();
-    let of =
-        |heard| scouting::decisions(&root, P3_SEEDS[0], (9, 28), heard, 12).expect("the match");
-    let (quiet, loud) = (of(false), of(true));
-    for run in [&quiet, &loud] {
+    for unsettled in [false, true] {
+        let load = Load {
+            scouts: 9,
+            sentries: 28,
+            unsettled,
+        };
+        let run = &scouting::decisions(&root, P3_SEEDS[0], load, 12).expect("the match");
         assert_eq!((run.scouts, run.decisions), (27, 12), "{run:?}");
         assert!(run.guns >= 20 && run.dearest_ns >= run.mean_ns, "{run:?}");
-        assert!(run.mean_ns > 0, "{run:?}");
+        assert!(run.mean_ns > 0 && run.legs > 0, "{run:?}");
+        assert!(run.added_dearest_ns >= run.added_tenth_ns, "{run:?}");
+        assert!(run.added_dearest_ns >= run.added_mean_ns, "{run:?}");
         assert!(scouting_line(run).starts_with("27 scouts"));
     }
-    assert_eq!(quiet.legs, 0, "nothing to do: {quiet:?}");
-    assert!(loud.legs > 0, "they set out: {loud:?}");
 }
 
 /// Every figure is of something, and the ceiling is as heavy as its name says.

@@ -6124,6 +6124,8 @@ impl World {
         // report is as of now.
         self.open_reports(tick.raw());
         self.commanders_hear_the_briefing();
+        // What was too far to be home from in the Push before may not be in this one.
+        self.clear_searches();
     }
 
     /// Close the recap at `tick`. `false` when that ended the match.

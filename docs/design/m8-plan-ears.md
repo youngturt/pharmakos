@@ -368,11 +368,13 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   The way of a raid is the straight line from where it gathers to what it goes after, a square's side to each
   side. While there is a broad patch a scout on its way to a due cell goes on to it. That it
   looked is news it must be home with before the Lull, and does not bring it home early. The cost is not what this
-  section planned: one scout of the match a decision tick prices a walk to a hearing and the walk home, the seats and
-  their scouts by turns; one on its leg prices none, and checks the route it holds against the guns it knows of; a
-  square refused is remembered until the guns or the ground known change. A Stake's only scout scans a cell of
-  unexplored ground between two patches. Of two scouts out to one patch when their groups join, the one fielded later
-  lets it go.
+  section planned: one scout of the match a decision tick asks the way to a hearing, the seats and their scouts by
+  turns, first which of several squares it walks to soonest, over some turns, then the walk there and home, neither past
+  a gun it knows of; one on its leg prices none, and checks the route it holds against the guns it knows of. A
+  square refused is not asked for again by the same guns and ground from the same square, and after that only once there
+  is nothing it never asked for, the one refused longest ago first; a new Push forgets them all. A Stake's only scout scans a cell of
+  unexplored ground between two patches. Of two scouts out to one patch when their groups join, the one in the later
+  row of the unit table lets it go.
 - **Bumps:** the snapshot. **Contract PR:** yes, for the snapshot and the chains. **Package:** yes.
   **PLACEHOLDERs:** none new if the tight figure is `ears1`'s. **Asks:** none.
 - **Risk:** gunfire is where the enemy is, so more scouts die. The guard is the known-gun rule, which

@@ -3899,9 +3899,14 @@ impl Snapshot {
             return Err(SnapshotError::OutOfRange("ears_owing"));
         }
         let mut searches = self.ears.searches.iter();
-        if !searches.all(|(row, ..)| {
+        // The places it tells apart are of something it has heard.
+        if !searches.all(|(row, _, best, left, ..)| {
             let row = crate::math::index::row(*row);
-            scout(row) && !heard(row).is_empty()
+            let of_it = crate::ears::squares_of(heard(row));
+            scout(row)
+                && !heard(row).is_empty()
+                && best.is_none_or(|(best, _)| of_it.holds(crate::air::Square::from_raw(best)))
+                && crate::air::Patch::from_words(*left).less(of_it).is_empty()
         }) {
             return Err(SnapshotError::OutOfRange("ears_searches"));
         }
