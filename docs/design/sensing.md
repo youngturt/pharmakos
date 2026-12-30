@@ -327,6 +327,10 @@ it left with, until it hears.
 - **It looks once.** A square is done with once a scout stands on its middle or sees that ground, however
   long the guns go on; a new noise is a new reason to go. What was looked at is part of the hearing, and moves as it does.
   A scout that finds a gun over its way, or no way, is done with the whole of that hearing.
+- **What a commander was handed is marked** (`ears2`; decided). A hearing any part of which a group handed a unit as
+  it left stays marked while the unit holds it, however much the unit hears itself after. So the seat's player is told
+  at once what the seat was told and what its commander heard itself in the field, crossed, and the rest at the
+  Push's close (`World::seat_heard_with_commander`).
 - **What it does not do.** One scout goes to a place for the whole group, and at most one of a Stake's while that Stake
   has ground never explored. None goes by a way that passes a gun it knows of, where it could not be home before
   the Lull, for guns heard within a round of its being hit itself, or to a square on or beside the

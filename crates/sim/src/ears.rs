@@ -250,6 +250,10 @@ pub struct Heard {
     /// far as this holder knows. More shots leave it as it is: only a new noise is
     /// a new row.
     pub looked: Patch,
+    /// Whether any of it came from the group of a Stake its unit left
+    /// (`World::hand_ears`), however much the unit has heard itself since. A unit's
+    /// rows only.
+    pub(crate) handed: bool,
     /// Whether the seat was told that the patch is tight. A seat's rows only.
     pub(crate) announced: bool,
 }
@@ -279,8 +283,8 @@ const NO_NOISE: u32 = u32::MAX;
 impl Heard {
     /// This row and `other`, both of one noise, as one: the squares both hold, the
     /// better strength, the earliest first, the latest last, the earliest telling,
-    /// and those of the squares left that either was looked at in. The same whichever
-    /// way round.
+    /// and those of the squares left that either was looked at in; handed if either
+    /// was. The same whichever way round.
     #[must_use]
     pub(crate) fn merged(self, other: Heard) -> Heard {
         let patch = self.patch.crossed(other.patch);
@@ -291,6 +295,7 @@ impl Heard {
             first: self.first.min(other.first),
             last: self.last.max(other.last),
             told: self.told.min(other.told),
+            handed: self.handed || other.handed,
             announced: self.announced || other.announced,
             ..self
         }
@@ -340,6 +345,7 @@ const BLANK: Heard = Heard {
     last: 0,
     told: 0,
     looked: Patch::EMPTY,
+    handed: false,
     announced: false,
 };
 
@@ -358,6 +364,9 @@ impl HeardBlocks {
     pub const UNIT_LOOKED_HASH_TAG: u8 = 71;
     /// See [`HeardBlocks::GROUP_LOOKED_HASH_TAG`].
     pub const SEAT_LOOKED_HASH_TAG: u8 = 72;
+    /// The hash tag of the units' rows that were handed over, after
+    /// [`EarTables::CLAIM_HASH_TAG`].
+    pub const UNIT_HANDED_HASH_TAG: u8 = 74;
 
     /// Room for `blocks` blocks of `room` rows. Another room than the table's
     /// re-lays every block, keeping none.
@@ -562,6 +571,27 @@ impl HeardBlocks {
             for word in row.looked.words() {
                 enc.u64(word);
             }
+        }
+    }
+
+    /// Nothing while no row was handed over, and otherwise the tag, how many were, and
+    /// for each in block order its block and its noise.
+    fn encode_handed(&self, enc: &mut Enc, tag: u8) {
+        let handed = || {
+            (0..self.blocks()).flat_map(|b| {
+                let rows = self.rows(b).iter().filter(|row| row.handed);
+                rows.map(move |row| (b, row.noise))
+            })
+        };
+        let rows = handed().count();
+        if rows == 0 {
+            return;
+        }
+        enc.u8(tag);
+        enc.len(count(rows));
+        for (b, noise) in handed() {
+            enc.u32(count(b));
+            enc.u32(noise);
         }
     }
 }
@@ -984,7 +1014,8 @@ impl EarTables {
     }
 
     /// The board, then each kind of holder's rows, then their squares, then what was
-    /// looked at and who is out to look: each nothing while it holds nothing (decisions-log item 136's block rule).
+    /// looked at, who is out to look, and what was handed over: each nothing while it
+    /// holds nothing (decisions-log item 136's block rule).
     pub fn encode(&self, enc: &mut Enc) {
         self.board.encode(enc);
         self.groups.encode(enc, HeardBlocks::GROUP_HASH_TAG);
@@ -1008,6 +1039,8 @@ impl EarTables {
                 enc.u32(noise);
             }
         }
+        self.units
+            .encode_handed(enc, HeardBlocks::UNIT_HANDED_HASH_TAG);
     }
 }
 
@@ -1022,9 +1055,22 @@ pub type FiredRow = (u8, u32, u64);
 /// One [`Heard`] as the snapshot carries it: its noise and that noise's square;
 /// what made it and what it sounds like ([`SoundKind::id`]); its patch's words; its
 /// [`Strength::id`]; the ticks of the first and last shot heard and of the first
-/// telling; whether its seat was told it is tight; and the words of the squares
-/// looked at.
-pub type HeardRow = (u32, u8, u8, u8, [u64; 4], u8, u32, u32, u32, bool, [u64; 4]);
+/// telling; whether its seat was told it is tight; the words of the squares looked
+/// at; and whether any of it was handed to the unit that holds it.
+pub type HeardRow = (
+    u32,
+    u8,
+    u8,
+    u8,
+    [u64; 4],
+    u8,
+    u32,
+    u32,
+    u32,
+    bool,
+    [u64; 4],
+    bool,
+);
 
 /// One kind of holder's blocks of `R` as the snapshot carries them, in block order,
 /// the ones that hold nothing left out: each block's index, its key and its rows.
@@ -1092,6 +1138,7 @@ impl EarsFile {
                             row.told,
                             row.announced,
                             row.looked.words(),
+                            row.handed,
                         )
                     });
                     // E7: cannot miss: the table holds block `b`
@@ -1149,6 +1196,7 @@ impl EarsFile {
     /// this build does not define, a number not yet given, ticks out of order or
     /// not yet played, a patch that does not hold its noise's square, a square looked
     /// at outside its patch, a noise with two squares, a telling where none was due,
+    /// a group's or a seat's row said to be handed to it,
     /// and claims out of order, past the units or on a number not yet given. Whether
     /// a claim is a scout's, on a noise it knows of, is the snapshot's to say
     /// (`Snapshot::check_claims`).
@@ -1181,6 +1229,7 @@ impl EarsFile {
         ] {
             let refused = || EarsRefused(what);
             let told = what == "ears_seats";
+            let handed = what == "ears_units";
             check_blocks(file, blocks.blocks(), keys).ok_or_else(refused)?;
             for (b, key, rows) in file {
                 if rows.len() > crate::math::index::row(blocks.room) {
@@ -1196,6 +1245,7 @@ impl EarsFile {
                         .filter(|heard| {
                             !heard.announced || (told && heard.patch.count() <= holders.tight)
                         })
+                        .filter(|heard| !heard.handed || handed)
                         .ok_or_else(refused)?;
                     after = Some(heard.noise);
                     sources.push((heard.noise, heard.source.raw()));
@@ -1318,6 +1368,7 @@ impl EarsFile {
             told,
             announced,
             looked,
+            handed,
         ) = *row;
         let heard = Heard {
             noise,
@@ -1330,6 +1381,7 @@ impl EarsFile {
             last,
             told,
             looked: Patch::from_words(looked),
+            handed,
             announced,
         };
         let stands = noise < self.next

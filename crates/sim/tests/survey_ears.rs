@@ -205,7 +205,7 @@ fn heard(runner: &Runner, who: Who, noises: &[Noise]) -> Runner {
             let (first, last) = (tick - first, tick - last);
             let words = patch.words();
             (
-                *noise, source, 1, 1, words, 1, first, last, last, false, [0; 4],
+                *noise, source, 1, 1, words, 1, first, last, last, false, [0; 4], false,
             )
         })
         .collect();

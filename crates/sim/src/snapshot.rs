@@ -437,7 +437,8 @@ use serde::{Deserialize, Serialize};
 /// **Version 41 is where a scout has looked** (M8's `ears2`;
 /// `docs/design/sensing.md`, section 3.6). Each thing heard adds the squares of it
 /// that a scout has looked at since, and the file adds which scout is out to look at
-/// what ([`crate::ears::EarsFile::claims`]). A version-40 file is refused rather than
+/// what ([`crate::ears::EarsFile::claims`]). Each thing a unit heard also says whether
+/// any of it was handed to it as it left a Stake. A version-40 file is refused rather than
 /// read, by the same rule.
 pub const SNAPSHOT_VERSION: u32 = 41;
 

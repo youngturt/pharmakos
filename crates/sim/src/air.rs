@@ -81,26 +81,26 @@ impl Gain {
     pub const SET: Gain = Gain(4);
 }
 
-/// One of the eight directions a dish is set to, counted by eighths of a turn
-/// from the map's `x` axis toward its `y` axis.
+/// One of the eight directions a dish is set to, north along the map's `y` axis and
+/// east along its `x` axis, as the playbook and the client have them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Aim {
     /// Along `x`.
     East,
     /// Between `x` and `y`.
-    SouthEast,
+    NorthEast,
     /// Along `y`.
-    South,
+    North,
     /// Between `y` and `x` reversed.
-    SouthWest,
+    NorthWest,
     /// Against `x`.
     West,
     /// Between `x` reversed and `y` reversed.
-    NorthWest,
+    SouthWest,
     /// Against `y`.
-    North,
+    South,
     /// Between `y` reversed and `x`.
-    NorthEast,
+    SouthEast,
 }
 
 impl Aim {
@@ -108,13 +108,13 @@ impl Aim {
     const fn middle(self) -> u8 {
         match self {
             Aim::East => 0,
-            Aim::SouthEast => 2,
-            Aim::South => 4,
-            Aim::SouthWest => 6,
+            Aim::NorthEast => 2,
+            Aim::North => 4,
+            Aim::NorthWest => 6,
             Aim::West => 8,
-            Aim::NorthWest => 10,
-            Aim::North => 12,
-            Aim::NorthEast => 14,
+            Aim::SouthWest => 10,
+            Aim::South => 12,
+            Aim::SouthEast => 14,
         }
     }
 }

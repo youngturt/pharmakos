@@ -205,6 +205,41 @@ impl World {
             .map_or(&[], |(b, key)| blocks.rows_for(b, key))
     }
 
+    /// What a player may be told at once of what `seat` heard, for the gateway: the
+    /// seat's own rows, each noise crossed with what its commander heard itself in the
+    /// field, one row a noise, in the order of [`World::heard_by`]. A row any part of
+    /// which a group handed the commander waits for the Push's close, and what guns of
+    /// the seat's or the commander's account for is left out.
+    #[must_use]
+    pub fn seat_heard_with_commander(&self, seat: SeatId) -> Vec<Heard> {
+        let holder = Holder::Seat(seat);
+        let mut rows = self.heard_by(holder).to_vec();
+        let commander = self
+            .commander_of(seat)
+            .and_then(|unit| self.units.row_of(unit).ok())
+            .and_then(|row| self.holder_of_unit_row(row.index()))
+            .filter(|theirs| matches!(theirs, Holder::Unit(_)));
+        let Some(commander) = commander else {
+            return rows;
+        };
+        for heard in self.heard_by(commander).iter().filter(|row| !row.handed) {
+            match rows.binary_search_by_key(&heard.noise, |row| row.noise) {
+                Ok(at) => {
+                    if let Some(row) = rows.get_mut(at) {
+                        let both = row.merged(*heard);
+                        if !both.patch.is_empty() {
+                            *row = both;
+                        }
+                    }
+                }
+                Err(at) => rows.insert(at, *heard),
+            }
+        }
+        let own = [self.own_fire(holder), self.own_fire(commander)];
+        rows.retain(|row| !own.iter().any(|fired| fired.accounts_for(row)));
+        rows
+    }
+
     /// What the holder that `beacon`'s Stake writes to heard: its seat where its group
     /// speaks for one, and otherwise the group.
     #[must_use]
@@ -386,6 +421,7 @@ impl World {
                 last: noise.last,
                 told: now,
                 looked: Patch::EMPTY,
+                handed: false,
                 announced: false,
             };
             if own.accounts_for(&heard) {
@@ -446,6 +482,7 @@ impl World {
         for row in rows.iter().filter(|row| !own.accounts_for(row)) {
             let told = Heard {
                 told: now,
+                handed: false,
                 announced: false,
                 ..*row
             };
@@ -514,6 +551,7 @@ impl World {
         for heard in &moved {
             let handed = Heard {
                 told: now,
+                handed: true,
                 announced: false,
                 ..*heard
             };

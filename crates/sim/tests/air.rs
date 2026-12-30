@@ -18,13 +18,13 @@ const GUN: Loudness = Loudness::reaching(96);
 const STRENGTHS: [Strength; 3] = [Strength::Faint, Strength::Clear, Strength::Plain];
 const AIMS: [Aim; 8] = [
     Aim::East,
-    Aim::SouthEast,
-    Aim::South,
-    Aim::SouthWest,
-    Aim::West,
-    Aim::NorthWest,
-    Aim::North,
     Aim::NorthEast,
+    Aim::North,
+    Aim::NorthWest,
+    Aim::West,
+    Aim::SouthWest,
+    Aim::South,
+    Aim::SouthEast,
 ];
 
 const fn end(x: i16, y: i16) -> End {
@@ -186,6 +186,24 @@ fn a_dish_favours_its_own_eighth() {
         assert_eq!(gain(east, 24, 11 * side), 4);
     }
     assert_eq!(gain(east, 0, 0), 64, "its own column");
+}
+
+/// North is `+y` and east `+x`, as `gp/v1/playbook.proto` has a facing.
+#[test]
+fn north_is_along_y() {
+    for (aim, x, y) in [
+        (Aim::North, 0, 9),
+        (Aim::East, 9, 0),
+        (Aim::South, 0, -9),
+        (Aim::West, -9, 0),
+        (Aim::NorthEast, 9, 9),
+        (Aim::SouthEast, 9, -9),
+        (Aim::SouthWest, -9, -9),
+        (Aim::NorthWest, -9, 9),
+    ] {
+        let dish = Aerial::Plain(Shape::Dish(aim));
+        assert!(dish.gain(x, y) > dish.gain(-x, -y), "{aim:?}");
+    }
 }
 
 /// Every square, every strength, from a grid of listeners: heard at all, the
@@ -403,8 +421,8 @@ fn nothing_overflows_at_the_far_corner() {
     let across = |loudness, floor| {
         Sound::new(
             loudness,
-            (low, mast(Aim::SouthEast)),
-            (high, mast(Aim::NorthWest)),
+            (low, mast(Aim::NorthEast)),
+            (high, mast(Aim::SouthWest)),
             floor,
         )
     };
