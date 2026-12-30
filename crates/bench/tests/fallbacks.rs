@@ -275,6 +275,7 @@ fn the_fallback_scan_reads_the_whole_crate() {
     assert_eq!(
         names,
         [
+            "src/air.rs",
             "src/certify.rs",
             "src/decision.rs",
             "src/error.rs",
@@ -299,6 +300,7 @@ fn the_fallback_scan_reads_the_whole_crate() {
             "src/sensing.rs",
             "src/shapes.rs",
             "src/stats.rs",
+            "tests/air.rs",
             "tests/g3_real.rs",
             "tests/harness.rs",
             "tests/p3_alarm.rs",
