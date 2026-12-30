@@ -582,7 +582,7 @@ fn every_schema_arm_is_in_the_vocabulary_or_excluded_with_its_reason() {
 }
 
 /// S3's `gwr` review, item 4: the verifier's answer per slot. The base kit
-/// and the Generator go in a Build target; the two Spires only in a
+/// and the Generator go in a Build target; the licensed buildings only in a
 /// queue, each with its licence; the Survey post in neither yet, so the
 /// vocabulary locks it in the verifier's own words.
 #[test]
@@ -605,6 +605,7 @@ fn each_blueprint_is_offered_where_the_verifier_takes_it() {
             ("cable", true, false),
             ("proving_house", true, false),
             ("sensor_spire", false, true),
+            ("radio_mast", false, true),
         ]
     );
     // Each answer is the verifier's: a Build target of each kind its table
@@ -648,7 +649,7 @@ fn each_blueprint_is_offered_where_the_verifier_takes_it() {
         pharmakos_verifier::strings::text("E0010").map(|text| text.beginner)
     );
     assert_eq!(survey_post.lock, pharmakos_plan_core::shape::Lock::NotHere);
-    for spire in ["resonance_spire", "sensor_spire"] {
+    for spire in ["resonance_spire", "sensor_spire", "radio_mast"] {
         assert!(locked(spire).is_some(), "{spire}");
     }
     assert_eq!(locked("generator"), None);

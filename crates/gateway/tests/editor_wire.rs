@@ -318,6 +318,7 @@ fn the_vocabulary_lists_each_slots_blueprints_the_groups_and_titles() {
     for (spire, title) in [
         ("resonance_spire", "Resonance Spire"),
         ("sensor_spire", "Sensor Spire"),
+        ("radio_mast", "Radio Mast"),
     ] {
         let entry = by_name("queue_blueprints", spire);
         assert_eq!(text_of(&entry, "title"), title);
@@ -1103,7 +1104,14 @@ fn compose_build_target_refuses_in_its_words() {
             "{above}: {words}"
         );
     }
-    for blueprint in ["wall", "resonance_spire", "sensor_spire", "sentries", ""] {
+    for blueprint in [
+        "wall",
+        "resonance_spire",
+        "sensor_spire",
+        "radio_mast",
+        "sentries",
+        "",
+    ] {
         let (code, words) = refused(&point_target("b_00", blueprint, [cx + 6, cy, cz], 0));
         assert_eq!(code, "INVALID_ARGUMENT", "{blueprint}");
         assert!(

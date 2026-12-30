@@ -82,6 +82,7 @@
 //! | [`grown_sphere_radius_voxels`](RulesTable::grown_sphere_radius_voxels) | `beacon.sphere_radius_voxels` plus `structures.resonance_spire_sphere_bonus_voxels` (S3's `lic`) |
 //! | [`spire_build_ticks`](RulesTable::spire_build_ticks) | `structures.resonance_spire_build_ms` (S3's `tune3`) |
 //! | [`sensor_spire`](RulesTable::sensor_spire) | `structures.sensor_spire_build_ms`, `sensor_spire_pulse_radius_voxels` and `sensor_spire_pulse_period_ms` (M7's `sense1d-contract`) |
+//! | [`radio_mast_build_ticks`](RulesTable::radio_mast_build_ticks) | `structures.radio_mast_build_ms` (M8's `mast0`) |
 //! | [`sentry_challenge_ticks`](RulesTable::sentry_challenge_ticks) | `structures.sentry_challenge_ms` (S4's slice 2) |
 //! | [`first_round`](RulesTable::first_round) | `match.first_round` (S4's slice 2) |
 //! | [`cable`](RulesTable::cable) | `structures.cable_cost_per_voxel`, `structures.cable_ms_per_voxel` and `materials.cable_depth_voxels` (S4's slice 3) |
@@ -301,6 +302,9 @@ pub struct RulesTable {
     /// The Sensor Spire's build time and its pulse's rows, typed at load
     /// ([`crate::sensor_spire`]; M7).
     sensor_spire: crate::sensor_spire::SensorSpireRows,
+    /// How many ticks a Radio Mast takes to go up:
+    /// `structures.radio_mast_build_ms`, read as `spire_build_ticks` is (M8).
+    radio_mast_build_ticks: NonZeroU32,
     /// How many ticks a Sentry's challenge runs before its answer is read:
     /// `structures.sentry_challenge_ms` over the tick's length (S4's slice
     /// 2), refused at load unless a positive whole number of ticks.
@@ -408,6 +412,8 @@ struct KindRows {
     proving_house: StructureRow,
     /// The Sensor Spire's row, `structures.sensor_spire` (M7), unarmed.
     sensor_spire: StructureRow,
+    /// The Radio Mast's row, `structures.radio_mast` (M8), unarmed.
+    radio_mast: StructureRow,
     /// A placed beacon's row, `structures.beacon`.
     beacon: StructureRow,
     /// A seat's core's hit points, `beacon.core_hp`; its price is the placed
@@ -603,6 +609,7 @@ impl KindRows {
             sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
             proving_house: structure("structures.proving_house", structures.proving_house)?,
             sensor_spire: structure("structures.sensor_spire", structures.sensor_spire)?,
+            radio_mast: structure("structures.radio_mast", structures.radio_mast)?,
             beacon: structure("structures.beacon", structures.beacon)?,
             core_hp: hit_points("beacon.core_hp", beacon.core_hp)?,
             core_weapon: crate::arms::WeaponRow::read(
@@ -1037,6 +1044,7 @@ impl RulesTable {
             StructureKind::Sentry => Some(self.kinds.sentry),
             StructureKind::ProvingHouse => Some(self.kinds.proving_house),
             StructureKind::SensorSpire => Some(self.kinds.sensor_spire),
+            StructureKind::RadioMast => Some(self.kinds.radio_mast),
             StructureKind::Wall | StructureKind::Cable => None,
         }
     }
@@ -1155,6 +1163,13 @@ impl RulesTable {
         self.sensor_spire
     }
 
+    /// How many ticks a Radio Mast takes to go up while its beacon's fabricator
+    /// works on it (`structures.radio_mast_build_ms`; M8). Never nought.
+    #[must_use]
+    pub const fn radio_mast_build_ticks(&self) -> NonZeroU32 {
+        self.radio_mast_build_ticks
+    }
+
     /// How many ticks a beacon's fabricator takes to raise a structure of
     /// `kind`, or `None` for a kind no fabricator raises: every kind but the
     /// capability structures ([`StructureKind::is_capability`]), which drones
@@ -1164,6 +1179,7 @@ impl RulesTable {
         match kind {
             StructureKind::ResonanceSpire => Some(self.spire_build_ticks),
             StructureKind::SensorSpire => Some(self.sensor_spire.build_ticks),
+            StructureKind::RadioMast => Some(self.radio_mast_build_ticks),
             StructureKind::Generator
             | StructureKind::Autocannon
             | StructureKind::Mortar
@@ -1341,8 +1357,16 @@ impl RulesTable {
         let attack = crate::attack::AttackRows::read(message)?;
         let grown_sphere_radius_voxels = grown_sphere_radius_of(message, sphere_radius_voxels)?;
         let picket_radius_voxels = picket_radius_of(message, grown_sphere_radius_voxels)?;
-        let spire_build_ticks = spire_build_ticks_of(message)?;
+        let spire_build_ticks = build_ticks_of(
+            message,
+            "structures.resonance_spire_build_ms",
+            |structures| structures.resonance_spire_build_ms,
+        )?;
         let sensor_spire = crate::sensor_spire::SensorSpireRows::read(message)?;
+        let radio_mast_build_ticks =
+            build_ticks_of(message, "structures.radio_mast_build_ms", |structures| {
+                structures.radio_mast_build_ms
+            })?;
         let sentry_challenge_ticks = sentry_challenge_ticks_of(message)?;
         let first_round = first_round_of(message)?;
         let resonance_vents = resonance_vents_of(message)?;
@@ -1439,6 +1463,7 @@ impl RulesTable {
             grown_sphere_radius_voxels,
             spire_build_ticks,
             sensor_spire,
+            radio_mast_build_ticks,
             sentry_challenge_ticks,
             first_round,
             cluster_shape,
@@ -1690,31 +1715,36 @@ fn grown_sphere_radius_of(
         })
 }
 
-/// `structures.resonance_spire_build_ms` as the ticks a Spire takes to go up
-/// (S3's `tune3`): present, positive, and a whole number of ticks, so the
-/// fabricator spreads the Spire's hit points over a count that is never nought
+/// A licensed building's build time, the row `field` that `ms` reads, as the
+/// ticks it takes to go up (the Resonance Spire's, S3's `tune3`; the Radio
+/// Mast's, M8): present, positive, and a whole number of ticks, so the
+/// fabricator spreads its hit points over a count that is never nought
 /// and no rounding rule decides how long "about 60 s" is.
-fn spire_build_ticks_of(message: &gp::v1::RulesTable) -> Result<NonZeroU32, RulesError> {
+fn build_ticks_of(
+    message: &gp::v1::RulesTable,
+    field: &str,
+    ms: impl Fn(&gp::v1::rules_table::Structures) -> u32,
+) -> Result<NonZeroU32, RulesError> {
     let structures = message
         .structures
         .as_ref()
         .ok_or(RulesError::MissingBlock("structures"))?;
-    let build_ms = structures.resonance_spire_build_ms;
+    let build_ms = ms(structures);
     let refused = |why: &str| RulesError::OutOfRange {
-        field: "structures.resonance_spire_build_ms".to_owned(),
+        field: field.to_owned(),
         value: format!("{build_ms}; {why}"),
     };
     let tick_ms = MS_PER_TICK.unsigned_abs();
     if build_ms.checked_rem(tick_ms) != Some(0) {
         return Err(refused(
-            "the build time must be a whole number of ticks, or how long a Spire takes would \
-             need a rounding rule",
+            "the build time must be a whole number of ticks, or how long the building \
+             takes would need a rounding rule",
         ));
     }
     build_ms
         .checked_div(tick_ms)
         .and_then(NonZeroU32::new)
-        .ok_or_else(|| refused("a Spire that takes no time has no tick to go up in"))
+        .ok_or_else(|| refused("a building that takes no time has no tick to go up in"))
 }
 
 /// `structures.sentry_challenge_ms` as the challenge reads it (S4's slice 2):

@@ -37,15 +37,16 @@
 //!
 //! # The queue (E4)
 //!
-//! `queue_structure` raises the capability structures, this Spire and M7's
-//! Sensor Spire ([`crate::sensor_spire`]). A seat that holds the kind's
+//! `queue_structure` raises the capability structures: this Spire, M7's
+//! Sensor Spire ([`crate::sensor_spire`]) and M8's Radio Mast. A seat that holds the kind's
 //! licence queues it on site at any of its beacons, whatever the mandate: the
 //! commander stays for `interface_times.queue_structure_ms`, the `$` leaves the
 //! treasury the moment the row commits, the kW draw starts with it, and that
 //! beacon's built-in fabricator builds it (spec section 8). One Resonance Spire
 //! per beacon ("two spires interfere with each other"): a second is refused at
 //! run time with the step failure `spire_present`, since the verifier's
-//! plan-time answer can go stale. No count limits a Sensor Spire. Each stands
+//! plan-time answer can go stale. No count limits a Sensor Spire or a
+//! Radio Mast. Each stands
 //! beside its beacon, on the nearest free column of its sphere, so it is an
 //! asset of its own to aim at.
 

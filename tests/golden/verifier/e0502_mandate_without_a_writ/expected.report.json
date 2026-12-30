@@ -23,10 +23,10 @@
       "beginner": "Say which writ the beacon is on."
     }
   ],
-  "report_hash": "YYi4tN4zJUo=",
-  "rules_hash": "LNIB4mNKtGw=",
+  "report_hash": "SUX/arDLg8c=",
+  "rules_hash": "7X+oOL2VTuA=",
   "plan_fingerprint": "Ze3aOGMh/7E=",
-  "verifier_version": "0.1.0-s4.23",
+  "verifier_version": "0.1.0-s4.24",
   "size_units": 1,
   "size_budget": 128
 }

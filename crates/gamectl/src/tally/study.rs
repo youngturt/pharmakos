@@ -319,6 +319,7 @@ pub const fn licence_name(licence: Licence) -> &'static str {
         Licence::KinTag => "kin_tag",
         Licence::KinNetwork => "kin_network",
         Licence::SensorSpire => "sensor_spire",
+        Licence::RadioMast => "radio_mast",
     }
 }
 

@@ -13702,7 +13702,7 @@ mod tests {
     #[test]
     fn a_queue_row_names_an_entry_of_the_queues_own_list() {
         let mut editor = visit_editor();
-        // The golden's seat holds no licence, so both Spires are locked there too: one is lifted
+        // The golden's seat holds no licence, so every licensed building is locked there too: one is lifted
         // here, as its licence would.
         if let Some(words) = editor.vocabulary.as_mut() {
             for entry in &mut words.queue_blueprints {

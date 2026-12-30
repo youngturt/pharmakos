@@ -4807,7 +4807,7 @@ pub mod view_entity {
             /// A plain block: the Generator.
             Block = 1,
             /// A narrow upright: the autocannon, the Survey post, the Resonance Spire,
-            /// the Sensor Spire.
+            /// the Sensor Spire, the Radio Mast.
             Tower = 2,
             /// A low bowl: the mortar.
             Dish = 3,
@@ -5585,8 +5585,8 @@ pub enum Lock {
     /// The slot never takes the word: the verifier's own sentence for the code
     /// that refuses it there (`E0009`, `E0010`, `E0028`).
     NotHere = 2,
-    /// A Ledger licence the seat does not hold: the Resonance Spire's or the
-    /// Sensor Spire's.
+    /// A Ledger licence the seat does not hold: the Resonance Spire's, the
+    /// Sensor Spire's or the Radio Mast's.
     Licence = 3,
     /// An alg the seat does not hold: the Ledger grants it on a line of study,
     /// at a settlement, and never takes it back in a match.

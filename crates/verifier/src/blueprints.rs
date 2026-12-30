@@ -71,9 +71,9 @@ pub struct BlueprintSlots {
 /// other id is S4's capability catalogue's. S4's slice 1 adds the Sentry, a
 /// Build target that needs no licence. A queue may name a structure a
 /// licence unlocks: the Resonance Spire, since S3's `lic` gave it an effect,
-/// and M7's Sensor Spire. The licence is the semantic stage's (`E0507`), and
+/// M7's Sensor Spire and M8's Radio Mast. The licence is the semantic stage's (`E0507`), and
 /// so is the Resonance Spire's one per beacon (`E0513`).
-pub const BLUEPRINT_SLOTS: [BlueprintSlots; 10] = [
+pub const BLUEPRINT_SLOTS: [BlueprintSlots; 11] = [
     BlueprintSlots {
         kind: StructureKind::Generator,
         id: "generator",
@@ -147,6 +147,14 @@ pub const BLUEPRINT_SLOTS: [BlueprintSlots; 10] = [
         queued: true,
         anchor: Anchor::VoxelOrFeature,
     },
+    // M8: as the Sensor Spire is.
+    BlueprintSlots {
+        kind: StructureKind::RadioMast,
+        id: "radio_mast",
+        build_target: false,
+        queued: true,
+        anchor: Anchor::VoxelOrFeature,
+    },
 ];
 
 impl BlueprintSlots {
@@ -177,6 +185,7 @@ pub const fn slots_for(kind: StructureKind) -> &'static BlueprintSlots {
         StructureKind::Cable => &BLUEPRINT_SLOTS[7],
         StructureKind::ProvingHouse => &BLUEPRINT_SLOTS[8],
         StructureKind::SensorSpire => &BLUEPRINT_SLOTS[9],
+        StructureKind::RadioMast => &BLUEPRINT_SLOTS[10],
     }
 }
 

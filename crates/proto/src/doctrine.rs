@@ -308,11 +308,13 @@ pub enum Licence {
     KinNetwork,
     /// The Sensor Spire (M7).
     SensorSpire,
+    /// The Radio Mast (M8).
+    RadioMast,
 }
 
 impl Licence {
     /// Every licence, in the schema's order.
-    pub const ALL: [Licence; 8] = [
+    pub const ALL: [Licence; 9] = [
         Licence::ResonanceSpire,
         Licence::Arming,
         Licence::ClearLine,
@@ -321,6 +323,7 @@ impl Licence {
         Licence::KinTag,
         Licence::KinNetwork,
         Licence::SensorSpire,
+        Licence::RadioMast,
     ];
 
     /// The `gp.v1.Licence` value.
@@ -335,6 +338,7 @@ impl Licence {
             Licence::KinTag => gp::Licence::KinTag,
             Licence::KinNetwork => gp::Licence::KinNetwork,
             Licence::SensorSpire => gp::Licence::SensorSpire,
+            Licence::RadioMast => gp::Licence::RadioMast,
         }
     }
 
@@ -351,6 +355,7 @@ impl Licence {
             gp::Licence::KinTag => Some(Licence::KinTag),
             gp::Licence::KinNetwork => Some(Licence::KinNetwork),
             gp::Licence::SensorSpire => Some(Licence::SensorSpire),
+            gp::Licence::RadioMast => Some(Licence::RadioMast),
             gp::Licence::Unspecified => None,
         }
     }

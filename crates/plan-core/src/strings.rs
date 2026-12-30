@@ -751,6 +751,10 @@ pub const VOCABULARY_NEEDS_SPIRE_LICENCE: &str = "needs the Resonance Spire lice
 pub const VOCABULARY_NEEDS_SENSOR_SPIRE_LICENCE: &str = "needs the Sensor Spire licence, which the Ledger awards at a settlement once an enemy unit \
      has taken a Stake or a licensed building of yours with no word of it in time; a second at one \
      Stake pulses between the first one's pulses";
+/// The Radio Mast's lock while the seat holds no licence (M8). Nothing awards
+/// it yet, and the words say so.
+pub const VOCABULARY_NEEDS_RADIO_MAST_LICENCE: &str =
+    "needs the Radio Mast licence, which the Ledger does not award yet";
 
 /// The clock family.
 pub const FAMILY_CLOCK: &str = "Clock";
@@ -964,6 +968,8 @@ pub const LICENCE_KIN_NETWORK: &str = "Kin on the network";
 pub const BLUEPRINT_PROVING_HOUSE: &str = "Proving House";
 /// The Sensor Spire (M7).
 pub const BLUEPRINT_SENSOR_SPIRE: &str = "Sensor Spire";
+/// The Radio Mast (M8).
+pub const BLUEPRINT_RADIO_MAST: &str = "Radio Mast";
 /// Before a cable target's far end: "add a build target: Cable at `b_00`, to
 /// `b_01`".
 pub const CABLE_TO: &str = "to";
@@ -1143,6 +1149,8 @@ pub mod doctrine {
     pub const HOLDS_KIN_NETWORK: &str = "while you hold kin on the network";
     /// `licence_held` of the Sensor Spire (M7).
     pub const SENSOR_SPIRE_LICENCE: &str = "while you hold the Sensor Spire's licence";
+    /// `licence_held` of the Radio Mast (M8).
+    pub const RADIO_MAST_LICENCE: &str = "while you hold the Radio Mast's licence";
     /// `house_stands` of the judgement line (M5's `study3`).
     pub const HOUSE_STANDS_JUDGEMENT: &str =
         "while a Proving House of yours on the judgement line stands or is going up";

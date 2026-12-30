@@ -43,6 +43,11 @@
 //! `sense1d-pulse`). The loss is noted as it happens, and the settlement awards
 //! the licence for it once, however many there were, and names the loss.
 //!
+//! # The Radio Mast's trigger
+//!
+//! None yet: the licence and the building it lets a seat queue are M8's `mast0`,
+//! and the award comes with the first message a Mast carries.
+//!
 //! # The check
 //!
 //! The check runs once per settlement, after the Ledger's income, in seat
@@ -59,10 +64,11 @@ use crate::tables::SeatId;
 /// Resonance Spire's (S3, decisions-log item 153 (3)), awarded by [`settle`];
 /// every step of the study lines (M5's `study0`, decisions-log item 324),
 /// granted by the study's pass at the same settlement; and the Sensor Spire's
-/// (M7), awarded by [`settle`]. The table's room is one row per seat per entry,
+/// (M7), awarded by [`settle`]. The Radio Mast's (M8), which nothing awards
+/// yet, is held only by a fixture's seat. The table's room is one row per seat per entry,
 /// so a licence a seat can hold and this list leaves out would fill the table
 /// past its room and refuse the save that holds it.
-pub const AWARDED: [Licence; 8] = [
+pub const AWARDED: [Licence; 9] = [
     Licence::ResonanceSpire,
     Licence::Arming,
     Licence::ClearLine,
@@ -71,6 +77,7 @@ pub const AWARDED: [Licence; 8] = [
     Licence::KinTag,
     Licence::KinNetwork,
     Licence::SensorSpire,
+    Licence::RadioMast,
 ];
 
 /// The wire value of `licence` as the table stores it, or `None` for the

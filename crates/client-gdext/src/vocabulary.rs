@@ -1070,7 +1070,7 @@ mod tests {
         assert!(
             matches!(&compared.shape, ParameterShape::Choice { values, titles, .. } if values.first().map(String::as_str) == Some("\"LT\"") && titles.first().map(String::as_str) == Some("below"))
         );
-        // Each list as sent: the Queue's own, every kind but the two Spires locked by its rule; the
+        // Each list as sent: the Queue's own, every kind but the licensed ones locked by its rule; the
         // wall the one blueprint a box anchors; the three groups.
         let queue_locks: Vec<(&str, bool)> = words
             .queue_blueprints
@@ -1082,17 +1082,22 @@ mod tests {
             "{queue_locks:?}"
         );
         assert!(queue_locks.contains(&("wall", true)), "{queue_locks:?}");
-        // The Sensor Spire's row, by its title, with the gateway's sentence on its licence.
-        let sensor = entry(&words.queue_blueprints, "sensor_spire");
-        assert_eq!(sensor.title, "Sensor Spire");
-        assert!(
-            sensor
-                .locked
-                .as_ref()
-                .is_some_and(|locked| locked.reason.contains("the Sensor Spire licence")),
-            "{:?}",
-            sensor.locked
-        );
+        // A licensed building's row, by its title, with the gateway's sentence on its licence.
+        for (name, title) in [
+            ("sensor_spire", "Sensor Spire"),
+            ("radio_mast", "Radio Mast"),
+        ] {
+            let building = entry(&words.queue_blueprints, name);
+            assert_eq!(building.title, title);
+            assert!(
+                building
+                    .locked
+                    .as_ref()
+                    .is_some_and(|locked| locked.reason.contains(&format!("the {title} licence"))),
+                "{:?}",
+                building.locked
+            );
+        }
         let shapes: Vec<(&str, AnchorShape)> = words
             .blueprints
             .iter()

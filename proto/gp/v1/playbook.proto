@@ -721,6 +721,11 @@ enum Licence {
   // M7). The Ledger awards it at a settlement to a seat that lost a beacon or
   // a licensed building to an enemy unit with no word of it in time.
   SENSOR_SPIRE = 8;
+
+  // Lets a seat queue `radio_mast` at any of its beacons (spec section 8; M8).
+  // Nothing awards it yet: its trigger, three beacons held at a settlement,
+  // comes with the first message a Mast carries.
+  RADIO_MAST = 9;
 }
 
 // Queues one licensed capability structure on the beacon's fabricator. The
@@ -732,11 +737,12 @@ message QueueStructureRow {
   // seams.proto's builtin ids — it becomes a nested enum when that contract
   // is written.
   //
-  // Two are accepted, each for a seat that holds its licence:
+  // Three are accepted, each for a seat that holds its licence:
   // `resonance_spire` with `Licence.RESONANCE_SPIRE` (decisions-log item 153
-  // (3); S3's plan, E4), one a beacon, and `sensor_spire` with
-  // `Licence.SENSOR_SPIRE` (M7), as many as the seat pays for. The verifier and
-  // the sim refuse every other id.
+  // (3); S3's plan, E4), one a beacon, `sensor_spire` with
+  // `Licence.SENSOR_SPIRE` (M7) and `radio_mast` with `Licence.RADIO_MAST`
+  // (M8), as many of each as the seat pays for. The verifier and the sim
+  // refuse every other id.
   string blueprint_id = 1;
 }
 

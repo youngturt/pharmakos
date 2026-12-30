@@ -2534,7 +2534,7 @@ fn interface_row_gaps() -> Vec<Case> {
             "an interface row that queues a licensed capability structure",
             one_step(
                 "{\"label\": \"q\", \"interface\": {\"beacon\": {\"safest\": {}}, \"rows\": \
-                 [{\"queue_structure\": {\"blueprint_id\": \"radio_mast\"}}]}, \"timeout_ms\": \
+                 [{\"queue_structure\": {\"blueprint_id\": \"relay_pylon\"}}]}, \"timeout_ms\": \
                  30000}",
             ),
             "interface row `queue_structure` naming a blueprint no licence covers",
@@ -3402,7 +3402,7 @@ fn get_vocabulary_answers_the_words_and_their_locks() {
             .find(|entry| text_of(entry, "name") == name)
             .expect("the blueprint")
     };
-    for spire in ["resonance_spire", "sensor_spire"] {
+    for spire in ["resonance_spire", "sensor_spire", "radio_mast"] {
         assert!(blueprint(spire).get("locked").is_some(), "{spire}");
     }
     assert_eq!(blueprint("generator").get("locked"), None);

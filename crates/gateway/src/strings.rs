@@ -3936,8 +3936,8 @@ mod tests {
             "The Ledger voided seat 1's licence on its elimination: Resonance Spire."
         );
         assert_eq!(
-            event_text(&event(EventKind::LicenceAwarded, Some(0), 9)),
-            "The Ledger awarded seat 0 a licence: a licence this build does not name (code 9)."
+            event_text(&event(EventKind::LicenceAwarded, Some(0), 99)),
+            "The Ledger awarded seat 0 a licence: a licence this build does not name (code 99)."
         );
     }
 
@@ -4115,6 +4115,10 @@ mod tests {
         assert_eq!(
             super::licence_title(pharmakos_proto::gp::v1::Licence::SensorSpire),
             Some("Sensor Spire")
+        );
+        assert_eq!(
+            super::licence_title(pharmakos_proto::gp::v1::Licence::RadioMast),
+            Some("Radio Mast")
         );
         assert_eq!(
             super::licence_title(pharmakos_proto::gp::v1::Licence::Unspecified),

@@ -760,3 +760,12 @@ moved, and the verifier's version stands. The gateway's `demo_*_verify`, `sighti
 who goes by it, its probe areas and its protect list, and where each hurt unit goes. No other line of a
 report moved, and the verifier's version stands. The gateway's `demo_*_verify`, `sighting_verify` and
 `save_round_one` goldens and the wizard's five reports moved with it.
+
+**The Radio Mast has a name (`VERIFIER_VERSION` 0.1.0-s4.24; M8's `mast0`).** Every `report_hash` moved, by
+the version and by the rules hash (revision 24, the Radio Mast's rows). The domain and the snapshot's
+encoding are unchanged. The words of two codes moved, in the catalogue and in one case each: `E0009` names
+the Mast among what can be queued (`e0009_a_queued_structure`, whose playbook now queues `relay_pylon`,
+a name no blueprint has, so its plan fingerprint moved too), and `E0514` lists it among the kinds a predicate
+can ask about (`e0514_a_predicate_about_a_wall`). No case is new. The gateway's `demo_*_verify`,
+`sighting_verify` and `save_round_one` goldens and the wizard's five reports moved by the version and the
+hashes alone. A save stamped by an earlier verifier does not resume, its stamp refused.

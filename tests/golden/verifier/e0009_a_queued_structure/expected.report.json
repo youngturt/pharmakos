@@ -19,14 +19,14 @@
       "code": "E0009",
       "severity": "ERROR",
       "path": "/declarative/route/0/interface/rows/0/queue_structure",
-      "message": "a `queue_structure` row for any blueprint but `resonance_spire` and `sensor_spire` has no effect until S4, with the capability catalogue and its licences; it is refused rather than ignored.",
-      "beginner": "Only the Resonance Spire and the Sensor Spire can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+      "message": "a `queue_structure` row for any blueprint but `resonance_spire`, `sensor_spire` and `radio_mast` has no effect until S4, with the capability catalogue and its licences; it is refused rather than ignored.",
+      "beginner": "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
     }
   ],
-  "report_hash": "e84m8cCTZjU=",
-  "rules_hash": "LNIB4mNKtGw=",
-  "plan_fingerprint": "zSEg6NZKHLw=",
-  "verifier_version": "0.1.0-s4.23",
+  "report_hash": "o3IUMhU2KZY=",
+  "rules_hash": "7X+oOL2VTuA=",
+  "plan_fingerprint": "1e/qVCxEZTQ=",
+  "verifier_version": "0.1.0-s4.24",
   "size_units": 2,
   "size_budget": 128
 }

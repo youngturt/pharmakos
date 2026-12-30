@@ -204,6 +204,7 @@ struct Threats {
     sentry: u64,
     proving_house: u64,
     sensor_spire: u64,
+    radio_mast: u64,
 }
 
 impl Threats {
@@ -237,6 +238,7 @@ impl Threats {
             sentry: structure("sentry", structures.sentry)?,
             proving_house: structure("proving_house", structures.proving_house)?,
             sensor_spire: structure("sensor_spire", structures.sensor_spire)?,
+            radio_mast: structure("radio_mast", structures.radio_mast)?,
         })
     }
 }
@@ -704,6 +706,7 @@ impl Tuning {
             Asset::Structure(StructureKind::Sentry) => t.sentry,
             Asset::Structure(StructureKind::ProvingHouse) => t.proving_house,
             Asset::Structure(StructureKind::SensorSpire) => t.sensor_spire,
+            Asset::Structure(StructureKind::RadioMast) => t.radio_mast,
         }
     }
 
@@ -804,15 +807,16 @@ mod tests {
         }
     }
 
-    /// A Proving House (M5) and a Sensor Spire (M7) carry no gun in the
-    /// committed rows, so they add no threat, each read from its own row as
+    /// A Proving House (M5), a Sensor Spire (M7) and a Radio Mast (M8) carry no
+    /// gun in the committed rows, so they add no threat, each read from its own row as
     /// every structure's is.
     #[test]
-    fn a_proving_house_and_a_sensor_spire_are_no_threat() {
+    fn the_unarmed_later_structures_are_no_threat() {
         let tuning = Tuning::read(&committed()).unwrap();
         for kind in [
             crate::situation::StructureKind::ProvingHouse,
             crate::situation::StructureKind::SensorSpire,
+            crate::situation::StructureKind::RadioMast,
         ] {
             assert_eq!(
                 tuning.threat(crate::situation::Asset::Structure(kind)),

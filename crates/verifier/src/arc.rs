@@ -312,7 +312,8 @@ impl Gun {
             | StructureKind::Wall
             | StructureKind::Cable
             | StructureKind::ProvingHouse
-            | StructureKind::SensorSpire => None,
+            | StructureKind::SensorSpire
+            | StructureKind::RadioMast => None,
         }
     }
 

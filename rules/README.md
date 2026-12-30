@@ -338,6 +338,13 @@ the match began with, whatever is waiting, each seat's oldest news first, while
 `sensing.surprise_searches_per_tick` searches are dealt to the seats by the
 tick alone.
 
+Revision 24 (M8, the Radio Mast; `docs/design/m8-plan.md`, section 2, `mast0`;
+spec section 8) adds rows and moves no other value: `structures.radio_mast`
+(120 `$`, 500 HP, 3 `kW`, sight 8, the Resonance Spire's own numbers) and
+`radio_mast_build_ms` 60 000, which loads only as a positive whole number of
+ticks. Each is a PLACEHOLDER, the owner's at S4's close. Nothing earns the
+building's licence, so the rows move `rules_hash` and no chain.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `looked_from_afar`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -508,6 +515,8 @@ so it is the first place the omission is visible.
 | `structures.sensor_spire_build_ms` 60000 | `sensing.md` §6, spec §8 (revision 23) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sensor Spire takes to go up while its beacon's fabricator works on it, the Resonance Spire's own time; loaded only as a positive whole number of ticks |
 | `structures.sensor_spire_pulse_radius_voxels` 48 | `sensing.md` §6 (revision 23) | **PLACEHOLDER** — the pulse's radius, owner, at S4's stage demo: twice the base sphere, measured on nothing |
 | `structures.sensor_spire_pulse_period_ms` 60000 | `sensing.md` §6 (revision 23) | **PLACEHOLDER** — the pulse's period, owner, at S4's stage demo: measured on nothing; loaded only as a positive whole number of ticks |
+| `structures.radio_mast` 120/500/3, sight 8 | `signals.md` §3, spec §8 (revision 24) | **PLACEHOLDER** — tuning, owner, at S4's close. The Resonance Spire's own cost, HP and draw. A licensed building with no count limit, which carries nothing yet and which no seat can earn |
+| `structures.radio_mast_build_ms` 60000 | `signals.md` §3, spec §8 (revision 24) | **PLACEHOLDER** — tuning, owner, at S4's close. How long a Radio Mast takes to go up while its beacon's fabricator works on it, the Resonance Spire's own |
 | `structures.mark_ms` 5000 | `holdfast.md` §§4, 6, 12 and 15, S4's plan step 4, item 267 (revision 13) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's mark lasts once its contact goes unmarked; loaded only as a positive whole number of ticks |
 | `materials.cable_depth_voxels` 2 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How deep a cable lies below the ground's top as it lies when the column is laid, so only removing the ground to that depth cuts it; 0 is refused at load |
 | `structures.mortar.idle_draw_kw` 1, `structures.sentry.idle_draw_kw` 1 | `study.md` §5, decisions-log items 299 (5) and 302 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What a charged gun draws while the rote it runs holds no card that fires: the recorders and the sensor stay warm and the gun does not. At most the kind's `draw_kw`; the autocannon and the core's gun run off the bore and hold none (revision 14) |

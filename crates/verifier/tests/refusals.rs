@@ -460,7 +460,7 @@ fn a_number_no_enum_names_in_s3s_constructs_is_e0018() {
 
 /// S3's `vfy5` built the Spire's own checks (`E0507`, `E0513`) behind
 /// `E0009`, and S3's `lic` narrowed both sides together (S3's plan, E4 and
-/// R4): either Spire queued by a seat that holds its licence, where none stands,
+/// R4): a licensed building queued by a seat that holds its licence, where none stands,
 /// now compiles in the sim and qualifies at the verifier, and a queue for any
 /// other blueprint is still refused on both sides by the one table entry
 /// `E0009` answers.
@@ -488,6 +488,7 @@ fn a_licensed_spire_compiles_on_both_sides_and_every_other_blueprint_is_refused(
         })
         .with_licence(pharmakos_proto::gp::v1::Licence::ResonanceSpire)
         .and_then(|scope| scope.with_licence(pharmakos_proto::gp::v1::Licence::SensorSpire))
+        .and_then(|scope| scope.with_licence(pharmakos_proto::gp::v1::Licence::RadioMast))
         .expect("the licences join the view");
     let snapshot = Snapshot {
         version: SNAPSHOT_VERSION,
@@ -507,7 +508,7 @@ fn a_licensed_spire_compiles_on_both_sides_and_every_other_blueprint_is_refused(
             .collect()
     };
 
-    for id in ["resonance_spire", "sensor_spire"] {
+    for id in ["resonance_spire", "sensor_spire", "radio_mast"] {
         let spire = playbook(&step(id), "");
         assert!(errors(&spire).is_empty(), "{id}: {:?}", errors(&spire));
         let decoded: Playbook = json::decode(&spire).expect("the case decodes");
@@ -517,16 +518,16 @@ fn a_licensed_spire_compiles_on_both_sides_and_every_other_blueprint_is_refused(
         );
     }
 
-    let mast = playbook(&step("radio_mast"), "");
+    let other = playbook(&step("relay_pylon"), "");
     assert_eq!(
-        errors(&mast),
+        errors(&other),
         [(
             "E0009".to_owned(),
             "/declarative/route/0/interface/rows/0/queue_structure".to_owned()
         )],
         "any other blueprint is refused by E0009 alone"
     );
-    let decoded: Playbook = json::decode(&mast).expect("the case decodes");
+    let decoded: Playbook = json::decode(&other).expect("the case decodes");
     let error = Plan::compile(&decoded, &rules).expect_err("the sim refuses it too");
     let refused =
         Refusal::of(&error).unwrap_or_else(|| panic!("refused as a table entry, not as {error}"));

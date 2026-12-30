@@ -909,9 +909,12 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // `sense1d-contract`): `structures.sensor_spire`, its build time and its
     // pulse's two rows, and the note. Nothing earned its licence then, so no
     // chain moved for it.
+    // It moved from 2cd201e2634ab46c with revision 24 (M8's `mast0`):
+    // `structures.radio_mast`, its build time, and the note. Nothing earns its
+    // licence, so no chain moved for it.
     assert_eq!(
         hex(rules().rules_hash()),
-        "2cd201e2634ab46c",
+        "ed7fa838bd954ee0",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }
@@ -1662,7 +1665,7 @@ fn the_wire_ids_of_the_new_enums_are_dense_and_unique() {
         assert_eq!(UnitKind::from_id(kind.id()), Some(kind));
     }
     let structures: Vec<u8> = StructureKind::ALL.iter().map(|k| k.id()).collect();
-    assert_eq!(structures, (1..=10).collect::<Vec<u8>>());
+    assert_eq!(structures, (1..=11).collect::<Vec<u8>>());
     for kind in StructureKind::ALL {
         assert_eq!(StructureKind::from_id(kind.id()), Some(kind));
     }

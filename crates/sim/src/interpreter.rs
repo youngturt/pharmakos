@@ -671,7 +671,7 @@ pub enum Row {
     },
     /// Queue a capability structure on the beacon's fabricator --
     /// `interface_times.queue_structure_ms` (spec section 8; S3's plan, E4).
-    /// The two Spires compile ([`crate::spire::queued_kind`]); the licence, the
+    /// The two Spires and the Radio Mast compile ([`crate::spire::queued_kind`]); the licence, the
     /// one Resonance Spire per beacon and the price are checked when the row
     /// commits
     /// ([`crate::world::World::queue_capability`]).
@@ -3710,7 +3710,7 @@ pub enum PlanError {
     ///
     /// | Construct | Stage |
     /// |---|---|
-    /// | `queue_structure` naming a blueprint no licence covers (S3's `lic` lifted the Resonance Spire, M7 the Sensor Spire) | S4 (capability licences) |
+    /// | `queue_structure` naming a blueprint no licence covers (S3's `lic` lifted the Resonance Spire, M7 the Sensor Spire, M8 the Radio Mast) | S4 (capability licences) |
     /// | a Build target naming a blueprint other than `generator` or S2's base kit (`autocannon`, `mortar`, `wall`, which S2's `site` built) | S4 |
     /// | a Build target (or a removal) anchored on a beacon selector rather than on a voxel or `on` a vent | S3 |
     /// | selector filter `side: ENEMY_KNOWN` | S3 |
