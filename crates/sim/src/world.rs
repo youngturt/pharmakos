@@ -881,6 +881,12 @@ pub struct World {
     /// weapon's reach (S2's `dfnd`), sized as above: an armed asset is one
     /// that can fire.
     threat_scratch: Reserved<([Fx; 3], Sq)>,
+    /// The guns a scout remembers, worked out for its look at a place it heard guns
+    /// from; empty between uses. As many as any picture holds looks.
+    gun_scratch: Reserved<([Fx; 3], Sq)>,
+    /// What the other scouts leave a scout of each thing it knows was heard; empty
+    /// between uses. As many as any holder knows of.
+    closed_scratch: Reserved<crate::air::Patch>,
     /// Scratch for a `toward` step's candidate sites (S3's `pred`), empty
     /// between uses and reserved for every column of the map, the most one
     /// search lists (each site is one column, once).
@@ -1785,6 +1791,17 @@ impl World {
         let protect_room =
             protect_room_of(config.seats).ok_or(MapError::Unsized { queue: "protect" })?;
         let breach_nodes = surface.node_count();
+        let sighting_room = sighting_room_of(unit_ceiling, beacon_limit);
+        let sensing = config.rules.sensing();
+        let closed_room = [
+            sensing.unit_ear_room,
+            sensing.group_ear_room,
+            sensing.seat_ear_room,
+        ]
+        .into_iter()
+        .fold(0, |most, room| {
+            most.max(crate::math::index::row(room.get()))
+        });
         let mut world = World {
             match_seed: config.match_seed,
             tick: Tick::ZERO,
@@ -1794,12 +1811,9 @@ impl World {
             structures,
             wrecks,
             targets: TargetTable::with_capacity(beacon_limit.saturating_mul(TARGETS_PER_BEACON)),
-            sightings: SightingTable::with_room(
-                config.seats,
-                sighting_room_of(unit_ceiling, beacon_limit),
-            ),
+            sightings: SightingTable::with_room(config.seats, sighting_room),
             pictures: crate::picture::Pictures::new(
-                sighting_room_of(unit_ceiling, beacon_limit),
+                sighting_room,
                 config.rules.sensing().unit_room.get(),
                 news_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
             ),
@@ -1886,6 +1900,8 @@ impl World {
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
             threat_scratch: Reserved::with_capacity(armed_rows),
+            gun_scratch: Reserved::with_capacity(crate::math::index::row(sighting_room)),
+            closed_scratch: Reserved::with_capacity(closed_room),
             stone_scratch: Reserved::with_capacity(crate::math::index::row(breach_nodes)),
             breach_scratch: crate::attack::BreachScratch::new(breach_nodes),
             fired_charges: Reserved::with_capacity(crate::math::index::row(beacon_limit)),
@@ -2027,6 +2043,30 @@ impl World {
     pub(crate) fn put_stone_scratch(&mut self, mut scratch: Vec<crate::targeting::StoneCandidate>) {
         scratch.clear();
         self.stone_scratch = scratch.into();
+    }
+
+    /// The scratch for the guns a scout remembers, taken and given back as the threat
+    /// scratch is.
+    pub(crate) fn take_gun_scratch(&mut self) -> Vec<([Fx; 3], Sq)> {
+        core::mem::take(&mut self.gun_scratch).into_inner()
+    }
+
+    /// The scratch for what the other scouts leave one, taken and given back as the
+    /// threat scratch is.
+    pub(crate) fn take_closed_scratch(&mut self) -> Vec<crate::air::Patch> {
+        core::mem::take(&mut self.closed_scratch).into_inner()
+    }
+
+    /// Give the scratch for what the other scouts leave one back, cleared.
+    pub(crate) fn put_closed_scratch(&mut self, mut scratch: Vec<crate::air::Patch>) {
+        scratch.clear();
+        self.closed_scratch = scratch.into();
+    }
+
+    /// Give the scratch of the guns remembered back, cleared.
+    pub(crate) fn put_gun_scratch(&mut self, mut scratch: Vec<([Fx; 3], Sq)>) {
+        scratch.clear();
+        self.gun_scratch = scratch.into();
     }
 
     /// Give the threat scratch back, cleared.
@@ -7467,6 +7507,7 @@ impl World {
         self.report_studies(closed);
         // After everything that tells a seat what its machines heard.
         self.announce_the_heard();
+        self.let_claims_go();
         // The tick's last write to a seat's ground is made: its clusters'
         // digests are taken again, as a chunk's are, before the hash.
         self.grounds.settle();
@@ -9516,6 +9557,8 @@ impl World {
         self.stood_at = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
         self.fire_order = Reserved::with_capacity(armed_rows);
         self.attackers = Reserved::with_capacity(armed_rows);
+        self.gun_scratch =
+            Reserved::with_capacity(crate::math::index::row(self.sightings.per_seat()));
         self.deaths = Reserved::with_capacity(armed_rows);
         self.fire_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
         self.splash_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));

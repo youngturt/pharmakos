@@ -362,6 +362,14 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
 - **The determinism chain:** moves wherever a Survey Stake hears a gun. This is the lane that changes
   play. Easy's Survey Stakes do it with no order, so the arena and nightly results may move: recorded,
   not tuned, while balance is paused.
+- **Built** (**decided** where it differs): a scout looks at every square it sees or stands on, of a broad patch too.
+  Two noises in one patch draw one scout. A scout that meets a gun over its way, or is shut in, is done with the whole
+  patch, or it would turn round each time the gun left its sight. "While it was being hit" is within a round of the hearing.
+  The way of a raid is the straight line from where it gathers to what it goes after, a square's side to each
+  side. At most four ways are asked for a scout a decision, the walk is checked whole for known guns, seen and
+  remembered, and the walk home is priced too, so a scout that chooses may ask for more walks than one that scans; a
+  scout on its leg asks for one. While there is a broad patch a scout on its way to a due cell goes on to it. That it
+  looked is news it must be home with before the Lull, and does not bring it home early.
 - **Bumps:** the snapshot. **Contract PR:** yes, for the snapshot and the chains. **Package:** yes.
   **PLACEHOLDERs:** none new if the tight figure is `ears1`'s. **Asks:** none.
 - **Risk:** gunfire is where the enemy is, so more scouts die. The guard is the known-gun rule, which

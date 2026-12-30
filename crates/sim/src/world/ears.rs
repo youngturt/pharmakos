@@ -137,7 +137,7 @@ impl World {
     }
 
     /// The square `at` is in.
-    fn square_of(&self, at: [Fx; 3]) -> Option<Square> {
+    pub(crate) fn square_of(&self, at: [Fx; 3]) -> Option<Square> {
         let [x, y] = crate::targeting::column_of(at);
         self.rules
             .squares()
@@ -203,6 +203,41 @@ impl World {
         };
         self.ear_block(holder)
             .map_or(&[], |(b, key)| blocks.rows_for(b, key))
+    }
+
+    /// What a player may be told at once of what `seat` heard, for the gateway: the
+    /// seat's own rows, each noise crossed with what its commander heard itself in the
+    /// field, one row a noise, in the order of [`World::heard_by`]. A row any part of
+    /// which a group handed the commander waits for the Push's close, and what guns of
+    /// the seat's or the commander's account for is left out.
+    #[must_use]
+    pub fn seat_heard_with_commander(&self, seat: SeatId) -> Vec<Heard> {
+        let holder = Holder::Seat(seat);
+        let mut rows = self.heard_by(holder).to_vec();
+        let commander = self
+            .commander_of(seat)
+            .and_then(|unit| self.units.row_of(unit).ok())
+            .and_then(|row| self.holder_of_unit_row(row.index()))
+            .filter(|theirs| matches!(theirs, Holder::Unit(_)));
+        let Some(commander) = commander else {
+            return rows;
+        };
+        for heard in self.heard_by(commander).iter().filter(|row| !row.handed) {
+            match rows.binary_search_by_key(&heard.noise, |row| row.noise) {
+                Ok(at) => {
+                    if let Some(row) = rows.get_mut(at) {
+                        let both = row.merged(*heard);
+                        if !both.patch.is_empty() {
+                            *row = both;
+                        }
+                    }
+                }
+                Err(at) => rows.insert(at, *heard),
+            }
+        }
+        let own = [self.own_fire(holder), self.own_fire(commander)];
+        rows.retain(|row| !own.iter().any(|fired| fired.accounts_for(row)));
+        rows
     }
 
     /// What the holder that `beacon`'s Stake writes to heard: its seat where its group
@@ -385,6 +420,8 @@ impl World {
                 first: noise.last,
                 last: noise.last,
                 told: now,
+                looked: Patch::EMPTY,
+                handed: false,
                 announced: false,
             };
             if own.accounts_for(&heard) {
@@ -445,6 +482,7 @@ impl World {
         for row in rows.iter().filter(|row| !own.accounts_for(row)) {
             let told = Heard {
                 told: now,
+                handed: false,
                 announced: false,
                 ..*row
             };
@@ -513,6 +551,7 @@ impl World {
         for heard in &moved {
             let handed = Heard {
                 told: now,
+                handed: true,
                 announced: false,
                 ..*heard
             };
@@ -543,6 +582,61 @@ impl World {
     pub(super) fn drop_unit_ears(&mut self, row: usize) {
         self.ears.units.claim(row, NO_KEY);
         self.ears.fired_units.claim(row, NO_KEY);
+        self.ears.set_claim(row, None);
+    }
+
+    /// `holder` knows that the squares of `seen` have been looked at, in every row
+    /// that holds them.
+    pub(crate) fn looked_at(&mut self, holder: Holder, seen: Patch) {
+        let Some((b, key)) = self.ear_block(holder) else {
+            return;
+        };
+        let blocks = match holder {
+            Holder::Seat(_) => &mut self.ears.seats,
+            Holder::Group(_) => &mut self.ears.groups,
+            Holder::Unit(_) => &mut self.ears.units,
+        };
+        if blocks.rows_for(b, key).is_empty() {
+            return;
+        }
+        for row in blocks.rows_mut(b) {
+            row.looked = row.looked.joined(seen.crossed(row.patch));
+        }
+    }
+
+    /// `holder`'s row of `noise`.
+    pub(crate) fn heard_of(&self, holder: Holder, noise: u32) -> Option<&Heard> {
+        let rows = self.heard_by(holder);
+        let at = rows.binary_search_by_key(&noise, |row| row.noise).ok()?;
+        rows.get(at)
+    }
+
+    /// The number of the noise the scout in unit row `row` is out to look at.
+    pub(crate) fn sound_claimed(&self, row: usize) -> Option<u32> {
+        self.ears.claim_of(row)
+    }
+
+    /// The scout in unit row `row` is out to look at `noise`, or at none.
+    pub(crate) fn claim_sound(&mut self, row: usize, noise: Option<u32>) {
+        self.ears.set_claim(row, noise);
+    }
+
+    /// The scouts that no longer go to look, and those that know nothing of the noise
+    /// they went for any more, let it go. At the tick's end, so a claim is always of a
+    /// noise its scout knows of.
+    pub(super) fn let_claims_go(&mut self) {
+        for row in 0..crate::math::index::row(self.units.len()) {
+            let Some(noise) = self.ears.claim_of(row) else {
+                continue;
+            };
+            let holds = crate::survey::goes_out(self, row)
+                && self
+                    .holder_of_unit_row(row)
+                    .is_some_and(|holder| self.heard_of(holder, noise).is_some());
+            if !holds {
+                self.ears.set_claim(row, None);
+            }
+        }
     }
 
     /// No Stake is in the group named by beacon row `row`.

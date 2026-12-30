@@ -1579,6 +1579,29 @@ fn widen(at: [i16; 3]) -> [i32; 3] {
     at.map(i32::from)
 }
 
+/// The way of every raid that the group whose picture is `picture` has out, from where
+/// it gathers to what it goes after: those its Stakes believe are out, and those out by
+/// a record of their own ([`force`]).
+pub(crate) fn raids_of(
+    world: &World,
+    picture: Holder,
+) -> impl Iterator<Item = ([Fx; 3], [Fx; 3])> + '_ {
+    let attack = world.attack();
+    let stakes = attack
+        .rows()
+        .iter()
+        .filter(|row| row.believed != Phase::Gathering);
+    let forces = attack
+        .forces()
+        .iter()
+        .map(|force| &force.row)
+        .filter(|row| row.phase != Phase::Gathering);
+    stakes.chain(forces).filter_map(move |row| {
+        let post = post_of(world, row)?;
+        (post.picture == picture).then_some((post.staging, row.aim_at))
+    })
+}
+
 /// The Attack beacon `row` describes, or `None` when it is no live beacon of a
 /// seat in the match.
 fn post_of(world: &World, row: &AttackRow) -> Option<Post> {

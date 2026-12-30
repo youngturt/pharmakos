@@ -401,6 +401,7 @@ pub fn estimate(
         scratch,
         (start, goal),
         (Surcharge::NONE, price),
+        &mut |_| (),
     ) {
         Ok(walked) => walked,
         // Any `NoPath` is no route: the walker would be sealed in as well.
@@ -674,8 +675,34 @@ pub(crate) fn walk_cost_charged(
         scratch,
         pair,
         (surcharge, graph.price),
+        &mut |_| (),
     )
     .map(Walked::walk)
+}
+
+/// [`walk_cost_in`], and whether `meets` says yes to any column of the walk, its two
+/// ends among them.
+///
+/// # Errors
+///
+/// [`WalkError`], as [`walk_cost`] answers it.
+pub(crate) fn walk_that_meets(
+    graph: &Graph<'_>,
+    scratch: &mut Scratch,
+    pair: (Node, Node),
+    mut meets: impl FnMut(Node) -> bool,
+) -> Result<(ServedWalk, bool), WalkError> {
+    scratch.walks.bump();
+    let mut met = false;
+    let walked = served_walk(
+        graph.surface,
+        graph.clusters,
+        scratch,
+        pair,
+        (Surcharge::NONE, graph.price),
+        &mut |route| met = met || route.iter().any(|node| meets(*node)),
+    )?;
+    Ok((walked.walk(), met))
 }
 
 /// A served walk: its cost, and the abstract edges its first query crossed.
@@ -708,7 +735,8 @@ impl Walked {
 
 /// [`walk_cost`] and [`estimate`]'s one walk: [`walk_chain`] over the router's
 /// own function, in the scratch's own buffer, under no surcharge, on ground
-/// priced at `price`, each step of what it serves at that price too. In a scratch its caller has already held to
+/// priced at `price`, each step of what it serves at that price too, and each route of
+/// it shown to `each`. In a scratch its caller has already held to
 /// [`Scratch::serves`].
 fn served_walk(
     world: &Surface,
@@ -716,6 +744,7 @@ fn served_walk(
     scratch: &mut Scratch,
     pair: (Node, Node),
     (surcharge, price): (Surcharge<'_>, FogPrice<'_>),
+    each: &mut dyn FnMut(&[Node]),
 ) -> Result<Walked, WalkError> {
     let mut served = core::mem::take(&mut scratch.served);
     let terms = Terms::new(surcharge, price, Closed::NONE);
@@ -728,6 +757,7 @@ fn served_walk(
     let mut fogged = false;
     let walked = walk_chain(pair, fall, &mut served, |pair, out| {
         let answer = route_and_abstract(world, clusters, scratch, pair, terms, out)?;
+        each(out);
         if matches!(price.fog(), Fog::Unknown(_)) {
             let (cost, unseen) = price
                 .walk(world, out, &mut scratch.visits)

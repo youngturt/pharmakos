@@ -433,7 +433,14 @@ use serde::{Deserialize, Serialize};
 /// its noise's number; what each unit, group and seat heard; and the squares each
 /// knows its own guns fired from ([`crate::ears::EarsFile`]). A version-39 file is
 /// refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 40;
+///
+/// **Version 41 is where a scout has looked** (M8's `ears2`;
+/// `docs/design/sensing.md`, section 3.6). Each thing heard adds the squares of it
+/// that a scout has looked at since, and the file adds which scout is out to look at
+/// what ([`crate::ears::EarsFile::claims`]). Each thing a unit heard also says whether
+/// any of it was handed to it as it left a Stake. A version-40 file is refused rather than
+/// read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 41;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -3360,6 +3367,7 @@ impl Snapshot {
                 },
             )
             .map_err(|refused| SnapshotError::OutOfRange(refused.0))?;
+        self.check_claims(&pictures, &ears)?;
         let grounds = self.restore_grounds(world, seat_count, made)?;
         let ways = self.restore_ways(world, seat_count, &units)?;
         let last_reports = self.restore_last_reports(world, seat_count, &units)?;
@@ -3812,6 +3820,47 @@ impl Snapshot {
             return Err(SnapshotError::OutOfRange("picture_at_stake"));
         }
         Ok(())
+    }
+
+    /// Whether each scout out to look at a noise is a living scout that knows of it:
+    /// in the field by its own hearings, and at a Stake by its group's (M8's `ears2`).
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`].
+    fn check_claims(
+        &self,
+        pictures: &crate::picture::Pictures,
+        ears: &crate::ears::EarTables,
+    ) -> Result<(), SnapshotError> {
+        use crate::picture::{HOLDER_SEAT, NO_HOLDER};
+        let stands = |(row, noise): &(u32, u32)| {
+            let row = crate::math::index::row(*row);
+            let scout = self.unit_kind.get(row) == Some(&crate::tables::UnitKind::Scout.id())
+                && self.unit_free.get(row) == Some(&0)
+                && self.unit_hp.get(row).is_some_and(|hp| *hp > 0);
+            let rows = match pictures.at_stake(row) {
+                NO_HOLDER => ears.units().rows(row),
+                stake => {
+                    let stake = crate::math::index::row(stake);
+                    match pictures.group_of(stake) {
+                        HOLDER_SEAT => self
+                            .unit_seat
+                            .get(row)
+                            // E7: rule: a row past the units is no scout's, refused below
+                            .map_or(&[][..], |seat| ears.seats().rows(usize::from(*seat))),
+                        NO_HOLDER => ears.groups().rows(stake),
+                        name => ears.groups().rows(crate::math::index::row(name)),
+                    }
+                }
+            };
+            scout && rows.iter().any(|heard| heard.noise == *noise)
+        };
+        if self.ears.claims.iter().all(stands) {
+            Ok(())
+        } else {
+            Err(SnapshotError::OutOfRange("ears_claims"))
+        }
     }
 
     /// What each seat's machines know away from its core (M7's `sense1b`),
