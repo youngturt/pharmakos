@@ -10,8 +10,8 @@
 #      hierarchical_pathfinding are avoid-listed on technical grounds; rmcp and wasmi are
 #      barred because nothing user-written executes in v1 and no MCP server ships.
 #
-# Written for cargo-deny 0.20.2, the version pinned in .github/workflows/ci.yml and installed
-# locally. Two schema notes, because getting them wrong turns the `deny` step red rather than
+# Written for cargo-deny 0.22.3, the version pinned in .github/workflows/ci.yml, and read the
+# same way by 0.20.2. Two schema notes, because getting them wrong turns the `deny` step red rather than
 # warning:
 #   * the `version = 2` keys under [licenses] and [advisories] are deliberately ABSENT.
 #     They were removed in current releases, which reject unknown fields outright, and
@@ -157,6 +157,8 @@ skip-tree = [
 [advisories]
 db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "deny"
+# Said outright because 0.22.0 narrowed its default from every crate to our direct ones.
+unmaintained = "all"
 ignore = [
     # PLACEHOLDER: advisory ids we have assessed and accepted, each with a reason and a review date — owner, as each case arises (a section 5 change).
     # Empty is the intended steady state.
