@@ -20,7 +20,8 @@
 //!   standing and most units at them, where each looks for another that listens for it.
 //! * **P7** ([`coverage`]). 200 Masts and 42 Stakes on each of
 //!   [`crate::p3::P3_SEEDS`]' ground, and the bit for each pair that says whether
-//!   the Mast hears the Stake's shout clearly: every pair, and one Mast raised.
+//!   the Mast hears the Stake's shout clearly: every pair, and one Mast raised. Step B
+//!   keeps no such bit, and asks for one Stake as its key is pressed: that too.
 //!
 //! # The dearest tick
 //!
@@ -47,7 +48,8 @@ use pharmakos_sim::runner::{MatchSettings, Runner};
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::sight::SensorKind;
 use pharmakos_sim::sight::line::End;
-use pharmakos_sim::tables::{BeaconId, Common, PRIORITY_NORMAL, SeatId, UnitKind};
+use pharmakos_sim::tables::{BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitKind};
+use pharmakos_sim::voice::SHOUT;
 use pharmakos_sim::world::{PHASE_ORDER, Phase, World, WorldConfig};
 
 use crate::error::Error;
@@ -62,11 +64,6 @@ use crate::stats::micros;
 /// How far a gun is heard faintly, in voxels: clear to 48 and plain to 24.
 // PLACEHOLDER: a gun's loudness, 96 voxels to its faint ring — owner, at S4's stage demo
 const GUN_REACH: u16 = 96;
-
-/// How far a Mast hears a Stake's shout clearly over open ground
-/// (`docs/design/signals.md`, section 3), which is how far a plain set hears one
-/// faintly: a Mast's gain of 4 is what lies between.
-const SHOUT_REACH: u16 = 192;
 
 /// The ticks a round of listening takes: a quarter of a second went over the
 /// lane's bar at the ceiling, so it is half of one.
@@ -87,6 +84,9 @@ pub const UNITS: usize = 312;
 /// The most shots one tick fires ([`World::shot_room`]).
 pub const SHOTS: usize = 594;
 
+/// The Masts one key press asks about: the most that stand at once.
+pub const PRESSED: usize = 120;
+
 /// The Masts P7 asks about.
 pub const MASTS: usize = 200;
 
@@ -94,10 +94,10 @@ pub const MASTS: usize = 200;
 const SEATS: usize = 2;
 
 /// A gun's eye over the ground it stands on, a Stake's among them.
-const GUN_EYE: i32 = 3;
+pub(crate) const GUN_EYE: i32 = 3;
 
 /// A unit's.
-const UNIT_EYE: i32 = 1;
+pub(crate) const UNIT_EYE: i32 = 1;
 
 /// How many times each tick is timed, the fastest kept.
 const RUNS: usize = 5;
@@ -108,15 +108,15 @@ const MAST_DRAWS: u64 = 0x4149_5202;
 
 /// One listener.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Ear {
+pub(crate) struct Ear {
     at: End,
     /// Whose heard rows it fills.
-    holder: usize,
+    pub(crate) holder: usize,
 }
 
 /// One sound: a square's guns, or one gun.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Fire {
+pub(crate) struct Fire {
     from: End,
     square: Square,
 }
@@ -159,7 +159,7 @@ pub struct Listened {
 
 /// The heard rows of every holder in one round, a patch a square and which
 /// squares are filled.
-struct Rows {
+pub(crate) struct Rows {
     patches: Vec<Patch>,
     filled: Vec<Patch>,
 }
@@ -167,7 +167,7 @@ struct Rows {
 const SQUARES: usize = 256;
 
 impl Rows {
-    fn new(holders: usize) -> Result<Rows, Error> {
+    pub(crate) fn new(holders: usize) -> Result<Rows, Error> {
         let rows = holders
             .checked_mul(SQUARES)
             .ok_or(Error::Overflow("the heard rows"))?;
@@ -182,7 +182,7 @@ impl Rows {
     }
 
     /// Cross `patch` into `holder`'s row for `square`.
-    fn cross(&mut self, holder: usize, square: Square, patch: Patch) {
+    pub(crate) fn cross(&mut self, holder: usize, square: Square, patch: Patch) {
         let at = holder * SQUARES + usize::from(square.raw());
         if let (Some(filled), Some(row)) = (self.filled.get_mut(holder), self.patches.get_mut(at)) {
             *row = if filled.holds(square) {
@@ -221,7 +221,7 @@ impl Rows {
 }
 
 /// Listen with `ears` for every one of `fires`, handing each hearing to `each`.
-fn listen(
+pub(crate) fn listen(
     ground: &impl Fn(i32, i32) -> i32,
     grid: Grid,
     ears: impl Iterator<Item = Ear>,
@@ -397,7 +397,7 @@ fn measure(
 }
 
 /// A line's end on the column `(x, y)`, `eye` voxels over the ground there.
-fn standing(surface: &Surface, x: i32, y: i32, eye: i32) -> Result<End, Error> {
+pub(crate) fn standing(surface: &Surface, x: i32, y: i32, eye: i32) -> Result<End, Error> {
     let whole = |value: i32| i16::try_from(value).map_err(|_| Error::Overflow("a line's end"));
     let node = surface
         .node_of(x, y)
@@ -409,13 +409,13 @@ fn standing(surface: &Surface, x: i32, y: i32, eye: i32) -> Result<End, Error> {
     })
 }
 
-fn grid_of(surface: &Surface) -> Result<Grid, Error> {
+pub(crate) fn grid_of(surface: &Surface) -> Result<Grid, Error> {
     let [size_x, size_y, _] = surface.size();
     Grid::of(size_x, size_y).map_err(|error| Error::Layout(error.to_string()))
 }
 
 /// What `square`'s guns sound like: from its middle column.
-fn fire_in(surface: &Surface, grid: Grid, square: Square) -> Result<Fire, Error> {
+pub(crate) fn fire_in(surface: &Surface, grid: Grid, square: Square) -> Result<Fire, Error> {
     let (x, y) = grid.middle(square);
     Ok(Fire {
         from: standing(surface, x, y, GUN_EYE)?,
@@ -741,7 +741,7 @@ fn a_map_of_guns(root: &Path, seed: u64, fought: Fought) -> Result<(Runner, usiz
 
 /// The ears of the ceiling: [`STAKES`] and [`UNITS`] on the middle half of the
 /// map each way, so that a gun's whole reach round each is on it.
-fn most_ears(surface: &Surface, seed: u64) -> Result<Vec<Ear>, Error> {
+pub(crate) fn most_ears(surface: &Surface, seed: u64) -> Result<Vec<Ear>, Error> {
     let [size_x, size_y, _] = surface.size();
     let mut draws = Draws::new(seed, CEILING_DRAWS);
     let mut middle = |size: i32| Ok::<i32, Error>((size >> 2) + draws.below(size >> 1)?);
@@ -844,10 +844,18 @@ pub fn ungathered(root: &Path, seed: u64) -> Result<Listened, Error> {
     measure("without gathering".to_owned(), &stands, grid, &ears, &fires)
 }
 
-fn graph(root: &Path, seed: u64) -> Result<Graph, Error> {
+pub(crate) fn graph(root: &Path, seed: u64) -> Result<Graph, Error> {
     let rules = crate::quick::committed_rules(root)?;
     let seats = u32::try_from(SEATS).map_err(|_| Error::Overflow("the seats"))?;
     Graph::generate(seed, seats, &rules)
+}
+
+/// How high a Radio Mast hears from, over the ground it stands on: its rules row's.
+pub(crate) fn mast_eye(root: &Path) -> Result<i32, Error> {
+    committed_rules(root)?
+        .structure(StructureKind::RadioMast)
+        .map(|row| i32::from(row.heights.eye.voxels()))
+        .ok_or_else(|| Error::Rules("no Radio Mast's row".to_owned()))
 }
 
 /// P7 on one map.
@@ -870,6 +878,11 @@ pub struct Coverage {
     /// The dearest one Mast raised. One lost clears its own word, and asks no
     /// line at all.
     pub one_ns: u128,
+    /// The lines the dearest one key press asks: one Stake against [`PRESSED`]
+    /// Masts, none left out though one has answered.
+    pub press_lines: u64,
+    /// That key press.
+    pub press_ns: u128,
 }
 
 /// The Stakes `mast` covers, a bit each, asking a line only where it decides.
@@ -879,12 +892,11 @@ fn covers(
     stakes: &[End],
     mut asked: impl FnMut(),
 ) -> u64 {
-    let shout = Loudness::reaching(SHOUT_REACH);
     let ear = Aerial::Mast(Shape::Round);
     let clearly = Some(Strength::Clear);
     let mut covered = 0;
     for (n, stake) in stakes.iter().enumerate() {
-        let sound = Sound::new(shout, (*stake, Aerial::SET), (mast, ear), Floor::QUIET);
+        let sound = Sound::new(SHOUT, (*stake, Aerial::SET), (mast, ear), Floor::QUIET);
         let hears = if sound.strength(false) < clearly {
             false
         } else if sound.strength(true) >= clearly {
@@ -908,13 +920,13 @@ pub fn coverage(root: &Path, seed: u64) -> Result<Coverage, Error> {
     let surface = graph.surface();
     let mut draws = Draws::new(seed, MAST_DRAWS);
     let (points, _) = graph.points(&mut draws, MASTS + STAKES)?;
+    let mast_eye = mast_eye(root)?;
     let ends = points
         .into_iter()
         .enumerate()
         .map(|(n, node)| {
             let (x, y) = surface.coord_of(node);
-            // PLACEHOLDER: a Radio Mast's eye, 1 voxel, its rules row's until step B gives it a height — owner, at S4's close
-            let eye = if n < MASTS { UNIT_EYE } else { GUN_EYE };
+            let eye = if n < MASTS { mast_eye } else { GUN_EYE };
             standing(surface, x, y, eye)
         })
         .collect::<Result<Vec<End>, Error>>()?;
@@ -950,6 +962,23 @@ pub fn coverage(root: &Path, seed: u64) -> Result<Coverage, Error> {
         std::hint::black_box(covers(&stands, one, stakes, || {}));
         Ok(())
     })?;
+    let mut pressed: Option<(u64, End)> = None;
+    for stake in stakes {
+        let mut own = 0;
+        for mast in masts.iter().take(PRESSED) {
+            covers(&stands, *mast, std::slice::from_ref(stake), || own += 1);
+        }
+        if pressed.is_none_or(|(most, _)| own > most) {
+            pressed = Some((own, *stake));
+        }
+    }
+    let (press_lines, stake) = pressed.ok_or_else(|| Error::Empty("no Stake to key".to_owned()))?;
+    let press_ns = fastest(|| {
+        for mast in masts.iter().take(PRESSED) {
+            std::hint::black_box(covers(&stands, *mast, &[stake], || {}));
+        }
+        Ok(())
+    })?;
     let pairs = u64::try_from(MASTS * STAKES).map_err(|_| Error::Overflow("the pairs"))?;
     Ok(Coverage {
         seed,
@@ -960,6 +989,8 @@ pub fn coverage(root: &Path, seed: u64) -> Result<Coverage, Error> {
         whole_ns,
         one_lines,
         one_ns,
+        press_lines,
+        press_ns,
     })
 }
 
@@ -1024,7 +1055,7 @@ pub fn listened_line(load: &Listened) -> String {
 pub fn coverage_line(of: &Coverage) -> String {
     format!(
         "P7 on {:#018x}: {MASTS} Masts and {STAKES} Stakes, {} pairs, {} covered, {} lines of {} \
-         columns: whole {}; the dearest one raised, {} lines, {}",
+         columns: whole {}; the dearest one raised, {} lines, {}; one key press against {PRESSED} Masts, {} lines, {}",
         of.seed,
         of.pairs,
         of.covered,
@@ -1033,5 +1064,7 @@ pub fn coverage_line(of: &Coverage) -> String {
         micros(of.whole_ns),
         of.one_lines,
         micros(of.one_ns),
+        of.press_lines,
+        micros(of.press_ns),
     )
 }

@@ -355,6 +355,12 @@ owner's at S4's stage demo. A map now loads only with sides that cut into 16
 whole squares each. `rules_hash` moves, and so does the chain of any match in
 which a gun fires.
 
+Revision 26 (M8, voices; `docs/design/m8-plan-voices.md`, `voice0`) moves two
+values: `structures.radio_mast.eye_height_voxels` and `top_height_voxels`, 1 to
+12. They stay equal, so what sees is seen: a Mast hears and looks over most
+ground, and is seen from afar. Each is a PLACEHOLDER, the owner's at S4's close.
+Nothing earns the building's licence, so they move `rules_hash` and no chain.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `looked_from_afar`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -510,7 +516,7 @@ so it is the first place the omission is visible.
 | `scan.per_stripped_ms` 2000 | `study.md` §3.8 and §3.9, item 341 (revision 20) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each stripped machine a commander's scan has to mend adds to `scan.base_ms`, counted as the scan starts; loaded only as a positive whole number of ticks |
 | `tamper.strip_machine_ms` 8000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip one enemy machine to its basic rote |
 | `tamper.strip_core_ms` 20000 / 30000 / 40000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip a whole Stake, by the grade in force when the work starts: Unkeyed, Vouched, Commissioned |
-| `*.eye_height_voxels` / `*.top_height_voxels`: 1 on units, the commander and unarmed structures; 3 on `structures.beacon` and every gun structure | `sensing.md` §2, item 352 (revision 21) | **PLACEHOLDER** — eye and top heights, owner, at S4's stage demo. The heights a line of sight runs between; a gun's or a Stake's eye must stand above `materials.wall_min_height_voxels` |
+| `*.eye_height_voxels` / `*.top_height_voxels`: 1 on units, the commander and unarmed structures but the Radio Mast; 3 on `structures.beacon` and every gun structure | `sensing.md` §2, item 352 (revision 21) | **PLACEHOLDER** — eye and top heights, owner, at S4's stage demo. The heights a line of sight runs between; a gun's or a Stake's eye must stand above `materials.wall_min_height_voxels` |
 | `sensing.group_room_per_stake` 160, `sensing.unit_room` 32 | `sensing.md` §3, item 352 (revision 21) | **PLACEHOLDER** — owner, at S4's stage demo, measured again by `sense1b`. The rows a cabled group may hold for each Stake, and a unit away from its Stakes |
 | `sensing.unit_strike_off_ms` 60000 | item 351, the owner's answer to `sensing.md` §9's question 6 (revision 21) | Ruled, not a placeholder: a unit whose last look is a minute old is struck off by any machine that sees its place empty; a Stake or a building at once |
 | `sensing.ground_clusters_per_tick` 2, `sensing.surprise_searches_per_tick` 1, `sensing.shut_in_wait_ms` 10000 | `sensing.md` §5, item 352 (revision 21) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How fast a seat's ground is mended and how a unit that meets the unexpected looks again. The places are dealt in turn to the seats the match began with, whatever is waiting, each seat's oldest news first; the searches to the seats by the tick alone. `sense1c-walk` counted 7,303 refused steps over 318 matches and 14.8 million ticks (the nightly arms, the Sapper's hundred seeds and the other arena pairings), at most 3 in one tick; the longest wait for a search was 5 ticks, and no unit was shut in |
@@ -530,6 +536,7 @@ so it is the first place the omission is visible.
 | `structures.sensor_spire_pulse_radius_voxels` 48 | `sensing.md` §6 (revision 23) | **PLACEHOLDER** — the pulse's radius, owner, at S4's stage demo: twice the base sphere, measured on nothing |
 | `structures.sensor_spire_pulse_period_ms` 60000 | `sensing.md` §6 (revision 23) | **PLACEHOLDER** — the pulse's period, owner, at S4's stage demo: measured on nothing; loaded only as a positive whole number of ticks |
 | `structures.radio_mast` 120/500/3, sight 8 | `signals.md` §3, spec §8 (revision 24) | **PLACEHOLDER** — tuning, owner, at S4's close. The Resonance Spire's own cost, HP and draw. A licensed building with no count limit, which carries nothing yet and which no seat can earn |
+| `structures.radio_mast.eye_height_voxels` / `top_height_voxels` 12 | `signals.md` §3 (revision 26) | **PLACEHOLDER** — owner, at S4's close. How high a Mast hears and looks from, and stands to be seen: a taller one has a clear line to more of the map. Measured on nothing |
 | `structures.radio_mast_build_ms` 60000 | `signals.md` §3, spec §8 (revision 24) | **PLACEHOLDER** — tuning, owner, at S4's close. How long a Radio Mast takes to go up while its beacon's fabricator works on it, the Resonance Spire's own |
 | `structures.mark_ms` 5000 | `holdfast.md` §§4, 6, 12 and 15, S4's plan step 4, item 267 (revision 13) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's mark lasts once its contact goes unmarked; loaded only as a positive whole number of ticks |
 | `materials.cable_depth_voxels` 2 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How deep a cable lies below the ground's top as it lies when the column is laid, so only removing the ground to that depth cuts it; 0 is refused at load |

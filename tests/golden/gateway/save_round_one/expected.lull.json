@@ -2,7 +2,7 @@
   "format": "pharmakos.save",
   "stamp": {
     "format_version": 17,
-    "rules_hash": "8f89b4abe4194144",
+    "rules_hash": "a664787d3c0bea23",
     "verifier_version": "0.1.0-s4.24",
     "snapshot_version": 40
   },
@@ -31,7 +31,7 @@
         "playbook_jsonc": "// Walk east, then stand.\n{\"schema_version\": {\"major\": 1},\n \"meta\": {\"title\": \"East\", \"author_kind\": \"HUMAN\"},\n \"declarative\": {\"route\": [{\"label\": \"east\", \"move\": {\"to\": {\"voxel\": {\"x\": 362, \"y\": 22, \"z\": 36}}, \"pace\": \"DIRECT\"}, \"timeout_ms\": 60000, \"on_fail\": {\"action\": \"SKIP\"}}]},\n \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n \"kind\": \"PLAYBOOK\"}\n",
         "round": 1,
         "filed_by_the_gateway": false,
-        "report_hash": "9f67d331c7ae7a96",
+        "report_hash": "cce5df3b3b990a0d",
         "plan_fingerprint": "d1351838b896f30e"
       },
       "handles": [],
@@ -45,7 +45,7 @@
         "playbook_jsonc": "// Walk east, then stand.\n{\"schema_version\": {\"major\": 1},\n \"meta\": {\"title\": \"East\", \"author_kind\": \"HUMAN\"},\n \"declarative\": {\"route\": [{\"label\": \"wait0\", \"hold\": {\"ms\": 250}}, {\"label\": \"east\", \"move\": {\"to\": {\"voxel\": {\"x\": 360, \"y\": 357, \"z\": 29}}, \"pace\": \"DIRECT\"}, \"timeout_ms\": 60000, \"on_fail\": {\"action\": \"SKIP\"}}]},\n \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n \"kind\": \"PLAYBOOK\"}\n",
         "round": 1,
         "filed_by_the_gateway": false,
-        "report_hash": "e4526e4172a14181",
+        "report_hash": "53adfb23e910e43d",
         "plan_fingerprint": "9ee8fe8250f5fc51"
       },
       "handles": [],

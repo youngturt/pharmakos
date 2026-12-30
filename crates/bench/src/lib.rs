@@ -85,6 +85,7 @@ pub mod quick;
 pub mod sensing;
 pub mod shapes;
 pub mod stats;
+pub mod voices;
 
 pub use error::Error;
 

@@ -277,6 +277,34 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 - **PLACEHOLDERs** — owner, at S4's close: the height, 12; 24 and 192 voxels; the beat, 15 seconds. **Asks:**
   none.
 - **Risk:** a soft load gives a good figure. The ceiling is built by hand, not found in play.
+- **Built, and over the bar** (**decided** where it differs). Development figures on the owner's machine, Windows,
+  idle; the fastest of three runs, over P3's three seeds (`the_voice_figures`, `crates/bench/tests/air.rs`):
+
+  | Load | Dearest tick, bar 2 ms | The same with all three cuts |
+  |---|---|---|
+  | Every line at its longest, round Masts | 5.4 ms | 4.8 ms |
+  | The same, every Mast dished at the speakers | 6.2 ms | 5.3 ms |
+  | The same, every Stake dished too, which this plan's table leaves out | 7.5 ms | 6.7 ms |
+  | Speakers in the worst corner, on the ground there is, dished Masts | 3.8 to 4.3 ms | not taken |
+  | Everybody anywhere, on the ground there is, dished Masts | 0.90 to 0.96 ms | 0.82 to 0.88 ms |
+
+  - **Where it goes,** dished Masts at their longest: hearing calls with their rows 3.0, *from cover* 1.4,
+    murmurs 0.8, making calls 0.7, the hash 0.2. A line to a far Mast crosses some 500 columns, at about 5.5 ns
+    each; the estimates in section 2.1 had shorter ones.
+  - **It is not only the adding up.** The parts' worst places cannot all be held at once, so the sum is over what a
+    match can ask. But making calls, hearing them and the hash alone, in one corner on real ground, take 2.7 ms.
+  - **The cuts do not reach it.** At its worst nothing is out of reach, so the first cuts no pair (it cuts two in
+    five of a spread load, and saves no time there: a pair out of reach asks no line). The second finds no two
+    alike. The third spares the murmurs and nothing else.
+  - **The mean:** a round of the worst load is as dear on every tick, 5.3 to 6.1 ms. How often a match is in one
+    is `voice2b`'s to measure, so nothing here says what the mean will be.
+  - **What section 2.1's table leaves out:** a tick has 49 listeners, not 48; taking in the reports of the calls is
+    up to 1.3 ms more, and telling each seat of newly placed voices 0.07.
+  - **P7:** 200 Masts 1.7 to 1.9 ms, over its 1 ms: a Mast 12 high has more and longer lines to ask than `ears0`'s.
+    One key press against 120 Masts: 0.04 ms.
+  - The mock and its loads are in `crates/bench/src/voices.rs`, and the three figures are constants in `voice.rs`,
+    not rows. Two sets of one seat on one exact place tie, and an id holds a row: `voice2a` parts them by what they
+    are and what they say.
 
 ### `voice1` — `crates/sim`: on the air
 
