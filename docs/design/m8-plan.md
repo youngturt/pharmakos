@@ -63,10 +63,10 @@ lanes are `crates/sim/**` and get determinism and cost, and true to items 337, 3
   - `Orders` (`attack.rs`) holds the retreat threshold too, and `below_retreat` reads it for a raider
     whose force has orders of its own.
   - **The avoid areas it left with** go in a second list beside the live one, keyed by Stake in the same
-    order. It is a copy of a list that was committed, so its room is the live list's own
-    (`seat_avoid_room_of`), and a save past it is refused as `OverAvoidRoom`. The restore that today
-    refuses any avoid area under `orders` checks the list instead. A raider's route zones come from the
-    kept list while there is one.
+    order. Its room is the live list's own (`seat_avoid_room_of`): a Stake is counted for the longer of
+    the two, so that keeping one never fails (item 398 (1)), and a save past it is refused as
+    `OverAvoidRoom`. The restore that today refuses any avoid area under `orders` checks the list instead.
+    A raider's route zones come from the kept list while there is one.
   - **What the Stake believes of its force.** The fabricator asks a phase of its own: set at launch, and
     changed when a raider of the force is in touch, when news of its loss reaches the group, or as the
     Push closes, since a seat knows its own in the Lull (item 351 (4)). Until then the Stake fields
@@ -136,8 +136,9 @@ lanes are `crates/sim/**` and get determinism and cost, and true to items 337, 3
 ### `orders3` — `crates/sim`: guards, scouts and drones do the same
 
 - **Branch:** `feat/sim-orders3`. Run 3. **Owns:** as `orders1`.
-- **Builds:** each site below. What a unit left with is kept in one table keyed by Stake, opened by the
-  first change made while a unit of it is out, as `keep_the_orders` does for a raid.
+- **Builds:** each site below. What a unit left with is kept in one table, a record for each set of orders
+  (as built: item 398 (4)), opened by the first change made while a unit of it is out, as
+  `keep_the_orders` does for a raid.
 
 | Site | Today | After |
 |---|---|---|

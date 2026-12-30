@@ -18,6 +18,26 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m7` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+### Saves and replays
+
+A match saved by `0.4.0-m7` or earlier does not load in this build, and its private replay does not
+play back: the rules table is at revision 24 and the save's world has changed.
+
+### Orders in the field
+
+- **Every machine out of touch goes by the orders it left with** (decisions-log item 398). A visit no
+  longer changes a far-off guard, scout, drone or raider at once: it hears when it is back in touch.
+- **A raid outlives its Stake.** When the Stake that sent it falls or is given another writ, the raid
+  fights on, walks home, finds the place empty and turns to another of your Stakes.
+- **A Stake waits for a raider it has not heard is lost**, sometimes to the end of the Push, before it
+  builds another.
+- **A hurt unit goes to where it last heard of a repair drone**, which may have gone since.
+- **The Ledger warns when your only word of a target is a rumour** (`W0724`). It refuses nothing.
+
+### Radio Mast
+
+- The Radio Mast and its licence are in the rules, and nothing awards the licence yet.
+
 ## 0.4.0-m7
 
 S4's seventh milestone build, sensing (decisions-log items 355 to 393). **Each machine acts on what
