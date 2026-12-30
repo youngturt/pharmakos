@@ -139,6 +139,13 @@ impl Scratch {
     }
 }
 
+impl Scratch {
+    /// How many places the list holds.
+    pub(crate) fn places_listed(&self) -> usize {
+        self.places.len()
+    }
+}
+
 /// The place on `scratch`'s list that a walker at `start` reaches soonest over
 /// `graph`, paying no surcharge, by its tag; it is taken off the list, so asked
 /// again the answer is the next. `None` once none is left that it reaches.

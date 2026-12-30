@@ -18,7 +18,7 @@
 
 use pharmakos_sim::air::{Patch, Square};
 use pharmakos_sim::attack::{Aim, AttackSettings, Phase};
-use pharmakos_sim::ears::{Heard, HeardRow, ROUND_TICKS};
+use pharmakos_sim::ears::{Heard, HeardRow, ROUND_TICKS, SearchRow};
 use pharmakos_sim::math::fixed::{Fx, Sq};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
@@ -69,8 +69,9 @@ fn play(runner: &mut Runner, ticks: u32) {
     }
 }
 
-/// Two decisions' worth of ticks: whoever is to be sent is sent.
-const SENT: u32 = 12;
+/// Whoever is to be sent is sent: a decision to ask, and two turns, one to find the
+/// place and one to ask the way to it, of the two seats' each.
+const SENT: u32 = 32;
 
 fn now(runner: &Runner) -> u32 {
     runner.world().tick().raw()
@@ -450,7 +451,8 @@ fn unexplored_ground_keeps_its_scouts() {
             (9, Patch::only(squares[14]), 1, 0),
         ];
         let mut runner = heard(&runner, Who::Group(post), &noises);
-        play(&mut runner, 5);
+        // Two turns each, and a turn is every other decision.
+        play(&mut runner, 3 * SENT);
         scouts
             .iter()
             .filter(|scout| is_out_to(&runner, **scout, places))
@@ -505,7 +507,7 @@ fn a_scout_outside_its_probe_areas_finishes_a_patch() {
         .expect("one far from it");
     let there = patch(&[off[0], *other]);
     let mut runner = heard(&runner, Who::Group(post), &[(7, there, 1, 0)]);
-    play(&mut runner, 5);
+    play(&mut runner, SENT);
     assert!(is_out_to(&runner, unit, there), "it leaves its patrol");
     assert_eq!(look_through(&mut runner, post, unit), 2, "both, in turn");
     play(&mut runner, SENT);
@@ -607,11 +609,25 @@ fn it_never_walks_under_a_known_gun_to_look() {
         play(&mut under, 1);
         assert!(!is_out_to(&under, unit, there), "the square is under it");
     }
-    // The gun stands on the way: whatever way is served, none of it is under the gun.
-    let (runner, post, unit) = knows_of_a_gun(|world| {
+    // It stands on the way there: the way served goes under it, and the scout stays.
+    let halfway = |world: &World, aside: i32| {
         let ([ax, ay], [bx, by]) = (field(world), middle(world, chosen(world)));
-        [i32::midpoint(ax, bx), i32::midpoint(ay, by)]
-    });
+        let (long, wide) = ((bx - ax).abs(), (by - ay).abs());
+        let [x, y] = [i32::midpoint(ax, bx), i32::midpoint(ay, by)];
+        if long > wide {
+            [x, y + aside]
+        } else {
+            [x + aside, y]
+        }
+    };
+    let (runner, post, unit) = knows_of_a_gun(|world| halfway(world, 0));
+    let mut under = heard(&runner, Who::Group(post), &[(7, there, 20, 0)]);
+    for _ in 0..200 {
+        play(&mut under, 1);
+        assert!(!is_out_to(&under, unit, there), "the way there is under it");
+    }
+    // It stands beside the way: the scout sets out, and is under it at no tick.
+    let (runner, post, unit) = knows_of_a_gun(|world| halfway(world, 20));
     let gun = {
         let structures = runner.world().structures();
         structures.positions()[structures.positions().len() - 1]
@@ -624,13 +640,16 @@ fn it_never_walks_under_a_known_gun_to_look() {
         .expect("a gun");
     let reach = Sq::of_radius(weapon.range());
     let mut walked = heard(&runner, Who::Group(post), &[(7, there, 20, 0)]);
+    let mut sets_out = false;
     for _ in 0..1_500 {
         play(&mut walked, 1);
         if is_out_to(&walked, unit, there) {
+            sets_out = true;
             let at = place(walked.world(), unit);
             assert!(Sq::between(at, gun) > reach, "it walks under the gun");
         }
     }
+    assert!(sets_out, "the way there is clear of it");
     // One that no gun is on the way to it does go to, off to the other side.
     let ([ax, ay], [gx, gy]) = (field(runner.world()), column(gun));
     let clear = near(runner.world())
@@ -678,6 +697,47 @@ fn a_scout_turned_back_by_a_gun_does_not_go_again() {
     assert_eq!((out, turns), (false, 1), "it turns back once and for all");
 }
 
+/// A gun nobody knew of stands on the way, and the place itself is clear of it: the
+/// scout sees it from its leg, and by the route it holds is done with the place.
+#[test]
+fn a_gun_on_the_route_it_holds_turns_a_scout_back() {
+    let (runner, post, scouts) = post_with(1);
+    let unit = scouts[0];
+    let there = near(runner.world())[60];
+    let to = middle(runner.world(), there);
+    let mut runner = heard(&runner, Who::Group(post), &[(7, Patch::only(there), 20, 0)]);
+    play(&mut runner, SENT);
+    assert!(is_out_to(&runner, unit, Patch::only(there)), "it sets out");
+    let [hx, hy] = column(place(runner.world(), unit));
+    let half = [i32::midpoint(hx, to[0]), i32::midpoint(hy, to[1])];
+    let row = runner.world().beacons().row_of_ordinal(THEIRS, 0);
+    let core = BeaconId::new(runner.world().beacons().ids()[row.expect("a core")]);
+    let spot = on(runner.world(), half);
+    runner
+        .world_mut()
+        .raise_structure(THEIRS, core, StructureKind::Sentry, spot)
+        .expect("a Sentry");
+    let weapon = runner.world().rules().structure(StructureKind::Sentry);
+    let weapon = weapon.and_then(|row| row.weapon).expect("a gun");
+    let reach = Sq::of_radius(weapon.range());
+    assert!(
+        Sq::between(on(runner.world(), to), spot) > reach,
+        "the place is clear of it"
+    );
+    let mut turned = false;
+    for _ in 0..1_500 {
+        play(&mut runner, 1);
+        let at = place(runner.world(), unit);
+        assert!(Sq::between(at, spot) > reach, "it walks under the gun");
+        turned |= !is_out_to(&runner, unit, Patch::only(there));
+        assert!(
+            !turned || !is_out_to(&runner, unit, Patch::only(there)),
+            "it turns back for good"
+        );
+    }
+    assert!(turned, "it turns back");
+}
+
 #[test]
 fn it_is_home_by_the_lull() {
     let trip = |push_ms: i32| {
@@ -703,7 +763,7 @@ fn it_is_home_by_the_lull() {
     };
     assert_eq!(trip(20_000), (false, false), "no time for it: it stays");
     let mut went = false;
-    for push in (30_000..=150_000).step_by(20_000) {
+    for push in (30_000..=90_000).step_by(2_000) {
         let (goes, home) = trip(push);
         assert_eq!(goes, home, "in {push} ms: one that goes is back to tell");
         assert!(goes || !went, "and more time never keeps it");
@@ -766,12 +826,230 @@ fn a_group_does_not_look_at_its_own_raid() {
         // Whichever of the two leads the group holds what it heard.
         [post, raiders].iter().any(|lead| {
             let mut trial = heard(&runner, Who::Group(*lead), &[(7, there, 1, 0)]);
-            play(&mut trial, 6);
+            play(&mut trial, SENT);
             is_out_to(&trial, unit, there)
         })
     };
     assert!(!sent(aim), "that is our own raid");
     assert!(sent(off), "a fight away from it still draws a scout");
+}
+
+/// A Stake with one scout and ground never explored looks at one patch and scans one
+/// cell, in turn; with none left, it goes from patch to patch.
+#[test]
+fn a_stakes_only_scout_scans_between_two_patches() {
+    let trip = |explored: bool| {
+        let mut world = world(LONG);
+        let at = field(&world);
+        let post = stake(&mut world, OURS, at, MandateKind::Survey);
+        all_about(&mut world, post, at);
+        if explored {
+            all_explored(&mut world);
+        }
+        let unit = scout(&mut world, post);
+        let mut runner = pushing(world);
+        play(&mut runner, 1);
+        let squares = near(runner.world());
+        let noises: Vec<Noise> = [3, 20, 40, 60]
+            .into_iter()
+            .zip(7..)
+            .map(|(at, noise)| (noise, Patch::only(squares[at]), 1, 0))
+            .collect();
+        let mut runner = heard(&runner, Who::Group(post), &noises);
+        // How long it was out to nothing before each patch but the first.
+        let mut waits: Vec<u32> = Vec::new();
+        let (mut last, mut since) = (None, 0);
+        for _ in 0..2_000 {
+            play(&mut runner, 1);
+            let noise = noises
+                .iter()
+                .find(|(_, patch, _, _)| is_out_to(&runner, unit, *patch))
+                .map(|(noise, ..)| *noise);
+            since += 1;
+            if noise.is_some() {
+                if last.is_some() && last != noise {
+                    waits.push(since);
+                }
+                (last, since) = (noise, 0);
+            }
+        }
+        waits
+    };
+    let waits = trip(false);
+    assert!(!waits.is_empty(), "it looks at more than one");
+    assert!(
+        waits.iter().all(|wait| *wait > SENT),
+        "a cell between any two: {waits:?}"
+    );
+    let waits = trip(true);
+    assert!(
+        !waits.is_empty() && waits.iter().all(|wait| *wait <= SENT),
+        "from patch to patch: {waits:?}"
+    );
+}
+
+/// Two groups had each sent a scout to one noise when a cable joined them. Once the
+/// scouts stand where they are told so, the one of the higher row lets it go.
+#[test]
+fn two_groups_that_join_send_one_scout_between_them() {
+    let mut world = world(LONG);
+    let [x, y] = field(&world);
+    let posts = [[x, y - 9], [x, y + 9]].map(|at| stake(&mut world, OURS, at, MandateKind::Survey));
+    all_explored(&mut world);
+    let scouts = posts.map(|post| scout(&mut world, post));
+    let mut runner = pushing(world);
+    play(&mut runner, 40);
+    let there = Patch::only(near(runner.world())[70]);
+    let noise = [(7, there, 20, 0)];
+    let runner = heard(&runner, Who::Group(posts[0]), &noise);
+    let mut runner = heard(&runner, Who::Group(posts[1]), &noise);
+    let out = |runner: &Runner| scouts.map(|scout| is_out_to(runner, scout, there));
+    play(&mut runner, SENT);
+    assert_eq!(out(&runner), [true, true], "each knows of its own alone");
+    while scouts
+        .iter()
+        .any(|scout| runner.world().unit_stands_at(*scout).is_some())
+    {
+        play(&mut runner, 1);
+    }
+    let laid = runner
+        .world_mut()
+        .lay_cable_directly(OURS, posts[0], posts[1]);
+    assert!(laid, "laid");
+    // Out in the field neither knows of the other.
+    play(&mut runner, SENT);
+    assert_eq!(out(&runner), [true, true], "nobody told them");
+    for _ in 0..SENT {
+        for (scout, at) in scouts.into_iter().zip([[x, y - 9], [x, y + 9]]) {
+            put(&mut runner, scout, at);
+        }
+        play(&mut runner, 1);
+    }
+    let [first, second] = scouts.map(|scout| row_of(runner.world(), scout));
+    assert!(first < second);
+    play(&mut runner, SENT);
+    for _ in 0..200 {
+        assert_eq!(out(&runner), [true, false], "the lower row goes");
+        play(&mut runner, 1);
+    }
+}
+
+/// So too where both are still at their Stakes as the groups join: the one of the
+/// higher row lets it go before it leaves.
+#[test]
+fn a_scout_just_sent_leaves_it_to_the_other_groups() {
+    let mut world = world(LONG);
+    let [x, y] = field(&world);
+    let posts = [[x, y - 9], [x, y + 9]].map(|at| stake(&mut world, OURS, at, MandateKind::Survey));
+    all_explored(&mut world);
+    let scouts = posts.map(|post| scout(&mut world, post));
+    let mut runner = pushing(world);
+    play(&mut runner, 40);
+    let there = Patch::only(near(runner.world())[70]);
+    let noise = [(7, there, 20, 0)];
+    let runner = heard(&runner, Who::Group(posts[0]), &noise);
+    let mut runner = heard(&runner, Who::Group(posts[1]), &noise);
+    let out = |runner: &Runner| scouts.map(|scout| is_out_to(runner, scout, there));
+    while out(&runner) != [true, true] {
+        assert!(now(&runner) < 400, "each knows of its own alone");
+        play(&mut runner, 1);
+    }
+    let at_home = |runner: &Runner| scouts.map(|scout| runner.world().unit_stands_at(scout));
+    let world = runner.world_mut();
+    assert!(world.lay_cable_directly(OURS, posts[0], posts[1]), "laid");
+    while out(&runner) == [true, true] {
+        assert!(
+            at_home(&runner).iter().all(Option::is_some),
+            "before they leave"
+        );
+        play(&mut runner, 1);
+    }
+    let [first, second] = scouts.map(|scout| row_of(runner.world(), scout));
+    assert!(first < second);
+    assert_eq!(out(&runner), [true, false], "the lower row goes on");
+}
+
+/// What a scout of the group has looked at and is still to tell of is left to it: no
+/// other is sent there. A group learns it when the scout is home, and the others at
+/// once: a gap that is known (`docs/design/sensing.md`, section 3.6).
+#[test]
+fn nobody_goes_where_a_scout_that_is_still_out_has_looked() {
+    let (mut runner, post, scouts) = post_with(2);
+    let squares = near(runner.world());
+    let there = Patch::only(squares[4]);
+    let away = middle(runner.world(), squares[40]);
+    put(&mut runner, scouts[0], away);
+    play(&mut runner, 1);
+    let sent = |looked: Patch| {
+        let trial = heard(&runner, Who::Group(post), &[(7, there, 5, 0)]);
+        let trial = heard(&trial, Who::Unit(scouts[0]), &[(7, there, 5, 0)]);
+        let mut save = Snapshot::capture(trial.world()).expect("between ticks");
+        for (_, key, rows) in &mut save.ears.units {
+            if *key == scouts[0].raw() {
+                rows[0].10 = looked.words();
+            }
+        }
+        let mut trial = resumed(&save);
+        // The one that is out lives far off, and is not the one that goes.
+        play(&mut trial, SENT);
+        is_out_to(&trial, scouts[1], there)
+    };
+    assert!(!sent(there), "it has been looked at");
+    // That the looks are what kept it: with no word of the noise it goes.
+    let mut told = heard(&runner, Who::Group(post), &[(7, there, 5, 0)]);
+    play(&mut told, SENT);
+    assert!(is_out_to(&told, scouts[1], there));
+}
+
+/// A scout held up on its way turns home while it can still be there by the Lull.
+#[test]
+fn a_scout_held_up_on_its_way_turns_home_in_time() {
+    // Too short for the hearing to be forgotten before the trip no longer fits.
+    const A_PUSH: i32 = 170_000;
+    let mut world = world(A_PUSH);
+    let at = field(&world);
+    let post = stake(&mut world, OURS, at, MandateKind::Survey);
+    all_explored(&mut world);
+    let unit = scout(&mut world, post);
+    let mut runner = pushing(world);
+    play(&mut runner, 20);
+    let squares = near(runner.world());
+    let there = Patch::only(squares[30]);
+    let mut runner = heard(&runner, Who::Group(post), &[(7, there, 10, 0)]);
+    play(&mut runner, SENT);
+    assert!(is_out_to(&runner, unit, there), "it sets out");
+    while runner.world().unit_heard(unit).is_empty()
+        || runner.world().beacon_heard(post) == runner.world().unit_heard(unit)
+            && column(place(runner.world(), unit)) == at
+    {
+        play(&mut runner, 1);
+    }
+    play(&mut runner, 60);
+    let held = column(place(runner.world(), unit));
+    let end = pharmakos_sim::math::quantity::Ms::new(A_PUSH).to_ticks_floor();
+    let mut turned = None;
+    while now(&runner) + 1 < end {
+        put(&mut runner, unit, held);
+        play(&mut runner, 1);
+        if !is_out_to(&runner, unit, there) {
+            turned = Some(now(&runner));
+            break;
+        }
+    }
+    let turned = turned.expect("it turns for home");
+    // While there is time to go there and home, and no longer: it does not wait until it
+    // can only just be home from where it stands.
+    let to = middle(runner.world(), squares[30]);
+    let across = |[ax, ay]: [i32; 2], [bx, by]: [i32; 2]| ax.abs_diff(bx).max(ay.abs_diff(by));
+    let trip = across(held, to) + across(to, at);
+    assert!(end - turned > 5 * trip, "{turned} of {end}, {trip} voxels");
+    let mut home = false;
+    while now(&runner) + 1 < end {
+        play(&mut runner, 1);
+        let [x, y] = column(place(runner.world(), unit));
+        home |= (x - at[0]).abs() <= 3 && (y - at[1]).abs() <= 3;
+    }
+    assert!(home, "it turned on tick {turned} and was home by {end}");
 }
 
 #[test]
@@ -784,11 +1062,11 @@ fn a_scout_out_of_touch_does_not_know_what_its_stake_heard() {
     play(&mut runner, 10);
     let mut stakes = heard(&runner, Who::Group(post), &[(7, there, 5, 0)]);
     put(&mut stakes, scouts[0], away);
-    play(&mut stakes, 8);
+    play(&mut stakes, SENT);
     assert!(!is_out_to(&stakes, scouts[0], there), "nobody told it");
     let mut own = heard(&runner, Who::Unit(scouts[0]), &[(7, there, 5, 0)]);
     put(&mut own, scouts[0], away);
-    play(&mut own, 8);
+    play(&mut own, SENT);
     assert!(is_out_to(&own, scouts[0], there), "what it heard itself");
 }
 
@@ -838,7 +1116,8 @@ fn what_was_looked_at_round_trips_and_is_hashed() {
     assert_eq!(back.world().state_hash(), hash);
     let again = Snapshot::capture(back.world()).expect("between ticks");
     assert_eq!(again, save, "saved again as it was");
-    let moved: [(&str, Change); 3] = [
+    let moved: [(&str, Change); 4] = [
+        ("who owes a cell", |s| s.ears.owing.clear()),
         ("a square looked at", |s| s.ears.units[0].2[0].10 = [0; 4]),
         ("a group's square looked at", |s| {
             let row = &mut s.ears.groups[0].2[0];
@@ -862,7 +1141,21 @@ fn what_was_looked_at_round_trips_and_is_hashed() {
 #[test]
 fn a_restore_refuses_looks_no_run_writes() {
     let (_, save) = a_look_under_way();
-    let broken: [(&str, Change); 6] = [
+    let broken: [(&str, Change); 9] = [
+        ("a scout that owes a cell twice", |s| {
+            let row = s.ears.owing[0];
+            s.ears.owing.push(row);
+        }),
+        ("a row there is not that owes a cell", |s| {
+            s.ears.owing = vec![1_000_000];
+        }),
+        ("one that is no scout that owes a cell", |s| {
+            let row = s
+                .unit_kind
+                .iter()
+                .position(|kind| *kind != UnitKind::Scout.id());
+            s.ears.owing = vec![u32::try_from(row.expect("a commander")).expect("a row")];
+        }),
         ("a square looked at outside its patch", |s| {
             s.ears.units[0].2[0].10 = [u64::MAX; 4];
         }),
@@ -937,4 +1230,299 @@ const LEGS: (usize, u64) = (149, 14_531_598_366_060_040_630);
 fn with_nothing_heard_every_leg_is_the_same() {
     assert!(REFRESH_INTERVAL.to_ticks_ceil() < 5_000);
     assert_eq!(legs(5_000), LEGS);
+}
+
+/// A scout that knows of a gun on the way to the one place that was heard, and of the
+/// noise there: `(match, post, scout, the square)`. It has asked and was refused.
+fn a_way_refused() -> (Runner, BeaconId, UnitId, Square) {
+    let chosen = |world: &World| near(world)[12];
+    let (runner, post, unit) = knows_of_a_gun(|world| {
+        let ([ax, ay], [bx, by]) = (field(world), middle(world, chosen(world)));
+        [i32::midpoint(ax, bx), i32::midpoint(ay, by)]
+    });
+    let there = chosen(runner.world());
+    let mut runner = heard(&runner, Who::Group(post), &[(7, Patch::only(there), 20, 0)]);
+    play(&mut runner, SENT);
+    (runner, post, unit, there)
+}
+
+fn searches(runner: &Runner) -> Vec<SearchRow> {
+    let save = Snapshot::capture(runner.world()).expect("between ticks");
+    save.ears.searches
+}
+
+#[test]
+fn a_square_refused_is_not_asked_again_until_something_changes() {
+    let (runner, post, unit, there) = a_way_refused();
+    let row = u32::try_from(row_of(runner.world(), unit)).expect("a row");
+    let refused = searches(&runner);
+    let only = Patch::only(there).words();
+    let [(of, waits, None, squares, stamp)] = refused[..] else {
+        panic!("one scout was refused: {refused:?}");
+    };
+    assert_eq!((of, waits, squares), (row, false, only), "and asks no more");
+    let mut later = resumed(&Snapshot::capture(runner.world()).expect("between ticks"));
+    // The seat learns of ground twice in this while, and it asks again each time.
+    let (mut before, mut asks, mut by) = (refused.clone(), 0, vec![stamp]);
+    for _ in 0..200 {
+        play(&mut later, 1);
+        let now = searches(&later);
+        asks += u32::from(now != before && now[0].1);
+        if !now[0].1 && now != before {
+            assert_eq!(now[0].3, only, "and is refused again");
+            assert!(!by.contains(&now[0].4), "by ground it did not know");
+            by.push(now[0].4);
+        }
+        before = now;
+    }
+    assert_eq!((asks, by.len()), (2, 3), "of the 40 decisions there are");
+    // Refused by other guns or over other ground: it asks again, and hears the same.
+    let mut save = Snapshot::capture(runner.world()).expect("between ticks");
+    save.ears.searches[0].4 = stamp ^ 1;
+    let mut other = resumed(&save);
+    let mut asked = false;
+    for _ in 0..SENT {
+        play(&mut other, 1);
+        asked |= searches(&other).iter().any(|(_, waits, ..)| *waits);
+    }
+    assert!(asked, "it asks again");
+    assert_eq!(searches(&other), refused);
+    // Another noise with a clear way: it goes there, and may ask anew after.
+    let clear = near(runner.world()).into_iter().find(|square| {
+        let ([ax, ay], [gx, gy]) = (field(runner.world()), middle(runner.world(), there));
+        let [x, y] = middle(runner.world(), *square);
+        (x - ax) * (gx - ax) + (y - ay) * (gy - ay) < 0
+    });
+    let clear = Patch::only(clear.expect("a square behind"));
+    let mut save = Snapshot::capture(runner.world()).expect("between ticks");
+    let block = save.ears.groups.iter_mut();
+    let block = block.into_iter().find(|(_, key, _)| *key == post.raw());
+    let (_, _, rows) = block.expect("the group's");
+    let mut another = rows[0];
+    (another.0, another.1, another.4) = (
+        8,
+        clear.squares().next().expect("a square").raw(),
+        clear.words(),
+    );
+    rows.push(another);
+    let mut moved = resumed(&save);
+    play(&mut moved, SENT);
+    assert!(is_out_to(&moved, unit, clear));
+    assert!(
+        searches(&moved)
+            .iter()
+            .all(|(_, _, _, squares, _)| *squares == [0; 4]),
+        "nothing is refused any more"
+    );
+}
+
+#[test]
+fn scouts_ask_the_way_one_at_a_time_and_all_have_their_turn() {
+    const SCOUTS: usize = 6;
+    let mut world = world(LONG);
+    let at = field(&world);
+    let post = stake(&mut world, OURS, at, MandateKind::Survey);
+    all_explored(&mut world);
+    let units = [0; SCOUTS].map(|_| scout(&mut world, post));
+    let mut runner = pushing(world);
+    play(&mut runner, 20);
+    let squares = near(runner.world());
+    let noises: Vec<Noise> = (0..SCOUTS)
+        .zip(7..)
+        .map(|(n, noise)| (noise, Patch::only(squares[4 + 5 * n]), 20, 0))
+        .collect();
+    let mut runner = heard(&runner, Who::Group(post), &noises);
+    let out = |runner: &Runner| {
+        let save = Snapshot::capture(runner.world()).expect("between ticks");
+        save.ears.claims.len()
+    };
+    let mut gone = vec![false; units.len()];
+    let mut before = out(&runner);
+    let turns = u32::try_from(SCOUTS).expect("few") * 4;
+    for _ in 0..5 * (turns + 3) {
+        play(&mut runner, 1);
+        let now = out(&runner);
+        assert!(now <= before + 1, "one at a time");
+        before = now;
+        for (gone, unit) in gone.iter_mut().zip(&units) {
+            *gone |= noises
+                .iter()
+                .any(|(_, patch, ..)| is_out_to(&runner, *unit, *patch));
+        }
+    }
+    assert_eq!(
+        gone,
+        vec![true; units.len()],
+        "each within the turns there are"
+    );
+}
+
+#[test]
+fn a_scout_that_waits_and_several_that_are_out_round_trip() {
+    let mut world = world(LONG);
+    let at = field(&world);
+    let post = stake(&mut world, OURS, at, MandateKind::Survey);
+    all_explored(&mut world);
+    for _ in 0..4 {
+        scout(&mut world, post);
+    }
+    let mut runner = pushing(world);
+    play(&mut runner, 20);
+    let squares = near(runner.world());
+    let noises: Vec<Noise> = (0..4)
+        .zip(7..)
+        .map(|(n, noise)| (noise, Patch::only(squares[4 + 5 * n]), 20, 0))
+        .collect();
+    let mut runner = heard(&runner, Who::Group(post), &noises);
+    // All at their Stake and waiting; some out and some waiting; all out.
+    let mut seen = [false; 3];
+    for _ in 0..120 {
+        play(&mut runner, 1);
+        let save = Snapshot::capture(runner.world()).expect("between ticks");
+        let waiting = save.ears.searches.iter().filter(|row| row.1).count();
+        let case = match (save.ears.claims.len(), waiting) {
+            (0, 1..) => 0,
+            (1.., 1..) => 1,
+            (2.., 0) => 2,
+            _ => continue,
+        };
+        if std::mem::replace(&mut seen[case], true) {
+            continue;
+        }
+        let bytes = save.to_bytes().expect("it is written");
+        let read = Snapshot::from_bytes(&bytes).expect("it is read");
+        let mut back = resumed(&read);
+        let again = Snapshot::capture(back.world()).expect("between ticks");
+        assert_eq!(again, save, "saved again as it was");
+        let mut on = resumed(&save);
+        let hash = back.world().state_hash();
+        assert_eq!(hash, runner.world().state_hash());
+        let mut other = save.clone();
+        if case < 2 {
+            other.ears.searches.clear();
+            assert_ne!(resumed(&other).world().state_hash(), hash, "who waits");
+        }
+        if !save.ears.turns.is_empty() {
+            let mut other = save.clone();
+            other.ears.turns[0] ^= 1;
+            assert_ne!(resumed(&other).world().state_hash(), hash, "whose turn");
+        }
+        for _ in 0..60 {
+            play(&mut back, 1);
+            play(&mut on, 1);
+            assert_eq!(back.world().state_hash(), on.world().state_hash());
+        }
+    }
+    assert_eq!(seen, [true; 3], "each came up");
+}
+
+/// A change to a scout's row and its home's that keeps it from going out.
+type Stays = fn(&mut Snapshot, u32, usize);
+
+/// Must-trip: what no run writes of a scout's claim, or of what it was refused.
+#[test]
+fn a_restore_refuses_a_look_by_a_scout_that_does_not_go() {
+    let home = |s: &Snapshot, row: u32| {
+        let row = usize::try_from(row).expect("a row");
+        let home = s.unit_home[row];
+        s.beacon_id
+            .iter()
+            .position(|id| *id == home)
+            .expect("its Stake")
+    };
+    let (_, out) = a_look_under_way();
+    let (runner, ..) = a_way_refused();
+    let refused = Snapshot::capture(runner.world()).expect("between ticks");
+    let goes: [(&str, Stays); 3] = [
+        ("one on its way back to be mended", |s, row, home| {
+            let row = usize::try_from(row).expect("a row");
+            s.unit_retreat[row] = s.beacon_id[home];
+        }),
+        ("one of a Stake that surveys nothing", |s, _, home| {
+            s.beacon_mandate[home] = MandateKind::Build.id();
+        }),
+        ("one of a dark Stake", |s, _, home| {
+            s.beacon_dormant[home] = 1;
+        }),
+    ];
+    for (what, change) in goes {
+        for (save, row) in [
+            (&out, out.ears.claims[0].0),
+            (&refused, refused.ears.searches[0].0),
+        ] {
+            let mut other = save.clone();
+            let at = home(save, row);
+            change(&mut other, row, at);
+            let error = other.restore_into(&mut world(LONG)).expect_err(what);
+            assert!(
+                matches!(error, SnapshotError::OutOfRange(field) if field.starts_with("ears_")),
+                "{what}: {error:?}"
+            );
+        }
+    }
+    let broken: [(&str, Change); 8] = [
+        ("a way to ask by one that asks for none", |s| {
+            s.ears.searches[0].2 = Some(0);
+        }),
+        ("a way to ask to a square refused", |s| {
+            let refused = Patch::from_words(s.ears.searches[0].3);
+            let square = refused.squares().next().expect("a square");
+            s.ears.searches[0].1 = true;
+            s.ears.searches[0].2 = Some(square.raw());
+        }),
+        ("one refused twice", |s| {
+            let row = s.ears.searches[0];
+            s.ears.searches.push(row);
+        }),
+        ("one refused nothing", |s| {
+            let row = s.ears.searches[0].0;
+            s.ears.searches = vec![(row, false, None, [0; 4], 0)];
+        }),
+        ("guns that refused nothing", |s| {
+            s.ears.searches[0].1 = true;
+            s.ears.searches[0].3 = [0; 4];
+        }),
+        ("a row there is not", |s| s.ears.searches[0].0 = 1_000_000),
+        ("turns of a seat there is not", |s| s.ears.turns.push(1)),
+        ("a turn past the units", |s| s.ears.turns[0] = 1_000_000),
+    ];
+    for (what, change) in broken {
+        let mut other = refused.clone();
+        change(&mut other);
+        let error = other.restore_into(&mut world(LONG)).expect_err(what);
+        assert!(
+            matches!(error, SnapshotError::OutOfRange(field) if field.starts_with("ears_")),
+            "{what}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn both_seats_scouts_have_their_turns() {
+    let mut world = world(LONG);
+    let at = field(&world);
+    let spots = squares_by(&world, at);
+    let beside = middle(&world, spots[6]);
+    let mut posts = Vec::new();
+    for (seat, spot) in [(OURS, at), (THEIRS, beside)] {
+        let post = stake(&mut world, seat, spot, MandateKind::Survey);
+        let by = on(&world, spot);
+        let unit = world.field_unit(seat, post, UnitKind::Scout, by);
+        posts.push((post, unit.expect("a scout"), spot));
+    }
+    let mut runner = pushing(world);
+    play(&mut runner, 20);
+    let mut wanted = Vec::new();
+    for (post, unit, spot) in posts {
+        let there = squares_by(runner.world(), spot);
+        let there = patch(&[there[2], there[9]]);
+        // Each seat's own noise.
+        let number = 7 + u32::try_from(wanted.len()).expect("few");
+        runner = heard(&runner, Who::Group(post), &[(number, there, 5, 0)]);
+        wanted.push((unit, there));
+    }
+    play(&mut runner, SENT);
+    for (unit, there) in wanted {
+        assert!(is_out_to(&runner, unit, there), "{unit:?}");
+    }
 }

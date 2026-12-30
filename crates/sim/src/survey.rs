@@ -181,7 +181,7 @@
 //!
 //! With nothing to scan and nothing due, the scout idles at its beacon.
 
-mod sounds;
+pub(crate) mod sounds;
 
 use crate::air::Patch;
 use crate::attack::Party;
@@ -734,11 +734,19 @@ fn explore(world: &mut World, sensor: &Sensor, party: Party, row: usize) {
             let Some(cell) = cell_of([cx, cy]) else {
                 continue;
             };
-            if on_scan_column(world, sensor.centre, party, cell)
-                && world.mark_explored(row, party, cell)
-                && in_probe_areas(world, party, cell)
-            {
-                surveyed = true;
+            if !on_scan_column(world, sensor.centre, party, cell) {
+                continue;
+            }
+            let new = world
+                .explored_as_known(sensor.seat, Some(row), cell)
+                .is_none();
+            let told = world.mark_explored(row, party, cell);
+            if in_probe_areas(world, party, cell) {
+                surveyed |= told;
+                // Out of touch it tells nobody, and has scanned a cell all the same.
+                if new {
+                    world.scanned_a_cell(row);
+                }
             }
         }
     }
@@ -1096,6 +1104,7 @@ fn looked_from_afar(
     here: [Fx; 3],
     cell: u32,
 ) {
+    world.scanned_a_cell(row);
     if world.mark_explored(row, party, cell) {
         let scout = world.units().ids().get(row).copied().map(UnitId::new);
         report_surveyed(world, (seat, party), here, (None, scout));
@@ -1110,6 +1119,7 @@ pub(crate) fn decide_scouts(world: &mut World) {
     if !world.is_decision_tick() {
         return;
     }
+    world.deal_walks();
     for index in 0..crate::math::index::row(world.seats().len()) {
         let seat = world.seats().seats().get(index).copied().map(SeatId::new);
         let alive = world.seats().is_alive(index);
@@ -1120,6 +1130,7 @@ pub(crate) fn decide_scouts(world: &mut World) {
             decide_seat(world, seat, Members::Survey, &());
         }
     }
+    world.end_the_turns();
 }
 
 /// Run one decision of a scout that is neither standing a picket nor a
@@ -1585,7 +1596,7 @@ impl Lists {
 
 /// The octile bound, in ticks at a scout's speed, of the walk from `from` to
 /// `to`: no served walk is quicker.
-fn bound_ticks(world: &World, from: [Fx; 3], to: [Fx; 3]) -> i64 {
+pub(crate) fn bound_ticks(world: &World, from: [Fx; 3], to: [Fx; 3]) -> i64 {
     let [fx, fy] = column_of(from);
     let [tx, ty] = column_of(to);
     // Two columns of the map, inside `i16` (`RulesTable::map_last_voxel`):
@@ -2238,6 +2249,9 @@ fn decide_seat<M: crate::seams::Meter + ?Sized>(
                     decide_seat(world, seat, Members::Kept(kept.key), meter);
                 }
             }
+            let mut group = world.take_group_scratch();
+            group.clear();
+            world.put_group_scratch(group);
         }
     }
 }
@@ -2917,6 +2931,9 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         // below if it is still what it does.
         let claim = world.sound_claimed(row);
         world.claim_sound(row, None);
+        if claim.is_some() {
+            sounds::tell_the_others(world, row, party);
+        }
         if shut && let Some(noise) = claim {
             sounds::give_up(world, row, noise);
         }
@@ -2935,11 +2952,16 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         }
         let target = if leaves {
             head
-        } else if let Some((noise, to)) = sounds::next_look(world, scout, claim, threats, meter) {
-            world.claim_sound(row, Some(noise));
-            Some(to)
         } else {
-            scan_on(world, scout, threats, meter)
+            let look = sounds::next_look(world, scout, claim, threats, meter);
+            if let Some(sounds::Look::Go(noise, _) | sounds::Look::Wait(noise)) = look {
+                world.claim_sound(row, Some(noise));
+                sounds::tell_the_others(world, row, party);
+            }
+            match look {
+                Some(sounds::Look::Go(_, to)) => Some(to),
+                Some(sounds::Look::Wait(_)) | None => scan_on(world, scout, threats, meter),
+            }
         };
         match target {
             // Arrived (on the map, whatever the heights): park, so the end of
@@ -3340,7 +3362,7 @@ fn refresh_pass(world: &World) -> bool {
 }
 
 /// The ticks the running Push has left to play.
-fn ticks_left(world: &World) -> u32 {
+pub(crate) fn ticks_left(world: &World) -> u32 {
     let state = world.match_state();
     // E7: rule: a segment's last tick is a tick the match plays, which `u32` holds by far (`Tick`)
     let end = state

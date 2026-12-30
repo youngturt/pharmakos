@@ -48,6 +48,12 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
          surplus already covers it: the floor is the rule",
     ),
     (
+        "src/scouting.rs",
+        "let Some(post) = post else {",
+        "ground that takes no Stake is passed over for the next place along; a seat left with \
+         fewer Stakes than `POSTS` is a typed `Error::Layout`",
+    ),
+    (
         "src/g3/watch.rs",
         "let Some(way) = SealedWay::of(world, SeatId::new(*seat), from, to) else {",
         "a way the oracle does not call sealed has no breach search to run; it is counted in the \
@@ -297,6 +303,7 @@ fn the_fallback_scan_reads_the_whole_crate() {
             "src/p3.rs",
             "src/provenance.rs",
             "src/quick.rs",
+            "src/scouting.rs",
             "src/sensing.rs",
             "src/shapes.rs",
             "src/stats.rs",

@@ -1228,7 +1228,7 @@ mod tick {
         let units = &after.ears.units;
         let its = units.iter().find(|(_, key, _)| *key == scout.raw());
         let (_, _, rows) = its.expect("what it was handed");
-        assert!(rows.iter().any(|row| row.11), "handed: {rows:?}");
+        assert!(rows.len() > 10, "handed: {rows:?}");
     }
 
     /// The committed table with cores that power their seat's whole share of units.

@@ -246,13 +246,14 @@ pub struct Heard {
     pub last: u32,
     /// The tick this holder was first told of it.
     pub told: u32,
-    /// The squares of [`Heard::patch`] that a Survey scout has looked at since, as
-    /// far as this holder knows. More shots leave it as it is: only a new noise is
-    /// a new row.
+    /// The squares of [`Heard::patch`] that a Survey scout is done with, as far as this
+    /// holder knows: it has looked at them since, or it gave the whole patch up, for a
+    /// gun over its way or for no way (`survey::sounds::give_up`), and then nobody has
+    /// seen them. More shots leave it as it is: only a new noise is a new row.
     pub looked: Patch,
-    /// Whether any of it came from the group of a Stake its unit left
-    /// (`World::hand_ears`), however much the unit has heard itself since. A unit's
-    /// rows only.
+    /// Whether any of it came from the group of a Stake its unit left that spoke for
+    /// no seat (`World::hand_ears`), so the seat may not have been told it, however
+    /// much the unit has heard itself since. A unit's rows only.
     pub(crate) handed: bool,
     /// Whether the seat was told that the patch is tight. A seat's rows only.
     pub(crate) announced: bool,
@@ -301,7 +302,7 @@ impl Heard {
         }
     }
 
-    /// The squares nobody has looked at yet, as far as the holder knows.
+    /// The squares no scout is done with yet, as far as the holder knows.
     #[must_use]
     pub fn unlooked(&self) -> Patch {
         self.patch.less(self.looked)
@@ -453,10 +454,10 @@ impl HeardBlocks {
     }
 
     /// Write `heard` into block `b`: into the row of its noise where there is one
-    /// ([`Heard::merged`]), and otherwise beside the rest, the lowest by
-    /// [`Heard::rank`] of a full block and `heard` making way. Answers whether one
-    /// did.
-    pub(crate) fn write(&mut self, b: usize, heard: Heard) -> bool {
+    /// ([`Heard::merged`]), and otherwise beside the rest, the lowest of a full block
+    /// and `heard` making way: by what `stays` says of it, the higher staying longer,
+    /// and then by [`Heard::rank`]. Answers whether one did.
+    pub(crate) fn write(&mut self, b: usize, heard: Heard, stays: impl Fn(&Heard) -> u8) -> bool {
         let rows = self.rows(b);
         let len = rows.len();
         let place = rows.binary_search_by_key(&heard.noise, |row| row.noise);
@@ -472,10 +473,10 @@ impl HeardBlocks {
                 .iter()
                 .enumerate()
                 // item 62: the rank ends in the noise's number, unique within a block
-                .min_by_key(|(_, row)| row.rank())
-                .map(|(at, row)| (at, row.rank()));
+                .min_by_key(|(_, row)| (stays(row), row.rank()))
+                .map(|(at, row)| (at, (stays(row), row.rank())));
             match lowest {
-                Some((at, rank)) if rank < heard.rank() => self.remove(b, at),
+                Some((at, rank)) if rank < (stays(&heard), heard.rank()) => self.remove(b, at),
                 _ => return true,
             }
         }
@@ -889,6 +890,45 @@ pub(crate) struct Sounding {
     pub(crate) from: crate::sight::line::End,
 }
 
+/// How many scouts of the match ask the way to where guns were heard on one decision
+/// tick: each prices one walk there and one home. A bound on a tick's work, as the
+/// router's repaths a tick are; a scout that waits goes on as if it had heard nothing.
+///
+/// PLACEHOLDER: one scout a decision tick of the match — owner, at S4's close.
+pub(crate) const QUESTIONS_A_DECISION: u32 = 1;
+
+/// What a scout that looks for a clear way to where guns were heard has found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Search {
+    /// Whether it waits for its turn to ask the way
+    /// ([`crate::world::World::deal_walks`]).
+    pub(crate) waiting: bool,
+    /// The square it found soonest of several, which it asks the way to in its next turn.
+    pub(crate) chosen: Option<Square>,
+    /// The squares it is not to go to: under a gun it knows of or past one, too far to
+    /// be home from before the Lull, or with no way there.
+    pub(crate) refused: Patch,
+    /// The guns and the ground it knew as they were refused, in one number; zero while
+    /// none is.
+    pub(crate) stamp: u64,
+}
+
+impl Search {
+    /// Nothing refused, and nothing to ask.
+    const NONE: Search = Search {
+        waiting: false,
+        chosen: None,
+        refused: Patch::EMPTY,
+        stamp: 0,
+    };
+}
+
+impl Default for Search {
+    fn default() -> Search {
+        Search::NONE
+    }
+}
+
 /// Every holder's rows and squares, the board, and the scratch that moves them.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct EarTables {
@@ -904,6 +944,15 @@ pub struct EarTables {
     pub(crate) fired_seats: FiredBlocks,
     /// The number of the noise each unit row is out to look at, or [`NO_NOISE`].
     claims: Reserved<u32>,
+    /// Whether each unit row, a scout's, has gone to look since it last scanned a cell
+    /// ([`EarTables::owes_a_cell`]).
+    owing: Reserved<bool>,
+    /// What each unit row, a scout's, was refused, and whether it waits to ask.
+    searches: Reserved<Search>,
+    /// The unit row from which each seat's next to ask the way is looked for.
+    turns: Reserved<u32>,
+    /// Scratch, empty between ticks: the rows whose turn it is.
+    pub(crate) granted: Reserved<usize>,
     /// Scratch, empty between ticks: the round's noises.
     pub(crate) soundings: Reserved<Sounding>,
     /// Scratch: the rows one report or one hand-off moves.
@@ -918,6 +967,13 @@ pub struct EarTables {
 impl EarTables {
     /// The hash tag of the claims, after [`HeardBlocks::SEAT_LOOKED_HASH_TAG`].
     pub const CLAIM_HASH_TAG: u8 = 73;
+    /// The hash tag of who owes a cell, after [`HeardBlocks::UNIT_HANDED_HASH_TAG`].
+    pub const OWING_HASH_TAG: u8 = 75;
+    /// The hash tag of what scouts were refused, after
+    /// [`crate::attack::AttackTable::FORCE_BELIEF_HASH_TAG`].
+    pub const SEARCH_HASH_TAG: u8 = 78;
+    /// The hash tag of the seats' turns to ask the way.
+    pub const TURN_HASH_TAG: u8 = 79;
 
     /// Tables of `rooms`, nobody having heard anything.
     #[must_use]
@@ -939,6 +995,15 @@ impl EarTables {
         let units = crate::math::index::row(rooms.units);
         self.claims.reserve_total(units);
         self.claims.resize(units, NO_NOISE);
+        self.owing.reserve_total(units);
+        self.owing.resize(units, false);
+        self.searches.reserve_total(units);
+        self.searches.resize(units, Search::NONE);
+        let seats = crate::math::index::row(rooms.seats);
+        self.turns.reserve_total(seats);
+        self.turns.resize(seats, 0);
+        self.granted
+            .reserve_total(crate::math::index::row(QUESTIONS_A_DECISION));
         self.soundings.reserve_total(SQUARES);
         let widest = rooms.of_a_seat.max(rooms.of_a_group).max(rooms.of_a_unit);
         self.moved.reserve_total(crate::math::index::row(widest));
@@ -985,6 +1050,70 @@ impl EarTables {
         }
     }
 
+    /// Whether the scout in unit row `row` has gone to look since it last scanned a
+    /// cell: a Stake's only scout scans one before it goes to look again.
+    pub(crate) fn owes_a_cell(&self, row: usize) -> bool {
+        self.owing.get(row) == Some(&true)
+    }
+
+    /// The scout in unit row `row` owes a cell, or no longer does.
+    pub(crate) fn set_owing(&mut self, row: usize, owes: bool) {
+        if let Some(slot) = self.owing.get_mut(row) {
+            *slot = owes;
+        }
+    }
+
+    /// The unit rows that owe a cell, ascending.
+    fn owing(&self) -> impl Iterator<Item = u32> + '_ {
+        let rows = self.owing.iter().enumerate().filter(|(_, owes)| **owes);
+        rows.map(|(row, _)| count(row))
+    }
+
+    /// What the scout in unit row `row` was refused.
+    pub(crate) fn search_of(&self, row: usize) -> Search {
+        // E7: rule: a row past the table has asked for nothing
+        self.searches.get(row).copied().unwrap_or(Search::NONE)
+    }
+
+    pub(crate) fn set_search(&mut self, row: usize, search: Search) {
+        if let Some(slot) = self.searches.get_mut(row) {
+            *slot = search;
+        }
+    }
+
+    /// Of the unit rows `of` says yes to that wait to ask the way: the one that found
+    /// where to in the seat's turn before, or else the first from the turn of seat `seat`
+    /// on and round again; the seat's next turn begins past it.
+    pub(crate) fn take_turn(&mut self, seat: usize, of: impl Fn(usize) -> bool) -> Option<usize> {
+        let count = self.searches.len();
+        let turn = self.turns.get_mut(seat)?;
+        let from = crate::math::index::row(*turn).min(count);
+        let searches = &self.searches;
+        let waits = |row: &usize, found: bool| {
+            searches
+                .get(*row)
+                .is_some_and(|search| search.waiting && (!found || search.chosen.is_some()))
+                && of(*row)
+        };
+        let next = (0..count)
+            .find(|row| waits(row, true))
+            .or_else(|| (from..count).chain(0..from).find(|row| waits(row, false)))?;
+        *turn = u32::try_from(next).ok()?.saturating_add(1);
+        Some(next)
+    }
+
+    /// Every search that holds something: its unit row, ascending, whether it waits, the
+    /// squares refused and their stamp.
+    fn searched(&self) -> impl Iterator<Item = SearchRow> + '_ {
+        let rows = self.searches.iter().enumerate();
+        rows.filter(|(_, search)| **search != Search::NONE)
+            .map(|(row, search)| {
+                let refused = search.refused.words();
+                let chosen = search.chosen.map(Square::raw);
+                (count(row), search.waiting, chosen, refused, search.stamp)
+            })
+    }
+
     /// Every claim: a unit row and its noise's number, ascending by row.
     fn claimed(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         (0..self.claims.len()).filter_map(|row| Some((count(row), self.claim_of(row)?)))
@@ -1014,8 +1143,8 @@ impl EarTables {
     }
 
     /// The board, then each kind of holder's rows, then their squares, then what was
-    /// looked at, who is out to look, and what was handed over: each nothing while it
-    /// holds nothing (decisions-log item 136's block rule).
+    /// looked at, who is out to look, what was handed over, who owes a cell, what scouts
+    /// were refused, and the seats' turns to ask the way: each nothing while it holds nothing (decisions-log item 136's block rule).
     pub fn encode(&self, enc: &mut Enc) {
         self.board.encode(enc);
         self.groups.encode(enc, HeardBlocks::GROUP_HASH_TAG);
@@ -1041,6 +1170,37 @@ impl EarTables {
         }
         self.units
             .encode_handed(enc, HeardBlocks::UNIT_HANDED_HASH_TAG);
+        let owing = self.owing().count();
+        if owing > 0 {
+            enc.u8(EarTables::OWING_HASH_TAG);
+            enc.len(count(owing));
+            for row in self.owing() {
+                enc.u32(row);
+            }
+        }
+        let searches = self.searched().count();
+        if searches > 0 {
+            enc.u8(EarTables::SEARCH_HASH_TAG);
+            enc.len(count(searches));
+            for (row, waiting, chosen, refused, stamp) in self.searched() {
+                enc.u32(row);
+                enc.bool(waiting);
+                enc.bool(chosen.is_some());
+                // E7: rule: the byte before says that there is none
+                enc.u8(chosen.unwrap_or(0));
+                for word in refused {
+                    enc.u64(word);
+                }
+                enc.u64(stamp);
+            }
+        }
+        if self.turns.iter().any(|turn| *turn > 0) {
+            enc.u8(EarTables::TURN_HASH_TAG);
+            enc.len(count(self.turns.len()));
+            for turn in &self.turns {
+                enc.u32(*turn);
+            }
+        }
     }
 }
 
@@ -1072,6 +1232,9 @@ pub type HeardRow = (
     bool,
 );
 
+/// What one scout was refused as the snapshot carries it ([`EarsFile::searches`]).
+pub type SearchRow = (u32, bool, Option<u8>, [u64; 4], u64);
+
 /// One kind of holder's blocks of `R` as the snapshot carries them, in block order,
 /// the ones that hold nothing left out: each block's index, its key and its rows.
 pub type BlockRows<R> = Vec<(u32, u32, Vec<R>)>;
@@ -1098,6 +1261,16 @@ pub struct EarsFile {
     /// Who is out to look at what: a unit row and its noise's number, ascending by
     /// row.
     pub claims: Vec<(u32, u32)>,
+    /// The unit rows of the scouts that have gone to look since they last scanned a
+    /// cell, ascending.
+    pub owing: Vec<u32>,
+    /// What scouts were refused, ascending by unit row: whether each waits for its turn
+    /// to ask the way, the square it is to ask it to, the words of the squares refused,
+    /// and the guns and ground they were refused by, in one number.
+    pub searches: Vec<SearchRow>,
+    /// The unit row each seat's next turn to ask the way begins at, or nothing while
+    /// none has had one.
+    pub turns: Vec<u32>,
 }
 
 /// A column of an [`EarsFile`] that no run writes, by its name.
@@ -1184,6 +1357,13 @@ impl EarsFile {
             fired_units: fired(&tables.fired_units),
             fired_seats: fired(&tables.fired_seats),
             claims: tables.claimed().collect(),
+            owing: tables.owing().collect(),
+            searches: tables.searched().collect(),
+            turns: if tables.turns.iter().any(|turn| *turn > 0) {
+                tables.turns.to_vec()
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -1249,7 +1429,7 @@ impl EarsFile {
                         .ok_or_else(refused)?;
                     after = Some(heard.noise);
                     sources.push((heard.noise, heard.source.raw()));
-                    blocks.write(b, heard);
+                    blocks.write(b, heard, |_| 0);
                 }
             }
         }
@@ -1306,7 +1486,7 @@ impl EarsFile {
         Ok(tables)
     }
 
-    /// The claims read back into `tables`, which hold `units` unit rows.
+    /// The claims and who owes a cell read back into `tables`, which hold `units` unit rows.
     fn claims_into(&self, tables: &mut EarTables, units: u32) -> Result<(), EarsRefused> {
         let mut after = None;
         for (row, noise) in &self.claims {
@@ -1317,6 +1497,47 @@ impl EarsFile {
             }
             after = Some(*row);
             tables.set_claim(crate::math::index::row(*row), Some(*noise));
+        }
+        let ascending = self
+            .owing
+            .windows(2)
+            .all(|pair| matches!(pair, [a, b] if a < b));
+        if !ascending || self.owing.iter().any(|row| *row >= units) {
+            return Err(EarsRefused("ears_owing"));
+        }
+        for row in &self.owing {
+            tables.set_owing(crate::math::index::row(*row), true);
+        }
+        let mut after = None;
+        for (row, waiting, chosen, refused, stamp) in &self.searches {
+            let search = Search {
+                waiting: *waiting,
+                chosen: chosen.map(Square::from_raw),
+                refused: Patch::from_words(*refused),
+                stamp: *stamp,
+            };
+            let stands = after.is_none_or(|after| after < *row)
+                && *row < units
+                && search != Search::NONE
+                && search
+                    .chosen
+                    .is_none_or(|next| search.waiting && !search.refused.holds(next))
+                && (*stamp == 0 || !search.refused.is_empty());
+            if !stands {
+                return Err(EarsRefused("ears_searches"));
+            }
+            after = Some(*row);
+            tables.set_search(crate::math::index::row(*row), search);
+        }
+        let turns = &self.turns;
+        let taken = turns.len() == tables.turns.len()
+            && turns.iter().all(|turn| *turn <= units)
+            && turns.iter().any(|turn| *turn > 0);
+        if !turns.is_empty() && !taken {
+            return Err(EarsRefused("ears_turns"));
+        }
+        for (slot, turn) in tables.turns.iter_mut().zip(turns) {
+            *slot = *turn;
         }
         Ok(())
     }
@@ -1477,13 +1698,26 @@ mod tests {
             blocks.reset(1, 7);
             let mut dropped = 0;
             for row in rows.iter().cycle().skip(turn).take(rows.len()) {
-                dropped += u32::from(blocks.write(1, *row));
+                dropped += u32::from(blocks.write(1, *row, |_| 0));
             }
             let kept: Vec<u32> = blocks.rows_for(1, 7).iter().map(|row| row.noise).collect();
             assert_eq!(kept, [3, 4, 5], "from {turn}");
             assert_eq!(dropped, 2);
             assert!(blocks.rows(0).is_empty() && blocks.rows_for(1, 8).is_empty());
         }
+    }
+
+    /// A row said to stay does, and the oldest of the rest makes way for a fresher one.
+    #[test]
+    fn a_row_that_stays_makes_the_next_oldest_make_way() {
+        let mut blocks = HeardBlocks::default();
+        blocks.reserve(1, 3);
+        blocks.reset(0, 7);
+        for (noise, last) in [(1, 10), (2, 20), (3, 30), (4, 40)] {
+            blocks.write(0, heard(noise, last), |row| u8::from(row.noise == 1));
+        }
+        let kept: Vec<u32> = blocks.rows_for(0, 7).iter().map(|row| row.noise).collect();
+        assert_eq!(kept, [1, 3, 4]);
     }
 
     #[test]

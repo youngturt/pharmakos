@@ -881,12 +881,9 @@ pub struct World {
     /// weapon's reach (S2's `dfnd`), sized as above: an armed asset is one
     /// that can fire.
     threat_scratch: Reserved<([Fx; 3], Sq)>,
-    /// The guns a scout remembers, worked out for its look at a place it heard guns
-    /// from; empty between uses. As many as any picture holds looks.
-    gun_scratch: Reserved<([Fx; 3], Sq)>,
-    /// What the other scouts leave a scout of each thing it knows was heard; empty
-    /// between uses. As many as any holder knows of.
-    closed_scratch: Reserved<crate::air::Patch>,
+    /// What the Survey scouts of a group are about and know, gathered once a decision;
+    /// empty between ticks.
+    group_scratch: crate::survey::sounds::GroupScratch,
     /// Scratch for a `toward` step's candidate sites (S3's `pred`), empty
     /// between uses and reserved for every column of the map, the most one
     /// search lists (each site is one column, once).
@@ -1792,16 +1789,6 @@ impl World {
             protect_room_of(config.seats).ok_or(MapError::Unsized { queue: "protect" })?;
         let breach_nodes = surface.node_count();
         let sighting_room = sighting_room_of(unit_ceiling, beacon_limit);
-        let sensing = config.rules.sensing();
-        let closed_room = [
-            sensing.unit_ear_room,
-            sensing.group_ear_room,
-            sensing.seat_ear_room,
-        ]
-        .into_iter()
-        .fold(0, |most, room| {
-            most.max(crate::math::index::row(room.get()))
-        });
         let mut world = World {
             match_seed: config.match_seed,
             tick: Tick::ZERO,
@@ -1900,8 +1887,10 @@ impl World {
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
             threat_scratch: Reserved::with_capacity(armed_rows),
-            gun_scratch: Reserved::with_capacity(crate::math::index::row(sighting_room)),
-            closed_scratch: Reserved::with_capacity(closed_room),
+            group_scratch: crate::survey::sounds::GroupScratch::with_room(
+                ears::ear_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
+                sighting_room,
+            ),
             stone_scratch: Reserved::with_capacity(crate::math::index::row(breach_nodes)),
             breach_scratch: crate::attack::BreachScratch::new(breach_nodes),
             fired_charges: Reserved::with_capacity(crate::math::index::row(beacon_limit)),
@@ -2045,28 +2034,22 @@ impl World {
         self.stone_scratch = scratch.into();
     }
 
-    /// The scratch for the guns a scout remembers, taken and given back as the threat
-    /// scratch is.
-    pub(crate) fn take_gun_scratch(&mut self) -> Vec<([Fx; 3], Sq)> {
-        core::mem::take(&mut self.gun_scratch).into_inner()
+    /// The scratch for what the scouts of a group are about, taken and given back as the
+    /// threat scratch is, but that a decision clears it only once all are decided.
+    pub(crate) fn take_group_scratch(&mut self) -> crate::survey::sounds::GroupScratch {
+        core::mem::take(&mut self.group_scratch)
     }
 
-    /// The scratch for what the other scouts leave one, taken and given back as the
-    /// threat scratch is.
-    pub(crate) fn take_closed_scratch(&mut self) -> Vec<crate::air::Patch> {
-        core::mem::take(&mut self.closed_scratch).into_inner()
+    /// Give the scratch of a group's scouts back.
+    pub(crate) fn put_group_scratch(&mut self, scratch: crate::survey::sounds::GroupScratch) {
+        self.group_scratch = scratch;
     }
 
-    /// Give the scratch for what the other scouts leave one back, cleared.
-    pub(crate) fn put_closed_scratch(&mut self, mut scratch: Vec<crate::air::Patch>) {
-        scratch.clear();
-        self.closed_scratch = scratch.into();
-    }
-
-    /// Give the scratch of the guns remembered back, cleared.
-    pub(crate) fn put_gun_scratch(&mut self, mut scratch: Vec<([Fx; 3], Sq)>) {
-        scratch.clear();
-        self.gun_scratch = scratch.into();
+    /// `seat`'s ground as the last tick left it, in one number.
+    pub(crate) fn told_ground_digest(&self, seat: SeatId) -> u64 {
+        self.ground_of(seat)
+            // E7: rule: a seat the match has not got knows no ground
+            .map_or(0, |ground| ground.told_digest())
     }
 
     /// Give the threat scratch back, cleared.
@@ -9557,8 +9540,15 @@ impl World {
         self.stood_at = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
         self.fire_order = Reserved::with_capacity(armed_rows);
         self.attackers = Reserved::with_capacity(armed_rows);
-        self.gun_scratch =
-            Reserved::with_capacity(crate::math::index::row(self.sightings.per_seat()));
+        self.group_scratch = crate::survey::sounds::GroupScratch::with_room(
+            ears::ear_rooms_of(
+                &self.rules,
+                self.seats.len(),
+                self.beacon_limit,
+                self.unit_limit,
+            ),
+            self.sightings.per_seat(),
+        );
         self.deaths = Reserved::with_capacity(armed_rows);
         self.fire_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
         self.splash_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));

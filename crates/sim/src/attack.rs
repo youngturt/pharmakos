@@ -582,6 +582,11 @@ pub struct AttackRow {
     /// fabricator fields by. It is [`AttackRow::phase`] but where the force has
     /// changed since and nobody has told the Stake.
     pub believed: Phase,
+    /// What the Stake takes its force to go after, by what it has heard: where it sent
+    /// it, or where one of it that came into touch said it was going. It is
+    /// [`AttackRow::aim_at`] but where the force has turned on something else since and
+    /// nobody has told the Stake; and wherever the Stake believes nobody is out.
+    pub believed_aim: [Fx; 3],
     /// Whether its Stake sent raiders under an earlier writ that, as far as it has
     /// heard, are out: it launches nothing until it has them back
     /// ([`force::Force`]).
@@ -622,6 +627,7 @@ impl AttackRow {
             refused_at: NEVER,
             orders: None,
             believed: Phase::Gathering,
+            believed_aim: [Fx::from_raw(0); 3],
             waits: false,
             force: NO_FORCE,
         }
@@ -670,9 +676,22 @@ impl AttackRow {
         self.believed != self.phase
     }
 
-    /// The Stake knows where its force is.
+    /// Whether the Stake has yet to hear what its force goes after.
+    fn aims_apart(&self) -> bool {
+        self.believed_aim != self.aim_at
+    }
+
+    /// The Stake knows where its force is and what it goes after.
     fn hear(&mut self) {
         self.believed = self.phase;
+        self.believed_aim = self.aim_at;
+    }
+
+    /// A Stake that believes nobody is out holds no aim of its own for them.
+    fn settle_the_aim(&mut self) {
+        if self.believed == Phase::Gathering {
+            self.believed_aim = self.aim_at;
+        }
     }
 }
 
@@ -766,6 +785,11 @@ impl AttackTable {
     /// The tag of the block of the raiders Stakes have not heard are lost
     /// ([`AttackTable::unheard`]), which hashes nothing while there are none.
     pub const UNHEARD_HASH_TAG: u8 = 58;
+    /// The tag of the block of what Stakes believe their forces go after
+    /// ([`AttackRow::believed_aim`]), after
+    /// [`crate::ears::EarTables::OWING_HASH_TAG`]. It hashes nothing while each has
+    /// heard.
+    pub const AIM_HASH_TAG: u8 = 76;
 
     /// An empty table with room for `beacons` rows and as many charges, so a
     /// row opened or a charge planted inside a tick allocates nothing.
@@ -1085,6 +1109,9 @@ impl AttackTable {
         for row in &mut *self.rows {
             row.hear();
         }
+        for force in &mut *self.forces {
+            force.row.hear();
+        }
         self.unheard.clear();
     }
 
@@ -1181,6 +1208,25 @@ impl AttackTable {
         self.encode_beliefs(enc);
         self.encode_unheard(enc);
         self.encode_forces(enc);
+        self.encode_aims(enc);
+        self.encode_force_beliefs(enc);
+    }
+
+    /// [`AttackTable::AIM_HASH_TAG`]'s block, where a Stake has yet to hear what its
+    /// force goes after.
+    fn encode_aims(&self, enc: &mut crate::encoding::Enc) {
+        let apart = || self.rows.iter().filter(|row| row.aims_apart());
+        if apart().next().is_none() {
+            return;
+        }
+        enc.u8(Self::AIM_HASH_TAG);
+        enc.len(table_len(apart().count()));
+        for row in apart() {
+            enc.u32(row.beacon.raw());
+            for axis in row.believed_aim {
+                enc.i32(axis.raw());
+            }
+        }
     }
 
     /// [`AttackTable::MORE_HASH_TAG`]'s block, where a row holds any of it.
@@ -1580,25 +1626,19 @@ fn widen(at: [i16; 3]) -> [i32; 3] {
 }
 
 /// The way of every raid that the group whose picture is `picture` has out, from where
-/// it gathers to what it goes after: those its Stakes believe are out, and those out by
-/// a record of their own ([`force`]).
+/// it gathers to what it goes after, as the group last heard: those its Stakes believe
+/// are out, and those out by a record of their own ([`force`]).
 pub(crate) fn raids_of(
     world: &World,
     picture: Holder,
 ) -> impl Iterator<Item = ([Fx; 3], [Fx; 3])> + '_ {
     let attack = world.attack();
-    let stakes = attack
-        .rows()
-        .iter()
-        .filter(|row| row.believed != Phase::Gathering);
-    let forces = attack
-        .forces()
-        .iter()
-        .map(|force| &force.row)
-        .filter(|row| row.phase != Phase::Gathering);
-    stakes.chain(forces).filter_map(move |row| {
+    let forces = attack.forces().iter().map(|force| &force.row);
+    let raids = attack.rows().iter().chain(forces);
+    let out = raids.filter(|row| row.believed != Phase::Gathering);
+    out.filter_map(move |row| {
         let post = post_of(world, row)?;
-        (post.picture == picture).then_some((post.staging, row.aim_at))
+        (post.picture == picture).then_some((post.staging, row.believed_aim))
     })
 }
 
@@ -1647,6 +1687,7 @@ pub(crate) fn update(world: &mut World) {
         };
         let mut next = advance(world, row, &post);
         hear_of_the_force(world, &mut next, &post);
+        next.settle_the_aim();
         if let Some(slot) = world.attack_mut().row_mut(row.beacon) {
             // A charge planted this tick by `plant_charge` is the program's,
             // and the programs run after this; nothing else writes a row
@@ -1772,11 +1813,11 @@ fn in_touch(world: &World, party: Party, picture: Holder) -> Option<u32> {
         .find(|unit| world.unit_in_touch(crate::math::index::row(*unit), picture))
 }
 
-/// What the Stake takes its force to be, once a raider of it in touch tells it,
+/// What the Stake takes its force to be, and to go after, once a raider of it in touch tells it,
 /// or it has heard that every one of them fell ([`AttackTable::unheard`]). Until
 /// then it goes by the last it heard. The force is walked once.
 fn hear_of_the_force(world: &World, row: &mut AttackRow, post: &Post) {
-    if !row.is_out_of_date() {
+    if !row.is_out_of_date() && !row.aims_apart() {
         return;
     }
     let mut nobody = true;
@@ -2111,6 +2152,7 @@ fn gather(world: &mut World, row: &mut AttackRow, post: &Post) {
     row.orders = None;
     row.target = target;
     row.aim_at = aim;
+    row.believed_aim = aim;
     row.launched_at = tick.raw();
     row.launch_force = force;
     row.waves_used = row.waves_used.saturating_add(1);
@@ -4062,6 +4104,7 @@ impl AttackColumns {
             breach,
             // What a Stake has yet to hear is laid over it ([`RaidColumns`]).
             believed: phase,
+            believed_aim: aim_at,
             ..AttackRow::fresh(BeaconId::new(beacon))
         })
     }
@@ -4145,6 +4188,12 @@ pub struct RaidColumns {
     /// The [`Phase::id`] each of those takes its force to be in
     /// ([`AttackRow::believed`]).
     pub believed: Vec<u8>,
+    /// Each beacon that has yet to hear what its force goes after, a [`BeaconId`] raw
+    /// value, ascending.
+    pub aim_beacon: Vec<u32>,
+    /// What each of those takes it to go after ([`AttackRow::believed_aim`]), three
+    /// axes a row, raw.
+    pub aim: Vec<i32>,
     /// [`AttackTable::unheard`]'s beacons, a row a raider.
     pub unheard_by: Vec<u32>,
     /// Each of those rows' raider, an [`AssetId`] raw value.
@@ -4177,6 +4226,10 @@ impl RaidColumns {
             out.belief_beacon.push(row.beacon.raw());
             out.believed.push(row.believed.id());
         }
+        for row in table.rows().iter().filter(|row| row.aims_apart()) {
+            out.aim_beacon.push(row.beacon.raw());
+            out.aim.extend(row.believed_aim.map(Fx::raw));
+        }
         for (by, raider) in table.unheard() {
             out.unheard_by.push(by.raw());
             out.unheard.push(*raider);
@@ -4191,7 +4244,8 @@ impl RaidColumns {
     /// tick that is past, and orders under a `roe` this
     /// build names and a share of hit points, with nothing beside them but avoid
     /// areas, each of a force with orders; a belief a Stake can hold of a force
-    /// that stands where the file says ([`RaidColumns::beliefs`]); and losses to
+    /// that stands where the file says ([`RaidColumns::beliefs`]), and an aim one can
+    /// hold ([`RaidColumns::aims`]); and losses to
     /// hear of, each of a unit and a beacon, ascending.
     ///
     /// # Errors
@@ -4281,6 +4335,7 @@ impl RaidColumns {
             return Err("raid_beacon");
         }
         let beliefs = self.beliefs(table)?;
+        let aims = self.aims(table, &beliefs, last)?;
         let unheard = self.losses()?;
         for row in rows {
             if let Some(slot) = table.row_mut(row.beacon) {
@@ -4290,6 +4345,11 @@ impl RaidColumns {
         for (beacon, believed) in beliefs {
             if let Some(slot) = table.row_mut(beacon) {
                 slot.believed = believed;
+            }
+        }
+        for (beacon, aim) in aims {
+            if let Some(slot) = table.row_mut(beacon) {
+                slot.believed_aim = aim;
             }
         }
         table.kept.clear();
@@ -4363,11 +4423,57 @@ impl RaidColumns {
         }
         Ok(out)
     }
+
+    /// What each Stake that has yet to hear what its force goes after takes it to be,
+    /// checked: three axes a row, every row of an Attack beacon of `table` that, by
+    /// `beliefs`, believes its force is out, ascending; a place on the map, whose last
+    /// voxel is `last`, and another than the force's own.
+    ///
+    /// # Errors
+    ///
+    /// `raid_aim`.
+    fn aims(
+        &self,
+        table: &AttackTable,
+        beliefs: &[(BeaconId, Phase)],
+        last: [i16; 3],
+    ) -> Result<Vec<(BeaconId, [Fx; 3])>, &'static str> {
+        let refused = "raid_aim";
+        let ascending = self
+            .aim_beacon
+            .windows(2)
+            .all(|pair| matches!(pair, [a, b] if a < b));
+        if Some(self.aim.len()) != self.aim_beacon.len().checked_mul(3) || !ascending {
+            return Err(refused);
+        }
+        let mut out = Vec::with_capacity(self.aim_beacon.len());
+        for (beacon, aim) in self.aim_beacon.iter().zip(self.aim.as_chunks::<3>().0) {
+            let beacon = BeaconId::new(*beacon);
+            let row = table.row_of(beacon).ok_or(refused)?;
+            let told = beliefs.iter().find(|(by, _)| *by == beacon);
+            let believed = told.map_or(row.phase, |(_, believed)| *believed);
+            let aim = aim.map(Fx::from_raw);
+            if believed == Phase::Gathering || aim == row.aim_at || !stands_on_the_map(aim, last) {
+                return Err(refused);
+            }
+            out.push((beacon, aim));
+        }
+        Ok(out)
+    }
+}
+
+/// Whether something can stand at `at` on a map whose last voxel is `last`: at most on
+/// its highest voxel.
+fn stands_on_the_map(at: [Fx; 3], last: [i16; 3]) -> bool {
+    let [x, y, z] = at.map(Fx::floor_voxels);
+    let [across, down, up] = last.map(i32::from);
+    (0..=across).contains(&x) && (0..=down).contains(&y) && (0..=up.saturating_add(1)).contains(&z)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{BREACH_EXPANSIONS, BREACH_HEAP, MOVES_PER_STATE, Moves};
+    use crate::math::fixed::Fx;
     use crate::pathing::surface::NEIGHBOURS;
 
     /// The breach heap's reservation is its worst case: every move slot of
@@ -4913,7 +5019,7 @@ mod tests {
                 retreat_hp_pct,
             })
         };
-        for change in 0..8 {
+        for change in 0..9 {
             let mut row = base;
             match change {
                 0 => row.shelling = Some([1, 2, 3]),
@@ -4921,6 +5027,7 @@ mod tests {
                 2 | 6 => row.orders = orders(0),
                 3 => row.orders = orders(40),
                 4 => row.believed = Phase::Returning,
+                8 => row.believed_aim = [Fx::from_voxels(3); 3],
                 _ => {}
             }
             let mut world = world.clone();
@@ -4940,7 +5047,7 @@ mod tests {
         }
         hashes.sort_unstable();
         hashes.dedup();
-        assert_eq!(hashes.len(), 9, "each is hashed");
+        assert_eq!(hashes.len(), 10, "each is hashed");
     }
 
     /// An area of one column at `x`.
@@ -4948,17 +5055,30 @@ mod tests {
         crate::tables::ColumnBox::new([x, 5], [x, 5]).unwrap_or_else(|| panic!("a box"))
     }
 
-    /// What a save holds of it is laid back as it was, and a save that no run
-    /// writes is refused.
-    #[test]
-    fn what_a_raid_and_its_stake_know_apart_survives_a_save() {
+    /// A way to break a save.
+    type Bend = fn(&mut crate::snapshot::Snapshot);
+
+    /// Each of `bends` makes `save` one that is refused, for the part it names.
+    fn refuses(save: &crate::snapshot::Snapshot, bends: &[(&str, Bend)]) {
+        for (at, (part, bend)) in bends.iter().enumerate() {
+            let mut save = save.clone();
+            bend(&mut save);
+            let error = restored(&save).err();
+            assert!(
+                error.as_ref().is_some_and(|error| error.contains(part)),
+                "{at}: {part}: {error:?}"
+            );
+        }
+    }
+
+    /// A world with a raid out whose Stake knows another thing of it in every way.
+    fn a_raid_and_its_stake_apart() -> crate::world::World {
         use super::Orders;
-        use crate::snapshot::Snapshot;
-        type Bend = fn(&mut Snapshot);
         let (mut world, post) = a_raid_a_tick_out();
         if let Some(slot) = world.attack_mut().row_mut(post) {
             slot.phase = super::Phase::Returning;
             slot.believed = super::Phase::Launched;
+            slot.believed_aim = [Fx::from_voxels(3); 3];
             slot.shelling = Some([1, 2, 3]);
             slot.refused_at = 0;
             slot.orders = Some(Orders {
@@ -4972,6 +5092,47 @@ mod tests {
             .set_avoid(post, &[an_area(4), an_area(3)]);
         world.attack_mut().keep_avoid(post, &());
         world.attack_mut().set_avoid(post, &[an_area(9)]);
+        world
+    }
+
+    /// Where a Stake takes its raid to go is a place it can, of a raid it has out.
+    #[test]
+    fn a_save_refuses_an_aim_no_stake_heard() {
+        let world = a_raid_and_its_stake_apart();
+        let save = crate::snapshot::Snapshot::capture(&world);
+        let save = save.unwrap_or_else(|error| panic!("a save: {error}"));
+        let bends: [(&str, Bend); 6] = [
+            ("raid_aim", |save| save.raid.aim_beacon = vec![0]),
+            ("raid_aim", |save| save.raid.aim.push(0)),
+            ("raid_aim", |save| save.raid.aim = vec![i32::MAX; 3]),
+            ("raid_aim", |save| save.raid.aim = vec![-1, 5, 5]),
+            ("raid_aim", |save| {
+                // What the force goes after is no news.
+                let at = save
+                    .attack
+                    .beacon
+                    .iter()
+                    .position(|id| save.raid.aim_beacon.contains(id));
+                let at = at.unwrap_or_else(|| panic!("its row"));
+                let aims = save.attack.aim_at.as_chunks::<3>().0;
+                save.raid.aim = aims.get(at).map(|aim| aim.to_vec()).unwrap_or_default();
+            }),
+            ("raid_aim", |save| {
+                // A Stake that believes nobody is out.
+                save.raid.belief_beacon.clear();
+                save.raid.believed.clear();
+                save.attack.phase = vec![0];
+            }),
+        ];
+        refuses(&save, &bends);
+    }
+
+    /// What a save holds of it is laid back as it was, and a save that no run
+    /// writes is refused.
+    #[test]
+    fn what_a_raid_and_its_stake_know_apart_survives_a_save() {
+        use crate::snapshot::Snapshot;
+        let world = a_raid_and_its_stake_apart();
         let save = Snapshot::capture(&world).unwrap_or_else(|error| panic!("a save: {error}"));
         let copy = restored(&save).unwrap_or_else(|error| panic!("it loads: {error}"));
         assert_eq!(copy.attack(), world.attack());
@@ -5039,14 +5200,98 @@ mod tests {
             }),
             ("attack_aim", |save| save.raid.orders.beacon.clear()),
         ];
-        for (at, (part, bend)) in bends.into_iter().enumerate() {
-            let mut save = save.clone();
-            bend(&mut save);
-            let error = restored(&save).err();
-            assert!(
-                error.as_ref().is_some_and(|error| error.contains(part)),
-                "{at}: {part}: {error:?}"
-            );
+        refuses(&save, &bends);
+    }
+
+    /// The ways of the raids the group of `post` takes itself to have out.
+    fn ways_of(world: &crate::world::World, post: crate::tables::BeaconId) -> Vec<[Fx; 3]> {
+        let picture = world.picture_of_beacon(post);
+        let picture = picture.unwrap_or_else(|| panic!("it stands"));
+        super::raids_of(world, picture).map(|(_, to)| to).collect()
+    }
+
+    /// A Stake knows its raid by the last it heard of it: what it sent it after, until
+    /// one of it stands at a Stake of its group, whatever the force has turned on
+    /// since; and that it is out, though it has turned for home.
+    #[test]
+    fn a_raid_goes_by_the_last_its_stake_heard() {
+        use super::Phase;
+        let (mut runner, post, unit) = a_raid_in_a_push();
+        let turned = |world: &mut crate::world::World, by: i32| {
+            let row = world.attack_mut().row_mut(post);
+            let row = row.unwrap_or_else(|| panic!("a row"));
+            let before = row.aim_at;
+            row.aim_at[0] = Fx::from_raw(row.aim_at[0].raw() + by * Fx::ONE.raw());
+            before
+        };
+        let world = runner.world_mut();
+        let sent = turned(world, 9);
+        assert_eq!(ways_of(world, post).len(), 1, "it is out");
+        push(&mut runner);
+        assert_eq!(ways_of(runner.world(), post), [sent], "nobody told it");
+        let world = runner.world_mut();
+        if let Some(row) = world.attack_mut().row_mut(post) {
+            row.phase = Phase::Returning;
+        }
+        push(&mut runner);
+        assert_eq!(ways_of(runner.world(), post), [sent], "nor that it is over");
+        let mut over = runner.world().clone();
+        if let Some(row) = over.attack_mut().row_mut(post) {
+            row.phase = Phase::Gathering;
+        }
+        assert_eq!(ways_of(&over, post), [sent], "nor that it gathers again");
+        let world = runner.world_mut();
+        if let Some(row) = world.attack_mut().row_mut(post) {
+            row.phase = Phase::Launched;
+        }
+        bring_home(world, post, unit);
+        world.units_report(|_, _| false);
+        push(&mut runner);
+        let row = *runner
+            .world()
+            .attack()
+            .row_of(post)
+            .unwrap_or_else(|| panic!("a row"));
+        assert_ne!(row.aim_at, sent);
+        assert_eq!((row.believed, row.believed_aim), (row.phase, row.aim_at));
+    }
+
+    /// So does the group of a Stake whose raid goes on by a record of its own.
+    #[test]
+    fn a_raid_by_its_own_record_goes_by_the_last_its_group_heard() {
+        use super::Phase;
+        use crate::seams::MandateKind;
+        let (mut runner, post, _) = a_raid_in_a_push();
+        let world = runner.world_mut();
+        let sent = ways_of(world, post);
+        assert_eq!(sent.len(), 1);
+        let at = world.beacons().row_of(post);
+        let at = at.unwrap_or_else(|error| panic!("{error:?}")).index();
+        world.set_beacon_mandate(at, MandateKind::Survey);
+        assert_eq!(world.attack().forces().len(), 1, "it goes on");
+        assert_eq!(ways_of(world, post), sent, "and its group knows of it");
+        if let Some(force) = world.attack_mut().force_mut(0) {
+            force.row.phase = Phase::Returning;
+            force.row.aim_at = [Fx::from_voxels(3); 3];
+        }
+        push(&mut runner);
+        assert_eq!(ways_of(runner.world(), post), sent, "nobody told it more");
+        let save = crate::snapshot::Snapshot::capture(runner.world())
+            .unwrap_or_else(|error| panic!("a save: {error}"));
+        let copy = restored(&save).unwrap_or_else(|error| panic!("it loads: {error}"));
+        assert_eq!(copy.attack(), runner.world().attack());
+        let hash = runner.world().state_hash();
+        assert_eq!(copy.state_hash(), hash);
+        let told: [fn(&mut super::AttackRow); 2] = [
+            |row| row.believed = Phase::Returning,
+            |row| row.believed_aim = row.aim_at,
+        ];
+        for tell in told {
+            let mut world = runner.world().clone();
+            if let Some(force) = world.attack_mut().force_mut(0) {
+                tell(&mut force.row);
+            }
+            assert_ne!(world.state_hash(), hash);
         }
     }
 
