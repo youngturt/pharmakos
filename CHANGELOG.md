@@ -50,9 +50,12 @@ play back: the rules table is at revision 27 and the save's world has changed.
   what they did.
 - **A rule can wait on gunfire**: "gunfire heard within 48 voxels of your commander, heard in the last 30 s", or of a
   Stake of yours or a place. It is true only when the whole of a hearing lies inside, so a rough one sets nothing off.
+  It is of guns you cannot see: once your commander sees who is firing, "enemy units near" is the condition to use. A
+  window under a second counts as one, and the Ledger tells you when a window is longer than gunfire is remembered.
 - **A Defend Stake can send a guard to look at gunfire** ("Look at gunfire", off unless you write it). One unhurt guard
   goes, once for each noise placed to a few squares, and comes home, while another stays and there is no threat to
-  chase. How far is the Stake's `pursue`: the engagement radius, the sphere, or 24 voxels past it.
+  chase and no commander to escort. No other goes until it is back in touch. How far is the Stake's `pursue`: the
+  engagement radius, the sphere, or 24 voxels past it.
 
 ### Radio Mast
 

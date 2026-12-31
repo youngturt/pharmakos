@@ -44,8 +44,10 @@
 //! itself is then the router's own, over the whole graph, as the guard will walk it: it
 //! looks no farther than ways as cheap as the one found.
 //!
-//! The guns a picture knows of are gathered once a tick ([`LookScratch`]), however many
-//! guards and Stakes ask by it.
+//! The guns a picture remembers are gathered once a tick ([`LookScratch`]), however many
+//! guards and Stakes ask by it. Of the armed enemies seen at that moment, only one whose
+//! gun reaches the way is asked a line of sight for, and a guard out of touch looks with
+//! its own eyes alone ([`World::holder_sees_metered`]).
 
 use super::{DefendRow, Post, damaged, escorted, for_each_known_threat_where, orders_of, post_of};
 use crate::air::{Patch, Square};
