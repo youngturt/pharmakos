@@ -376,6 +376,14 @@ a Resonance Spire, a tower with no lamp; in front an enemy's Sensor Spire, red u
 Behind are the seat's glowing Stake with its orange ring, and its commander. The pulse's look and the lamp
 are an art PLACEHOLDER for S6.
 
+`expected.heard.png` is the shot M8's `ears5` (pull request #472) added, from workflow run
+52998579525 at `bb75ecc4`, taken and looked at the same way; red-channel variance **953**. It draws
+`godot/fixtures/view_heard.jsonl`, the gateway's own page of a Push, over the same ground, with the
+test switch on: where the seat's machines heard gunfire, a blue wash over each patch's squares, whole
+and with no mark in its middle, its edge as strong at every age and its fill fainter with it. The words
+beside the brightest say how well and how long ago it was heard. In front, in white stripes, is a
+patch the seat was not told of. The wash's colour is a PLACEHOLDER for S4's stage demo.
+
 ### What a diff in the PNG means
 
 The comparator prints both statistics and the worst single-channel delta, and
