@@ -363,10 +363,7 @@ fn whose_turn(world: &World) -> Option<Asker> {
 fn asker_of(world: &World, row: &DefendRow) -> Option<Asker> {
     let post = post_of(world, row)?;
     let stake = row.beacon;
-    if row.quarry != NO_QUARRY
-        || !crate::power::beacon_is_live(world, stake)
-        || escorted(world, row, &post).is_some()
-    {
+    if row.quarry != NO_QUARRY || escorted(world, row, &post).is_some() {
         return None;
     }
     let eyes = world.picture_of_beacon(stake)?;
@@ -860,15 +857,71 @@ mod tests {
         assert!(!goes(usize::midpoint(walked, way.len())), "on the way");
         assert!(!goes(way.len() - 1), "at its end");
         assert!(goes(0), "behind it");
+        // An armed enemy that it sees and nobody remembers yet counts as well, where its
+        // gun reaches the way.
+        let meets_one = |at: usize| {
+            let node = way.get(at).unwrap_or_else(|| panic!("a column of its way"));
+            let (x, y) = world.surface().coord_of(*node);
+            let mut world = world.clone();
+            let at = world.standing_point([x, y, 0]);
+            an_enemy(&mut world, at);
+            super::may_go_on(&world, &mut armed(&asks, &[]), row)
+        };
+        assert!(!meets_one(walked + 4), "an enemy on the way");
+    }
+
+    /// An enemy raider fielded at `at` this moment, so nobody has recorded it.
+    fn an_enemy(world: &mut World, at: [Fx; 3]) {
+        let theirs = SeatId::new(1);
+        let core = crate::power::core_of(world, theirs);
+        let core = core.unwrap_or_else(|| panic!("a core"));
+        assert!(
+            world
+                .field_unit(theirs, core, UnitKind::Raider, at)
+                .is_some()
+        );
+    }
+
+    /// The guns a question goes by are those its group remembers and the armed enemies it
+    /// sees, as far off as one could reach a place the guard may go.
+    #[test]
+    fn an_armed_enemy_in_sight_counts_at_the_asking() {
+        let (runner, post, _) = a_post(2);
+        let mut world = runner.world().clone();
+        let asks = asker(&mut world, post);
+        let square = a_square(&mut world, &asks);
+        let to = middle_of(&world, OURS, square);
+        let goes = |world: &mut World| {
+            let mut scratch = armed(&asks, &[]);
+            scratch.arm(world, &asks);
+            is_there_and_back(world, &mut scratch, &asks, square)
+        };
+        assert!(goes(&mut world), "nobody about");
+        // Farther from the Stake than the enemy's own gun reaches, and in sight of it.
+        let weapon = world.rules().unit(UnitKind::Raider).weapon;
+        let range = weapon.map_or(Fx::ZERO, crate::arms::WeaponRow::range);
+        let along = |part| beside(&world, (asks.post.centre, to), part, 0);
+        let is_seen = |at: &[Fx; 3]| {
+            let raider = crate::sight::Target::unit(world.rules(), UnitKind::Raider, *at);
+            Sq::between(*at, asks.post.centre) > Sq::of_radius(range)
+                && world.holder_sees(asks.eyes, raider)
+        };
+        let at = (10..100).map(along).find(is_seen);
+        let at = at.unwrap_or_else(|| panic!("a place in sight"));
+        an_enemy(&mut world, at);
+        assert!(!goes(&mut world), "one on the way");
     }
 
     #[test]
     fn a_dark_stake_sends_nobody() {
-        let (runner, post, _) = a_post(2);
+        let (runner, post, rows) = a_post(2);
         let mut world = runner.world().clone();
         let asks = asker(&mut world, post);
         assert_eq!(asks.stake, post);
+        assert!(rows.iter().all(|row| super::goes_to_look(&world, *row)));
         world.set_dormant(post, true);
+        // Nor does one that is out go on.
+        assert!(!rows.iter().any(|row| super::goes_to_look(&world, *row)));
         let row = world.defend().row_of(post).copied();
         assert!(row.is_some_and(|row| row.quarry == NO_QUARRY && asker_of(&world, &row).is_none()));
     }
