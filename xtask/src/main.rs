@@ -528,6 +528,8 @@ struct Shot {
 /// and its `sense4-ground` one, made the same way: a map half seen, the ground
 /// nobody has looked at under its veil; and its `sense4-spire` one, made the
 /// same way: a Sensor Spire's pulse on its way out, beside the other Spires.
+/// M8's `ears5` adds one, from a byte copy of the gateway's own golden: where
+/// a seat heard gunfire, at two ages, and what a scout has not reported.
 const SHOTS: &[Shot] = &[
     Shot {
         name: "vista",
@@ -632,6 +634,13 @@ const SHOTS: &[Shot] = &[
         scene: "res://scenes/pulse_shot.tscn",
         golden: "tests/golden/vista/expected.pulse.png",
         actual: "golden/vista/actual.pulse.png",
+        min_variance: png::MIN_VARIANCE,
+    },
+    Shot {
+        name: "heard",
+        scene: "res://scenes/heard_shot.tscn",
+        golden: "tests/golden/vista/expected.heard.png",
+        actual: "golden/vista/actual.heard.png",
         min_variance: png::MIN_VARIANCE,
     },
 ];
@@ -8316,7 +8325,8 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
                 "last_sightings",
                 "unconfirmed",
                 "veil",
-                "pulse"
+                "pulse",
+                "heard"
             ]
         );
         // Each shot's scene is in the project, and the screenshot job uploads

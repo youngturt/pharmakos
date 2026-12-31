@@ -439,7 +439,20 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    (`gp.api.v1.Leg.fogged`), by which `vista.gd`'s `planned_route` draws a leg over ground the seat has
    not seen in dashes and every other solid; and the checks `client_check.gd`'s `_check_the_pulse` and
    `_check_the_route_lines`, when a Spire pulses, how far and what it finds being the sim's, and who is
-   told of it the gateway's.
+   told of it the gateway's; and, from M8's `ears5`, heard gunfire, drawn, said and played as the gateway
+   sent it: `heard.rs` whole, a patch read as its 32 bytes with a typed refusal for each thing the schema
+   tells a decoder to refuse (a length, no square, a kind, a strength or an age step this build has no name
+   for, a `now` outside a Push, an `unreported` with no test switch on, one patch twice, and more rows than
+   the rules table's rooms hold), `wash`, each square's look by the freshest patch over it, so an overlap is
+   no darker, `said_at`, the one patch whose words the cursor is given, `begun`, which patches begin to be
+   heard now, and `middle`, from where that is played and which no drawing and no word names; `view.rs`'s
+   `heard`, joined over a listing's pages, and `heard_square`; the bridge's `heard` key and
+   `view_heard_at`; `scripts/heard.gd` whole, the two decals on the ground's layer alone, what the seat was
+   told as a wash and what it was not as white stripes, and the words beside the cursor; `strings.gd`'s
+   `heard_words`; `sound.rs`'s `gunfire` and `THUD`, one a patch as it begins in a Push that is watched, and
+   `synth.rs`'s `thud` recipe; and the checks `client_check.gd`'s `_check_what_was_heard` and
+   `watch_check.gd`'s `_heard_drawn`, which squares, how well and how long ago being the gateway's: the
+   client never spreads, narrows, moves or counts a patch.
 
 ## Moved from AGENTS.md (pass 2)
 
