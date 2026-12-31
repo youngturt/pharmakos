@@ -527,8 +527,13 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   unreported row with no switch on, and one patch twice; the cap is 144 told rows, the seat's room and its
   commander's, and 16,000 unreported. The words are of one patch, the freshest under the cursor and the
   better heard of two alike, with its age: "Gunfire, faint, unconfirmed. Heard in the last ten seconds." The
-  thud is for a patch that was not heard "now" in the view before, and not for one that only narrowed, or
-  that shifted as the commander walked. The shot is drawn from the gateway's own pages.
+  line along a wash's edge does not fade, so the oldest is seen on bright ground. The thud is for a patch
+  that was not heard "now" in the view before, and not for one that only narrowed, or that shifted as the
+  commander walked; nor is there one in a Push's first view, which still marks the last Push's gunfire as
+  "now", since no time passes in a Lull. What is told within ten seconds of being heard thuds, whoever
+  brought it. A held listing is read by the phase it began in. The lane also mended the ear itself, which
+  had played nothing the view alone tells in a hosted match since it was built. The shot is drawn from the
+  gateway's own pages.
 
 ## 4. The riskiest lane
 

@@ -446,11 +446,18 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    the rules table's rooms hold), `wash`, each square's look by the freshest patch over it, so an overlap is
    no darker, `said_at`, the one patch whose words the cursor is given, `begun`, which patches begin to be
    heard now, and `middle`, from where that is played and which no drawing and no word names; `view.rs`'s
-   `heard`, joined over a listing's pages, and `heard_square`; the bridge's `heard` key and
+   `heard`, joined over a listing's pages, `heard_square`, and `decode`, by which a later page of a held
+   listing is read by the phase the listing began in; `rig.rs`'s `Answer::view_keyframe`, by which the ear
+   forgets the last view at a keyframe alone, and `view_unread` and `view_read`, the lobby's line while the
+   map stands still because its last update could not be read; the bridge's `view_heard_now`, a count for
+   the watch check's report and nobody else; the bridge's `heard` key and
    `view_heard_at`; `scripts/heard.gd` whole, the two decals on the ground's layer alone, what the seat was
    told as a wash and what it was not as white stripes, and the words beside the cursor; `strings.gd`'s
-   `heard_words`; `sound.rs`'s `gunfire` and `THUD`, one a patch as it begins in a Push that is watched, and
-   `synth.rs`'s `thud` recipe; and the checks `client_check.gd`'s `_check_what_was_heard` and
+   `heard_words`; `sound.rs`'s `gunfire` and `THUD`, one a patch as it begins in a Push that is watched, none
+   for one last heard over ten seconds before and none in a Push's first view, whose gunfire may be the last
+   Push's, and
+   `synth.rs`'s `thud` recipe; and the checks `client_check.gd`'s `_check_what_was_heard`,
+   `_check_a_live_push_is_heard` and `_check_the_words_follow_the_cursor` and
    `watch_check.gd`'s `_heard_drawn`, which squares, how well and how long ago being the gateway's: the
    client never spreads, narrows, moves or counts a patch.
 
