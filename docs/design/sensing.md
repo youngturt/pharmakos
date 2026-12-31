@@ -382,6 +382,29 @@ it left with, until it hears.
   looked: the place that mate was out to opens again, or closes, with nobody home to say so. It is so for a cell that a
   mate went to scan, and was before; it is so for a hearing.
 
+### 3.7 On the air: what a set knows
+
+*Decided for M8's `voice1` (the owner can veto), under `signals.md`, sections 3 and 4. No player reaches any of
+it yet: a key is pressed only by tests until `voice2a`.*
+
+- **A Stake is on the air** once its key is pressed, and it needs its commission for that. So a ward never is. It
+  goes off the air when it falls or is struck from the roll, and back on the roll it waits for a fresh key. A
+  Radio Mast that falls changes no key.
+- **A key press gives a fresh page** of beats, none of them used. What was used on an older page says nothing of
+  the new one, and a machine still in the field with the old page does not know that there is a new one.
+- **Every machine carries a copy of its Stake's page**, and marks the beats it knows are used. Copies are joined
+  when it stands at a Stake of that one's group. So a scout and its Stake may use one beat, each unknown to the
+  other. Its Stake off the air, it has no page once it has heard so.
+- **Home keeps its own word** of the beats it has heard on each page. A machine that reaches home tells it which
+  it used, and is told what else home heard. Its own Stake, cut off, learns of neither.
+- **A machine homed anew while out of touch** keeps the page of the Stake it left until it stands with its new one.
+- **Word of home is as old as the last touch.** Every Stake and every machine, the Keybearer among them, keeps the
+  tick on which it was last in touch with home. In touch, that is now. Stakes joined by cable share the latest of
+  theirs. A machine at a Stake, or made at one, has that Stake's if it is later.
+- **A Stake hears of home from nobody else but its Keybearer**: what that one knows when it raises the Stake, and
+  when it presses the key. A scout that has been home tells it nothing of Masts.
+- **A Push that opens resets none of it.** A Stake cut off knows in the next round what it knew in the last.
+
 ## 4. What acts on what
 
 *Decided, but for the rows marked.*

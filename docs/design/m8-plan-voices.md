@@ -462,6 +462,36 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
   **Contract PR:** yes. **Package:** no. **PLACEHOLDERs, asks:** none.
 - **Risk:** state with no player on it can be wrong quietly. Its tests are written from `voice2a`'s worked
   cases.
+- **Built** (**decided** where it differs): snapshot 43, tags 84 to 86; `crates/sim/src/on_the_air.rs`, and its
+  passes in `crates/sim/src/world/on_the_air.rs`.
+  - **One table of its own**, not columns of the Stakes' and units' tables, so those tables' blocks stay as they are.
+  - **A match that never presses a key** hashes none of it, and yet every save carries last touch, since the first
+    press must find it true. A flag, saved too, says whether any key was ever pressed. From then on all of it is
+    hashed on every tick, though no Stake be on the air any more.
+  - **A unit's copy names its Stake** beside the press: a unit homed anew out of touch still has the old Stake's page.
+  - **The count of presses outlives the page** until the row is free, so an old page is known for one after a strike.
+  - **A call keeps its tick and square.** The beat follows from the tick.
+  - **In touch** is `speaks_for` on the holder, as the last reports have it. A unit counts at a Stake from the next
+    decision tick, so its copy is up to that much behind.
+  - **Two passes.** With `keep_reports`, before the tick's falls: what is in touch has this tick. After the cable
+    pass: groups share as the joins then stand. A group that comes to speak for its seat only now has this tick
+    from the next one, and through a join to home at once.
+  - **Pages are gathered, then handed on:** units tell their Stakes and home, Stakes in touch and home tell each other,
+    and then each unit takes its Stake's page. So no row's place changes anything.
+  - **A restore refuses more than the table says:** anything kept for a free row; rows out of order; a last touch of
+    0, which is left out of a save; a page of no press; a copy of another length than its press's page, of another
+    seat's Stake or of one never raised; and any key, copy or call where no key was ever pressed. A copy of a Stake
+    that is gone is taken.
+  - **`a_tick_allocates_nothing`** is `sets_and_keys_allocate_nothing`, in `tests/allocations.rs`, where the allocator
+    that counts is.
+  - **Cost, counted** (`what_a_tick_costs_at_the_limits`, run by hand): at 42 Stakes on the air
+    and 308 units, each set with two calls behind it, 11,991 bytes hashed and some 5,800 rows gone through, 3,528 of
+    them to find each Stake's group.
+  - **Left to `voice2b`:** the last touch a Stake takes from the one whose Mast answered its key.
+  - **A machine that falls** hears nothing from then on, and says nothing.
+  - **For `voice2a` to know:** a unit that heard a beat and comes home marks it heard there, though home's own ear has
+    not had its turn; a Stake struck or keyed anew loses home's word of its old page; and a set keyed anew may not
+    speak again on a beat it spoke on.
 
 ### `voice2a` — the sim and the contract: the first words
 
