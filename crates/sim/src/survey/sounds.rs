@@ -1425,6 +1425,34 @@ mod tests {
         assert!(goes(Patch::only(Square::from_raw(9))));
     }
 
+    /// A place to look at stands at the height its seat was told of, though the ground
+    /// there was dug since.
+    #[test]
+    fn a_place_stands_on_the_ground_its_seat_was_told_of() {
+        let mut runner = pushed(a_world(), 5);
+        let theirs = core(runner.world(), SeatId::new(1));
+        let [x, y] = theirs.map(|v| i16::try_from(v).unwrap_or_else(|error| panic!("{error}")));
+        let square = runner.world().rules().squares().square_at(x, y);
+        let square = square.unwrap_or_else(|| panic!("on the map"));
+        let (x, y) = runner.world().rules().squares().middle(square);
+        let told = |runner: &Runner| super::middle_of(runner.world(), OURS, square);
+        let before = (told(&runner), runner.world().standing_point([x, y, 0]));
+        let top = runner.world().voxels().top_solid_z(x, y);
+        let edit = crate::voxels::VoxelEdit::Set {
+            at: [x, y, top.unwrap_or_else(|| panic!("ground"))],
+            material: crate::voxels::Material::AIR,
+            by: None,
+        };
+        let dug = runner.world_mut().request_voxel_edit(edit);
+        dug.unwrap_or_else(|error| panic!("{error:?}"));
+        for _ in 0..5 {
+            let ran = runner.step().unwrap_or_else(|error| panic!("{error}"));
+            assert!(ran.is_some(), "still in the Push");
+        }
+        assert_ne!(runner.world().standing_point([x, y, 0]), before.1, "dug");
+        assert_eq!(told(&runner), before.0);
+    }
+
     /// The ground a broad patch has scanned first is not that of the group's own raid.
     #[test]
     fn a_broad_patch_leaves_out_the_groups_own_raid() {
@@ -1619,6 +1647,34 @@ mod tests {
         }
     }
 
+    /// Where all there is was refused before, a scout asks for the one refused longest
+    /// ago, not for the lowest.
+    #[test]
+    fn of_places_refused_a_scout_asks_for_the_oldest() {
+        let (world, post, rows, high) = a_post_that_heard(1);
+        let row = rows.first().copied().unwrap_or_else(|| panic!("a scout"));
+        let low = Square::from_raw(high.raw().saturating_sub(1));
+        let mut save = Snapshot::capture(&world).unwrap_or_else(|error| panic!("{error}"));
+        let heard = save.ears.groups.first_mut().and_then(|of| of.2.first_mut());
+        heard.unwrap_or_else(|| panic!("a noise")).4 =
+            Patch::only(low).joined(Patch::only(high)).words();
+        for order in [[low, high], [high, low]] {
+            let mut world = restored(&save);
+            let mut search = Search::default();
+            for square in order {
+                search.refused.refuse(square);
+            }
+            search.refused.grow_old();
+            world.set_search(row, &search);
+            world.give_a_turn(row);
+            let to = world.standing_point([100, 100, 0]);
+            let scout = on_its_way(&world, post, row, to);
+            assert_eq!(next_look(&mut world, scout, None, &[], &()), None);
+            let best = world.search_of(row).weighing.best;
+            assert_eq!(best.map(|(square, _)| square), order.first().copied());
+        }
+    }
+
     /// The box leaves out no gun that reaches a column of it.
     #[test]
     fn a_gun_that_reaches_a_column_of_a_box_may_reach_the_box() {
@@ -1702,9 +1758,10 @@ mod tests {
             }
             let world = runner.world();
             let mut claims = world.clone().take_cell_claims();
+            let tally = Tally::default();
             for row in &rows {
                 carried += world.explored_by(*row).count();
-                claims.gather(world, (party, *row), &());
+                claims.gather(world, (party, *row), &tally);
                 for area in crate::survey::probe_areas(world, party) {
                     for (cell, ..) in crate::survey::cells_of(area) {
                         let is_held = claims.holds(world, cell);
@@ -1713,8 +1770,22 @@ mod tests {
                     }
                 }
             }
+            // What the four carry is read once for them all, and of each its mates before it.
+            assert!(tally.0.get() <= 4 + 3 + 2 + 1, "{tally:?}");
         }
         assert!(held > 100 && carried > 2, "{held} {carried}");
+    }
+
+    /// Counts the rows read.
+    #[derive(Debug, Default)]
+    struct Tally(core::cell::Cell<usize>);
+
+    impl crate::seams::Meter for Tally {
+        fn rows(&self, rows: usize) {
+            self.0.set(self.0.get().saturating_add(rows));
+        }
+
+        fn measured(&self, _units: Result<u64, crate::seams::Unmeasured>) {}
     }
 
     /// The square told over several turns is the one whose served walk costs least of

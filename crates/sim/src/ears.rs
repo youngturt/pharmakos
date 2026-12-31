@@ -1893,6 +1893,24 @@ mod tests {
         })
     }
 
+    /// Of several refused the one refused longest ago is told, whatever its number, and
+    /// one refused again is the latest of them.
+    #[test]
+    fn the_one_refused_longest_ago_is_the_oldest() {
+        let mut refused = Refusals::NONE;
+        for raw in [9, 4, 7] {
+            refused.refuse(Square::from_raw(raw));
+        }
+        let oldest = |refused: &Refusals, of: &[u8]| refused.oldest(patch(of)).map(Square::raw);
+        assert_eq!(oldest(&refused, &[4, 7, 9]), Some(9));
+        assert_eq!(oldest(&refused, &[4, 7]), Some(4));
+        assert_eq!(oldest(&refused, &[5]), None);
+        refused.refuse(Square::from_raw(9));
+        assert_eq!(oldest(&refused, &[4, 7, 9]), Some(4));
+        refused.refuse(Square::from_raw(4));
+        assert_eq!(oldest(&refused, &[4, 7, 9]), Some(7));
+    }
+
     /// Those out already have their turns before those that are not, and of either the one
     /// that began to weigh first, and the rest round and round.
     #[test]
