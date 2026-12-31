@@ -188,22 +188,25 @@ and a restore refuses a save where they differ.
 ### 2.1 What it may cost
 
 Limits: 3 seats, 312 units, 42 Stakes, 120 standing structures, any of them Masts. So at most 354 machines with
-sets and 120 Masts: **474 listeners, 48 on a tick**.
+sets and 120 Masts: **474 listeners, 49 on the dearest tick**.
 
 | Work | Worst count on a tick | Estimate |
 |---|---|---|
-| Hearing calls | 30 calls in a round (3 a tick), × 48 listeners = 1,440 pairs, and a `Rose` for each listener that hears | 0.4 to 0.6 ms |
+| Hearing calls | 30 calls in a round (3 a tick), × 49 listeners = 1,470 pairs, and a `Rose` for each listener that hears | 0.4 to 0.6 ms |
 | Hearing the tag's murmurs (`voice5`) | 30 in a round, × 17 of the listeners that can (Masts, and Stakes with a Spire) = 510 pairs | 0.1 ms |
-| Writing rows | one a pair, 1,950, each into a full room of 16, 64 or 128 | not known; `voice0` times it |
+| Writing rows | one a pair, 1,980, each into a full room of 16, 64 or 128 | not known; `voice0` times it |
 | Making calls | 3 × one line to a Mast, and 3 × at most 80 enemy Masts for the air page | 0.1 ms |
 | *From cover* (`voice3`) | one place a seat, × at most 162 known listeners = 486 pairs | up to 0.2 ms |
 | Hashing the voice rows | 8,064 rows at the ceiling, as `ears1`'s | at most 0.17 ms, measured there |
+| Taking in the reports calls bring | the round's calls of its own seat, for each of the 49 | left out at first; `voice0`: 0.15 ms, or 1.2 look by look |
+| Announcing voices newly placed | each seat's room, once | left out at first; `voice0`: 0.01 ms |
 
 **The bar, from what the tick can spare.** M7's certified worst is 13.3 ms at p99 and 5.9 ms mean, against 25
 and 12.5 (item 393 (1)). Hearing guns adds at most some 1.2 ms to a tick. About 10 ms is left at p99 and 6 in
 the mean, for step B, the link, the flying scout and M9. So step B may take **2 ms of the dearest tick, all of
-it, its hash included, and 0.5 ms of the mean**. The 2 ms is held at the ceiling of the table above, which no
-match reaches.
+it, its hash included, and 0.5 ms of the mean**. The 2 ms is held at the worst joint load a real map can hold: the
+table's counts, with everybody at one placement that all the parts share. The sum of each part at its own worst
+place, which no match reaches, is reported beside it.
 
 **What that margin does not say.** The certified loads hold no Sensor Spire (item 393 (2)), whose pulse took
 0.93 ms in a development run. The development runs of item 390 (7) sat near the limit, at a p99 of 24.7 and 25.1
@@ -277,31 +280,42 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 - **PLACEHOLDERs** — owner, at S4's close: the height, 12; 24 and 192 voxels; the beat, 15 seconds. **Asks:**
   none.
 - **Risk:** a soft load gives a good figure. The ceiling is built by hand, not found in play.
-- **Built, and over the bar** (**decided** where it differs). Development figures on the owner's machine, Windows,
-  idle; the fastest of three runs, over P3's three seeds (`the_voice_figures`, `crates/bench/tests/air.rs`):
+- **Built, and under the bar at the worst joint load, narrowly** (**decided** where it differs). Development
+  figures on the owner's machine, Windows, idle; the fastest of three runs over P3's three seeds
+  (`the_voice_figures`, `crates/bench/tests/air.rs`), reports and announcing included:
 
-  | Load | Dearest tick, bar 2 ms | The same with all three cuts |
+  | Load | Column by column, one at a time | As built |
   |---|---|---|
-  | Every line at its longest, round Masts | 5.4 ms | 4.8 ms |
-  | The same, every Mast dished at the speakers | 6.2 ms | 5.3 ms |
-  | The same, every Stake dished too, which this plan's table leaves out | 7.5 ms | 6.7 ms |
-  | Speakers in the worst corner, on the ground there is, dished Masts | 3.8 to 4.3 ms | not taken |
-  | Everybody anywhere, on the ground there is, dished Masts | 0.90 to 0.96 ms | 0.82 to 0.88 ms |
+  | **Joint, round Masts** | 4.4 to 4.9 ms | **1.61 to 1.81 ms** |
+  | **Joint, every Mast dished at the speakers** | 4.8 to 5.3 ms | **1.72 to 1.92 ms** |
+  | **Joint, every Stake dished too** | 4.6 to 5.6 ms | **1.79 to 1.93 ms** |
+  | Joint, on level ground | 4.1 to 5.6 ms | 0.69 to 0.76 ms |
+  | Everybody anywhere, real ground | 1.6 to 2.0 ms | 0.64 to 0.77 ms |
+  | The bound: every line at its longest, nothing to skip, round Masts | 6.2 to 6.3 ms | 6.9 ms |
+  | The bound, Masts dished; Stakes dished too | 6.8 to 6.9; 8.2 ms | 7.8; 9.9 ms |
 
-  - **Where it goes,** dished Masts at their longest: hearing calls with their rows 3.0, *from cover* 1.4,
-    murmurs 0.8, making calls 0.7, the hash 0.2. A line to a far Mast crosses some 500 columns, at about 5.5 ns
-    each; the estimates in section 2.1 had shorter ones.
-  - **It is not only the adding up.** The parts' worst places cannot all be held at once, so the sum is over what a
-    match can ask. But making calls, hearing them and the hash alone, in one corner on real ground, take 2.7 ms.
-  - **The cuts do not reach it.** At its worst nothing is out of reach, so the first cuts no pair (it cuts two in
-    five of a spread load, and saves no time there: a pair out of reach asks no line). The second finds no two
-    alike. The third spares the murmurs and nothing else.
-  - **The mean:** a round of the worst load is as dear on every tick, 5.3 to 6.1 ms. How often a match is in one
-    is `voice2b`'s to measure, so nothing here says what the mean will be.
-  - **What section 2.1's table leaves out:** a tick has 49 listeners, not 48; taking in the reports of the calls is
-    up to 1.3 ms more, and telling each seat of newly placed voices 0.07.
-  - **P7:** 200 Masts 1.7 to 1.9 ms, over its 1 ms: a Mast 12 high has more and longer lines to ask than `ears0`'s.
-    One key press against 120 Masts: 0.04 ms.
+  - **The margin is thin.** The dearest placement read 1.93, 2.02 at the slowest of the three runs. The guns'
+    hearing on the same tick is not in it.
+  - **Ground is skipped by blocks** (`crates/sim/src/sight/peaks.rs`): the highest top of each block of 8 and of
+    32 columns, and a line steps over a block it passes clear above. The answer is exactly the walk's by columns
+    (`crates/sim/tests/peaks.rs`). It is derived, never hashed or saved, and kept in `Surface`. Where little can
+    be skipped it is dearer than the walk by columns, as the bound shows.
+  - **Its upkeep:** a chunk that changes has its blocks read again, so a top that falls falls. 64 craters in one
+    tick add 0.14 to 0.18 ms to the 7 to 8 their chunks cost already.
+  - **Rows and reports of one listener are written together,** in one pass over the room. This is the bench's mock:
+    **the figures hold only if `voice2a` writes the real rows so.** One at a time costs some 0.6 ms more for rows
+    and 1.1 for reports.
+  - **Where the dearest goes,** of 1.93: hearing calls 1.05, murmurs 0.22, making calls 0.20, *from cover* 0.18,
+    the hash 0.15, reports 0.12, announcing 0.01. Of all but the hash and the last two, walking lines is some 1.4,
+    writing rows under 0.1, and the rest 0.16.
+  - **How the placement is found** (`crates/bench/src/voices/joint.rs`): the speakers stand together, each
+    listener on the columns that cost it the most, and a unit seeking cover wherever on the map it has the most to
+    ask. The speakers' place is tried every 24 columns, and walked on from the best three. It is a search, on
+    three maps, and proves no maximum.
+  - **The mean:** a round of the worst joint load costs 1.75 ms on every tick. How often a match is in one is
+    `voice2b`'s to measure, so the mean's bar is not answered.
+  - **P7:** 200 Masts 0.33 to 0.47 ms, under its 1 ms; it was 1.7 to 1.9. One key press against 120 Masts: under
+    0.01 ms.
   - The mock and its loads are in `crates/bench/src/voices.rs`, and the three figures are constants in `voice.rs`,
     not rows. Two sets of one seat on one exact place tie, and an id holds a row: `voice2a` parts them by what they
     are and what they say.

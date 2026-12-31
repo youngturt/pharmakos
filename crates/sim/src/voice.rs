@@ -14,7 +14,7 @@
 use crate::air::{Aerial, Floor, Loudness, Sound, Square, Strength};
 use crate::math::fixed::Fx;
 use crate::math::quantity::Tick;
-use crate::sight::line::{End, clear};
+use crate::sight::line::End;
 
 /// The loudness of a murmur, for whoever is near: clear to a plain set 24 voxels
 /// off.
@@ -45,21 +45,21 @@ pub struct Call {
 
 impl Call {
     /// The call from `speaker` to `mast`, each where it stands and through its
-    /// aerial, over the ground `surface` answers, in quiet air. The caller says where
-    /// the Mast is, how it is turned and how the ground lies **as the speaker last
-    /// knew them**.
+    /// aerial, in quiet air. The caller says where the Mast is, how it is turned and
+    /// how the ground lies **as the speaker last knew them**: `clear` answers whether
+    /// that ground leaves a line clear
+    /// ([`crate::pathing::surface::Surface::clear`]).
     ///
-    /// The ground is asked for one line at most, and only where it can change the
-    /// answer.
+    /// It is asked for one line at most, and only where it can change the answer.
     #[must_use]
     pub fn home(
         speaker: (End, Aerial),
         mast: (End, Aerial),
-        surface: impl Fn(i32, i32) -> i32,
+        clear: impl FnOnce(End, End) -> bool,
     ) -> Call {
         let open = Call::over(speaker, mast, false);
         let behind = Call::over(speaker, mast, true);
-        if open == behind || clear(surface, speaker.0, mast.0) {
+        if open == behind || clear(speaker.0, mast.0) {
             open
         } else {
             behind

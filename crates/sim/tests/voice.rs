@@ -12,7 +12,7 @@
 use pharmakos_sim::air::{Aerial, Aim, Floor, Gain, Loudness, Shape, Sound, Square, Strength};
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Tick;
-use pharmakos_sim::sight::line::End;
+use pharmakos_sim::sight::line::{self, End};
 use pharmakos_sim::voice::{BEAT_TICKS, Beat, Call, MURMUR, PageLength, SHOUT, Turn, Waiting};
 
 /// A shout, in the voxels a [`Loudness`] is made from.
@@ -40,6 +40,11 @@ fn flat(_: i32, _: i32) -> i32 {
 
 fn wall(_: i32, _: i32) -> i32 {
     9
+}
+
+/// Lines over the ground `surface` answers.
+fn over(surface: impl Fn(i32, i32) -> i32) -> impl Fn(End, End) -> bool {
+    move |from, to| line::clear(&surface, from, to)
 }
 
 /// The two grounds as one type.
@@ -156,7 +161,7 @@ fn a_call_is_clear_at_its_mast_and_one_less_is_not() {
                 for (ground, surface) in [(false, FLAT), (true, WALL)] {
                     let from = (end(100, 100), speaker.aerial);
                     let to = (end(100 + x, 100 + y), mast.aerial);
-                    let call = Call::home(from, to, surface);
+                    let call = Call::home(from, to, over(surface));
                     let hears = |loud: u16| {
                         Sound::new(Loudness::reaching(loud), from, to, Floor::QUIET).heard(surface)
                             >= Some(Strength::Clear)
@@ -194,7 +199,7 @@ fn a_call_is_never_louder_than_a_shout() {
         let call = Call::home(
             (end(0, 0), Aerial::SET),
             (end(far, 0), Aerial::Mast(Shape::Round)),
-            flat,
+            over(flat),
         );
         assert!(call.loudness <= SHOUT, "{far}");
         assert_eq!(call.carries, carries, "{far}");
@@ -203,7 +208,7 @@ fn a_call_is_never_louder_than_a_shout() {
     // Behind the ground it falls short from half as far.
     for (far, carries) in [(96, true), (97, false)] {
         let mast = (end(far, 0), Aerial::Mast(Shape::Round));
-        let call = Call::home((end(0, 0), Aerial::SET), mast, wall);
+        let call = Call::home((end(0, 0), Aerial::SET), mast, over(wall));
         assert_eq!(
             call,
             Call {
@@ -221,25 +226,25 @@ fn ground_makes_a_call_four_times_louder() {
     let mast = |far| (end(far, 0), Aerial::Mast(Shape::Round));
     let from = (end(0, 0), Aerial::SET);
     for far in 2..=96 {
-        let open = voxels(Call::home(from, mast(far), flat).loudness);
-        let behind = voxels(Call::home(from, mast(far), wall).loudness);
+        let open = voxels(Call::home(from, mast(far), over(flat)).loudness);
+        let behind = voxels(Call::home(from, mast(far), over(wall)).loudness);
         assert_eq!(behind, open * 2, "{far}");
     }
     // Between two sets of one gain the least is even; between others it is rounded up
     // once, after the ground has counted.
     let plain = (end(17, 5), Aerial::Mast(Shape::Round));
     let [open, behind] =
-        [FLAT, WALL].map(|surface| voxels(Call::home(from, plain, surface).loudness));
+        [FLAT, WALL].map(|surface| voxels(Call::home(from, plain, over(surface)).loudness));
     assert_eq!((open, behind), (18, 36), "17.7 and 35.4, rounded up");
 
     let never = |x: i32, y: i32| -> i32 { panic!("asked about ({x}, {y})") };
-    assert!(!Call::home(from, mast(193), never).carries);
+    assert!(!Call::home(from, mast(193), over(never)).carries);
     let asked = std::cell::Cell::new(0);
     let once = |_: i32, _: i32| {
         asked.set(asked.get() + 1);
         0
     };
-    assert!(Call::home(from, mast(40), once).carries);
+    assert!(Call::home(from, mast(40), over(once)).carries);
     assert_eq!(asked.get(), 39, "the columns between, once each");
 }
 
@@ -254,7 +259,7 @@ fn a_dish_on_home_needs_a_quarter() {
             Call::home(
                 (end(0, 0), Aerial::Plain(speaker)),
                 (end(80, 0), Aerial::Mast(mast)),
-                flat,
+                over(flat),
             )
             .loudness,
         )

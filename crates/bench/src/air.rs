@@ -60,10 +60,11 @@ use crate::hosted;
 use crate::p3::{Draws, Graph};
 use crate::quick::committed_rules;
 use crate::stats::micros;
+use crate::voices::{Way, counted};
 
 /// How far a gun is heard faintly, in voxels: clear to 48 and plain to 24.
 // PLACEHOLDER: a gun's loudness, 96 voxels to its faint ring — owner, at S4's stage demo
-const GUN_REACH: u16 = 96;
+pub(crate) const GUN_REACH: u16 = 96;
 
 /// The ticks a round of listening takes: a quarter of a second went over the
 /// lane's bar at the ceiling, so it is half of one.
@@ -109,7 +110,7 @@ const MAST_DRAWS: u64 = 0x4149_5202;
 /// One listener.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Ear {
-    at: End,
+    pub(crate) at: End,
     /// Whose heard rows it fills.
     pub(crate) holder: usize,
 }
@@ -117,7 +118,7 @@ pub(crate) struct Ear {
 /// One sound: a square's guns, or one gun.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Fire {
-    from: End,
+    pub(crate) from: End,
     square: Square,
 }
 
@@ -869,7 +870,7 @@ pub struct Coverage {
     pub covered: u64,
     /// Lines asked.
     pub lines: u64,
-    /// Columns read along them.
+    /// Columns and blocks read along them.
     pub columns: u64,
     /// Every pair, in nanoseconds, fastest of [`RUNS`].
     pub whole_ns: u128,
@@ -887,7 +888,7 @@ pub struct Coverage {
 
 /// The Stakes `mast` covers, a bit each, asking a line only where it decides.
 fn covers(
-    ground: &impl Fn(i32, i32) -> i32,
+    clear: &impl Fn(End, End) -> bool,
     mast: End,
     stakes: &[End],
     mut asked: impl FnMut(),
@@ -903,7 +904,8 @@ fn covers(
             true
         } else {
             asked();
-            sound.heard(ground) >= clearly
+            // Heard clearly over open ground, and not behind some.
+            clear(*stake, mast)
         };
         covered |= u64::from(hears) << n;
     }
@@ -934,11 +936,8 @@ pub fn coverage(root: &Path, seed: u64) -> Result<Coverage, Error> {
         .split_at_checked(MASTS)
         .ok_or_else(|| Error::Empty("fewer points than Masts".to_owned()))?;
     let read = Cell::new(0_u64);
-    let counted = |x: i32, y: i32| {
-        read.set(read.get() + 1);
-        surface.surface_at(x, y)
-    };
-    let stands = |x: i32, y: i32| surface.surface_at(x, y);
+    let counted = |from: End, to: End| counted(surface, Way::Together, &read, from, to);
+    let stands = |from: End, to: End| surface.clear(from, to);
     let (mut lines, mut covered) = (0_u64, 0_u64);
     let mut dearest: Option<(u64, End)> = None;
     for mast in masts {

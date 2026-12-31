@@ -17,7 +17,9 @@ use pharmakos_bench::air::{
 };
 use pharmakos_bench::p3::P3_SEEDS;
 use pharmakos_bench::quick::committed_rules;
-use pharmakos_bench::voices::{self, Cuts, Dishes, Lines, Load, Placed, cost_line};
+use pharmakos_bench::voices::{
+    self, Cuts, Dishes, Field, Lines, Load, Placed, Way, blockwise_line, cost_line,
+};
 use pharmakos_bench::workspace_root;
 use pharmakos_sim::runner::MatchSettings;
 use pharmakos_sim::world::{World, WorldConfig};
@@ -139,52 +141,249 @@ fn a_short_air_run_measures_every_figure() {
     assert!(lines >= gate.counts.lines);
 }
 
-/// Every load of the voices' ceiling, uncut and with each of the plan's cuts.
+const DISHES: [Dishes; 3] = [Dishes::None, Dishes::Masts, Dishes::Everyone];
+
+/// The bound, everybody anywhere, and the bound with all of the plan's cuts, by each way
+/// and with each set of dishes.
 fn voice_loads() -> Vec<Load> {
-    let uncut = Cuts::default();
-    let cuts = [
-        uncut,
-        Cuts {
-            by_square: true,
-            ..uncut
-        },
-        Cuts {
-            by_square: true,
-            one_ear: true,
-            ..uncut
-        },
-        Cuts {
-            by_square: true,
-            one_ear: true,
-            fewer_murmurs: true,
-        },
-    ];
     let mut loads = Vec::new();
-    for dishes in [Dishes::None, Dishes::Masts, Dishes::Everyone] {
-        for cuts in cuts {
-            for (placed, lines) in [
-                (Placed::Far(0), Lines::InFull),
-                (Placed::Spread, Lines::OnTheGround),
-            ] {
-                loads.push(Load {
-                    placed,
-                    lines,
-                    dishes,
-                    cuts,
-                });
-            }
-        }
-        // The ground's own worst corner is found by asking all four.
-        for corner in 0..4 {
-            loads.push(Load {
-                placed: Placed::Far(corner),
-                lines: Lines::OnTheGround,
+    for dishes in DISHES {
+        for way in [Way::OneByOne, Way::Together] {
+            let load = |placed, lines, cuts| Load {
+                placed,
+                lines,
                 dishes,
-                cuts: uncut,
-            });
+                cuts,
+                way,
+            };
+            let cut = Cuts {
+                by_square: true,
+                one_ear: true,
+                fewer_murmurs: true,
+            };
+            loads.extend([
+                load(Placed::Far(0), Lines::InFull, Cuts::default()),
+                load(Placed::Far(0), Lines::InFull, cut),
+                load(Placed::Spread, Lines::OnTheGround, Cuts::default()),
+            ]);
         }
     }
     loads
+}
+
+/// A ground and its seed, a way of walking, who is dished, and the speakers' place.
+type Worst = (Field, u64, Way, Dishes, (i32, i32));
+
+/// The worst places found for the speakers, by the ground, the way and the dishes:
+/// `the_worst_voice_places` counts them, and needs no idle machine. The old way of
+/// walking is timed at the same places, to compare with.
+const WORST: &[Worst] = &[
+    (
+        Field::Generated,
+        0xca5c_aded,
+        Way::Together,
+        Dishes::None,
+        (216, 72),
+    ),
+    (
+        Field::Generated,
+        0xca5c_aded,
+        Way::Together,
+        Dishes::Masts,
+        (216, 72),
+    ),
+    (
+        Field::Generated,
+        0xca5c_aded,
+        Way::Together,
+        Dishes::Everyone,
+        (123, 3),
+    ),
+    (
+        Field::Generated,
+        0x0102_0304_0506_0708,
+        Way::Together,
+        Dishes::None,
+        (54, 258),
+    ),
+    (
+        Field::Generated,
+        0x0102_0304_0506_0708,
+        Way::Together,
+        Dishes::Masts,
+        (45, 261),
+    ),
+    (
+        Field::Generated,
+        0x0102_0304_0506_0708,
+        Way::Together,
+        Dishes::Everyone,
+        (126, 377),
+    ),
+    (
+        Field::Generated,
+        0x14,
+        Way::Together,
+        Dishes::None,
+        (291, 192),
+    ),
+    (
+        Field::Generated,
+        0x14,
+        Way::Together,
+        Dishes::Masts,
+        (288, 216),
+    ),
+    (
+        Field::Generated,
+        0x14,
+        Way::Together,
+        Dishes::Everyone,
+        (318, 201),
+    ),
+    (
+        Field::Level,
+        0xca5c_aded,
+        Way::Together,
+        Dishes::None,
+        (27, 27),
+    ),
+    (
+        Field::Level,
+        0xca5c_aded,
+        Way::Together,
+        Dishes::Masts,
+        (354, 27),
+    ),
+    (
+        Field::Level,
+        0xca5c_aded,
+        Way::Together,
+        Dishes::Everyone,
+        (354, 27),
+    ),
+    (
+        Field::Generated,
+        0xca5c_aded,
+        Way::OneByOne,
+        Dishes::None,
+        (216, 72),
+    ),
+    (
+        Field::Generated,
+        0xca5c_aded,
+        Way::OneByOne,
+        Dishes::Masts,
+        (216, 72),
+    ),
+    (
+        Field::Generated,
+        0xca5c_aded,
+        Way::OneByOne,
+        Dishes::Everyone,
+        (123, 3),
+    ),
+    (
+        Field::Generated,
+        0x0102_0304_0506_0708,
+        Way::OneByOne,
+        Dishes::None,
+        (54, 258),
+    ),
+    (
+        Field::Generated,
+        0x0102_0304_0506_0708,
+        Way::OneByOne,
+        Dishes::Masts,
+        (45, 261),
+    ),
+    (
+        Field::Generated,
+        0x0102_0304_0506_0708,
+        Way::OneByOne,
+        Dishes::Everyone,
+        (126, 377),
+    ),
+    (
+        Field::Generated,
+        0x14,
+        Way::OneByOne,
+        Dishes::None,
+        (291, 192),
+    ),
+    (
+        Field::Generated,
+        0x14,
+        Way::OneByOne,
+        Dishes::Masts,
+        (288, 216),
+    ),
+    (
+        Field::Generated,
+        0x14,
+        Way::OneByOne,
+        Dishes::Everyone,
+        (318, 201),
+    ),
+    (
+        Field::Level,
+        0xca5c_aded,
+        Way::OneByOne,
+        Dishes::None,
+        (27, 27),
+    ),
+    (
+        Field::Level,
+        0xca5c_aded,
+        Way::OneByOne,
+        Dishes::Masts,
+        (354, 27),
+    ),
+    (
+        Field::Level,
+        0xca5c_aded,
+        Way::OneByOne,
+        Dishes::Everyone,
+        (354, 27),
+    ),
+];
+
+/// Everybody at one place that every part shares.
+fn joint(at: (i32, i32), way: Way, dishes: Dishes) -> Load {
+    Load {
+        placed: Placed::Joint(at.0, at.1),
+        lines: Lines::OnTheGround,
+        dishes,
+        cuts: Cuts::default(),
+        way,
+    }
+}
+
+/// Finds [`WORST`]. Minutes long, and the same on every machine.
+#[test]
+#[ignore = "finds the worst place, run by hand (--release --ignored --exact)"]
+fn the_worst_voice_places() {
+    let root = workspace_root();
+    for (field, seeds) in [
+        (Field::Generated, P3_SEEDS.as_slice()),
+        (Field::Level, &P3_SEEDS[..1]),
+    ] {
+        for seed in seeds {
+            for dishes in DISHES {
+                let load = joint((0, 0), Way::Together, dishes);
+                let voices::Found {
+                    at,
+                    work,
+                    walked,
+                    middle,
+                } = voices::worst(&root, *seed, field, load).expect("a place");
+                println!(
+                    "    (Field::{field:?}, {seed:#x}, Way::Together, Dishes::{dishes:?}, {at:?}), \
+                     // {work} read, of {walked:?}, and in the middle {middle}"
+                );
+            }
+        }
+    }
 }
 
 /// What a tick of voices will cost: run by hand, as `the_air_figures` is, by its own
@@ -199,11 +398,23 @@ fn the_voice_figures() {
         std::env::consts::OS
     );
     for seed in P3_SEEDS {
-        for cost in voices::costs(&root, seed, &voice_loads()).expect("the voices") {
+        let field = Field::Generated;
+        for cost in voices::costs(&root, seed, field, &voice_loads()).expect("the voices") {
             println!("{seed:#018x}, {}", cost_line(&cost));
         }
+        println!(
+            "{}",
+            blockwise_line(&voices::blockwise(&root, seed).expect("the blocks"))
+        );
         let covered = air::coverage(&root, seed).expect("P7");
         println!("{}", coverage_line(&covered));
+    }
+    // Everybody at one place, the worst found for each way of walking.
+    for (field, seed, way, dishes, at) in WORST {
+        let load = joint(*at, *way, *dishes);
+        for cost in voices::costs(&root, *seed, *field, &[load]).expect("the voices") {
+            println!("{seed:#018x}, {field:?}, {}", cost_line(&cost));
+        }
     }
 }
 
@@ -216,6 +427,11 @@ fn a_short_voice_run_measures_every_part() {
         lines,
         dishes,
         cuts: Cuts::default(),
+        way: Way::OneByOne,
+    };
+    let together = |load| Load {
+        way: Way::Together,
+        ..load
     };
     let far = Placed::Far(0);
     let loads = [
@@ -232,9 +448,30 @@ fn a_short_voice_run_measures_every_part() {
             },
             ..load(Placed::Spread, Lines::OnTheGround, Dishes::Masts)
         },
+        together(load(far, Lines::InFull, Dishes::Masts)),
+        together(load(far, Lines::OnTheGround, Dishes::Masts)),
+        together(load(Placed::Spread, Lines::OnTheGround, Dishes::Masts)),
+        together(load(
+            Placed::Joint(200, 40),
+            Lines::OnTheGround,
+            Dishes::Masts,
+        )),
     ];
-    let costs = voices::costs(&workspace_root(), P3_SEEDS[0], &loads).expect("the voices");
-    let [round, masts, everyone, ground, spread, cut] = costs.as_slice() else {
+    let costs = voices::costs(&workspace_root(), P3_SEEDS[0], Field::Generated, &loads)
+        .expect("the voices");
+    let [
+        round,
+        masts,
+        everyone,
+        ground,
+        spread,
+        cut,
+        masts_too,
+        ground_too,
+        spread_too,
+        joint,
+    ] = costs.as_slice()
+    else {
         panic!("one cost a load: {costs:?}");
     };
     // 354 sets and 120 Masts hear the calls, and the Stakes and Masts the murmurs.
@@ -263,6 +500,29 @@ fn a_short_voice_run_measures_every_part() {
         round.asked.cover_columns > 3 * 162 * 500,
         "every line of a place nobody hears: {round:?}"
     );
+    // The other way hears the same, and over whole blocks reads far less, but where no
+    // block may be stepped over.
+    for (one, other) in [
+        (masts, masts_too),
+        (ground, ground_too),
+        (spread, spread_too),
+    ] {
+        let told = |cost: &voices::Cost| (cost.asked.pairs, cost.asked.rows, cost.asked.made_way);
+        assert_eq!(told(one), told(other), "{one:?} {other:?}");
+    }
+    assert!(masts_too.asked.columns > masts.asked.columns);
+    assert!(
+        ground_too.asked.columns * 2 < ground.asked.columns,
+        "{ground_too:?}"
+    );
+    assert!(
+        spread_too.asked.columns * 2 < spread.asked.columns,
+        "{spread_too:?}"
+    );
+    // Placed to ask the most, they ask more than a corner has them ask.
+    assert!(joint.asked.columns > ground_too.asked.columns, "{joint:?}");
+    // What no line and no row costs is the least of it.
+    assert!(joint.no_rows_ns <= joint.lines_given_ns, "{joint:?}");
     // Cut, fewer are paired; and nothing that was heard goes unheard but the murmurs.
     assert!(cut.asked.pairs < spread.asked.pairs, "{cut:?}");
 }
