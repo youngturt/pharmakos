@@ -76,6 +76,7 @@ pub mod decision;
 pub mod error;
 pub mod full;
 pub mod g3;
+pub mod guards;
 pub mod heap;
 pub mod hosted;
 pub mod kinds;
