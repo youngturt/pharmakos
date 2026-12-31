@@ -298,6 +298,8 @@ const SCRIPTS: &[&str] = &[
     "condition_picker.gd",
     "credits.gd",
     "editor.gd",
+    "heard.gd",
+    "heard_shot.gd",
     "host_link.gd",
     "instance_log.gd",
     "last_sightings_shot.gd",
@@ -3367,6 +3369,8 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
         ("view_study.jsonl", "view_study/expected.keyframe.jsonl"),
         // M6's `tamp4b`: tampering as served (`tests/study_view.rs`).
         ("view_tamper.jsonl", "view_tamper/expected.keyframe.jsonl"),
+        // M8's `ears5`: heard gunfire as served (`tests/heard.rs`).
+        ("view_heard.jsonl", "view_heard/expected.keyframe.jsonl"),
         (
             "list_templates_guided.json",
             "list_templates_guided/expected.response.json",
@@ -3427,6 +3431,7 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
             "res://fixtures/view_half_seen.jsonl",
         ),
         ("scripts/pulse_shot.gd", "res://fixtures/view_pulse.jsonl"),
+        ("scripts/heard_shot.gd", "res://fixtures/view_heard.jsonl"),
         (
             "scripts/templates_shot.gd",
             "res://fixtures/list_templates_guided.json",

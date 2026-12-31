@@ -64,6 +64,7 @@ use pharmakos_proto::json::{self, Json};
 use crate::chunks;
 use crate::enums;
 use crate::error::BridgeError;
+use crate::heard::{self, ALONG, HeardPatch, check_listing};
 use crate::rig::Phase;
 
 /// How many columns of the map one cell of [`SeenCells`] is wide, on both axes (`gateway.proto`'s
@@ -849,6 +850,9 @@ pub struct Page {
     /// This page's part of the listing's remembered contacts, which the gateway pages after the
     /// entities and the model joins as it joins them.
     pub remembered: Vec<Remembered>,
+    /// This page's part of the listing's rows of what was heard, paged after the remembered
+    /// contacts and joined as they are.
+    pub heard: Vec<HeardPatch>,
     /// Which of the map's cells the viewer has seen, which a completing page alone says.
     pub seen_cells: Option<SeenCells>,
     /// Where to read from next.
@@ -913,10 +917,18 @@ pub fn read_status(footer: &Json) -> Result<Status, BridgeError> {
 /// drawn without it. Such a view draws everything as it stands, so a last report in one refuses the
 /// page as well.
 pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
+    decode_page_of(result, None)
+}
+
+/// [`decode_page`], of a page of a listing that began in the phase `began`, or of its first page:
+/// what a listing may hold goes by the phase it is of, not the one a later page is served in.
+fn decode_page_of(result: &Json, began: Option<Phase>) -> Result<Page, BridgeError> {
     let (body, footer) = split_footer(result);
-    let phase = match footer {
-        Some(footer) => Phase::of(read_status(&footer)?.phase),
-        None => Phase::Unknown,
+    let served = footer.map(|footer| read_status(&footer)).transpose()?;
+    let phase = match (began, served) {
+        (Some(began), _) => began,
+        (None, Some(status)) => Phase::of(status.phase),
+        (None, None) => Phase::Unknown,
     };
     let in_push = phase == Phase::Push;
     let response: GetViewResponse =
@@ -987,6 +999,8 @@ pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
             entity.id
         )));
     }
+    let heard = heard::read(&response.heard, in_push, test_switch == TestSwitch::On)
+        .map_err(BridgeError::Heard)?;
     let seen_cells = match &response.seen_cells {
         Some(_) if !response.complete => {
             return Err(BridgeError::View(
@@ -1001,6 +1015,7 @@ pub fn decode_page(result: &Json) -> Result<Page, BridgeError> {
         chunks: decoded,
         entities,
         remembered,
+        heard,
         seen_cells,
         next_cursor: response.next_cursor,
         complete: response.complete,
@@ -1753,6 +1768,12 @@ pub struct ViewModel {
     /// as the entities are.
     remembered: Vec<Remembered>,
     paging_remembered: Vec<Remembered>,
+    /// What the seat was told was heard, likewise.
+    heard: Vec<HeardPatch>,
+    paging_heard: Vec<HeardPatch>,
+    /// The phase the listing being paged began in: the gateway holds a listing as it stood then, and
+    /// its later pages' footers say the phase each was served in.
+    paging_phase: Option<Phase>,
     /// Drain calls so far: the drain queue's frame counter.
     drains: u64,
 }
@@ -1794,6 +1815,9 @@ impl ViewModel {
             paging: Vec::new(),
             remembered: Vec::new(),
             paging_remembered: Vec::new(),
+            heard: Vec::new(),
+            paging_heard: Vec::new(),
+            paging_phase: None,
             drains: 0,
         })
     }
@@ -1822,6 +1846,35 @@ impl ViewModel {
         &self.remembered
     }
 
+    /// What the seat was told was heard, in the last complete view, in the order sent.
+    #[must_use]
+    pub fn heard(&self) -> &[HeardPatch] {
+        &self.heard
+    }
+
+    /// The square of the map ([`crate::heard::Patch`]) the column `at` is in, along x and up y, or
+    /// `None` off the map.
+    #[must_use]
+    pub fn heard_square(&self, at: [i64; 2]) -> Option<[usize; 2]> {
+        let [x, y] = at;
+        let [across, down] = self.columns().map(i64::from);
+        // The first square that ends past the column, each a sixteenth of the side.
+        let along = |at: i64, side: i64| {
+            (0..ALONG)
+                .zip(1_i64..)
+                .find(|(_, end)| (0..side).contains(&at) && at * 16 < end * side)
+                .map(|(square, _)| square)
+        };
+        Some([along(x, across)?, along(y, down)?])
+    }
+
+    /// The map's columns along x and along y.
+    #[must_use]
+    pub const fn columns(&self) -> [u32; 2] {
+        let [x, y, _] = self.extent;
+        [x, y]
+    }
+
     /// A new listing begins (a keyframe, or the first page after a completing one): the
     /// entities joined from a listing that did not complete are dropped, so no page of it is
     /// mistaken for this one's. The rig, which asks every page, says when ([`crate::rig::Answer`]'s
@@ -1829,6 +1882,18 @@ impl ViewModel {
     pub fn begin_listing(&mut self) {
         self.paging.clear();
         self.paging_remembered.clear();
+        self.paging_heard.clear();
+        self.paging_phase = None;
+    }
+
+    /// Reads one `get_view` result, the footer included, as the next page of the listing being
+    /// paged, or as the first of another.
+    ///
+    /// # Errors
+    ///
+    /// As [`decode_page`].
+    pub fn decode(&self, result: &Json) -> Result<Page, BridgeError> {
+        decode_page_of(result, self.paging_phase)
     }
 
     /// How many chunks this client holds.
@@ -2031,6 +2096,7 @@ impl ViewModel {
         if page.complete {
             self.each_contact_once(&page)?;
         }
+        check_listing(self.paging_heard.iter().chain(&page.heard)).map_err(BridgeError::Heard)?;
         let chunks = page.chunks.len();
         for chunk in page.chunks {
             if self.held.get(&chunk.origin) != Some(&chunk.materials) {
@@ -2042,9 +2108,12 @@ impl ViewModel {
         let mut grid_changed = false;
         self.paging.extend(page.entities);
         self.paging_remembered.extend(page.remembered);
+        self.paging_heard.extend(page.heard);
+        self.paging_phase = (!page.complete).then_some(page.phase);
         if page.complete {
             self.entities = std::mem::take(&mut self.paging);
             self.remembered = std::mem::take(&mut self.paging_remembered);
+            self.heard = std::mem::take(&mut self.paging_heard);
             let outside = self.map.as_ref().is_some_and(|map| {
                 self.changed
                     .iter()
@@ -4049,6 +4118,149 @@ mod tests {
                     }
                 }
                 Err(BridgeError::View(_) | BridgeError::Schema { .. }) => refused += 1,
+                Err(other) => panic!("case {case}: an error of another kind: {other:?}"),
+            }
+        }
+        assert!(read > 0 && refused > 0, "read {read}, refused {refused}");
+    }
+
+    /// The pages of `godot/fixtures/view_heard.jsonl`, the gateway's own, each with nothing in it
+    /// but what was heard.
+    fn all_heard() -> Vec<Json> {
+        include_str!("../../../godot/fixtures/view_heard.jsonl")
+            .lines()
+            .map(|line| {
+                let Json::Object(mut entries) = json::read(line).expect("the gateway's page")
+                else {
+                    panic!("a page is an object");
+                };
+                entries.retain(|(key, _)| {
+                    !["entities", "remembered", "seen_cells"].contains(&key.as_str())
+                });
+                Json::Object(entries)
+            })
+            .collect()
+    }
+
+    /// `page` with its rows of what was heard cut to those `kept` takes, completing or not.
+    fn with_rows(page: &Json, kept: std::ops::Range<usize>, complete: bool) -> Json {
+        let Json::Object(mut entries) = page.clone() else {
+            panic!("a page is an object");
+        };
+        for (key, value) in &mut entries {
+            match (key.as_str(), value) {
+                ("heard", Json::Array(rows)) => {
+                    *rows = rows.get(kept.clone()).expect("so many rows").to_vec();
+                }
+                ("complete", value) => *value = Json::Bool(complete),
+                _ => {}
+            }
+        }
+        Json::Object(entries)
+    }
+
+    /// What was heard is joined over a listing's pages and replaced whole, as the remembered
+    /// contacts are, and a listing that tells one patch twice is refused with nothing stored.
+    #[test]
+    fn what_was_heard_is_joined_over_the_pages() {
+        let page = all_heard().pop().expect("the last page, a Push's");
+        let whole = decode_page(&page).expect("it decodes").heard;
+        assert_eq!(whole.len(), 5);
+        let mut model = ViewModel::new(params(), budget(), EXTENT).expect("the committed extent");
+        model
+            .apply(decode_page(&result(&[([0, 0, 0], floor(4, 2))], true)).expect("keyframe"))
+            .expect("applies");
+        let part = |rows, complete| decode_page(&with_rows(&page, rows, complete)).expect("a page");
+        model.begin_listing();
+        model.apply(part(0..2, false)).expect("applies");
+        assert!(model.heard().is_empty(), "the old list stands while paging");
+        model.apply(part(2..5, true)).expect("applies");
+        assert_eq!(model.heard(), whole, "joined, in order");
+
+        model.begin_listing();
+        model.apply(part(0..2, false)).expect("applies");
+        let mut twice = part(1..5, true);
+        twice.chunks = decode_page(&result(&[([32, 0, 0], floor(4, 2))], true))
+            .expect("a chunk")
+            .chunks;
+        assert_eq!(
+            model.apply(twice).expect_err("one told twice"),
+            BridgeError::Heard(heard::HeardError::Twice)
+        );
+        assert_eq!(model.heard(), whole, "the old list stands");
+        assert_eq!(model.held(), 1, "and the page's chunk was not taken");
+        model.begin_listing();
+        model.apply(part(0..0, true)).expect("applies");
+        assert!(model.heard().is_empty(), "a list is the whole of it");
+    }
+
+    /// A Push that ends between the pages of a held listing: its later page is of that Push, whatever
+    /// phase it was served in, and the next listing goes by its own.
+    #[test]
+    fn a_listing_is_of_the_phase_it_began_in() {
+        let page = all_heard().pop().expect("the last page, a Push's");
+        let served = |rows, complete, phase: &str| {
+            let mut page = with_rows(&page, rows, complete);
+            let Json::Object(entries) = &mut page else {
+                panic!("a page is an object");
+            };
+            for (key, value) in entries {
+                if let ("_status", Json::Object(footer)) = (key.as_str(), value) {
+                    footer.retain(|(key, _)| key != "phase");
+                    footer.push(("phase".to_owned(), Json::String(phase.to_owned())));
+                }
+            }
+            page
+        };
+        let mut model = ViewModel::new(params(), budget(), EXTENT).expect("the committed extent");
+        model
+            .apply(decode_page(&result(&[([0, 0, 0], floor(4, 2))], true)).expect("keyframe"))
+            .expect("applies");
+        let first = model.decode(&served(0..1, false, "push")).expect("a page");
+        model.apply(first).expect("applies");
+        let second = served(1..5, true, "recap");
+        assert_eq!(
+            decode_page(&second).expect_err("by itself it is of a recap"),
+            BridgeError::Heard(heard::HeardError::NowOutsideAPush)
+        );
+        let second = model.decode(&second).expect("the held listing's");
+        let applied = model.apply(second).expect("applies");
+        assert!(applied.complete && applied.phase == Phase::Push);
+        assert_eq!(model.heard().len(), 5);
+        assert_eq!(
+            model
+                .decode(&served(0..5, true, "recap"))
+                .expect_err("another listing"),
+            BridgeError::Heard(heard::HeardError::NowOutsideAPush)
+        );
+    }
+
+    /// What was heard under damage: only the typed error escapes, and a row that is read has
+    /// a square, a "now" in a Push alone and `unreported` with the test switch on alone.
+    #[test]
+    fn only_the_typed_error_escapes_what_was_heard() {
+        let pages = all_heard();
+        let (mut read, mut refused) = (0_u64, 0_u64);
+        for case in 0..DAMAGE_CASES {
+            let mut rng = Rng::new(case);
+            let whole = pages.get(rng.below(pages.len())).expect("a page");
+            let mut at = rng.below(nodes(whole));
+            let damaged = damage(whole, &mut at, &mut rng);
+            let mut model = ViewModel::new(params(), budget(), EXTENT).expect("an extent");
+            let applied = decode_page(&damaged).and_then(|page| {
+                let in_push = page.phase == Phase::Push;
+                let on = page.test_switch == TestSwitch::On;
+                for row in &page.heard {
+                    assert!(row.patch.covers().any(|held| held), "case {case}");
+                    assert!(in_push || !row.now, "case {case}: {row:?}");
+                    assert!(in_push && on || !row.unreported, "case {case}: {row:?}");
+                }
+                model.apply(page)
+            });
+            match applied {
+                Ok(_) => read += 1,
+                Err(BridgeError::Heard(_)) => refused += 1,
+                Err(BridgeError::View(_) | BridgeError::Schema { .. }) => {}
                 Err(other) => panic!("case {case}: an error of another kind: {other:?}"),
             }
         }

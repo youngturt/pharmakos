@@ -1,8 +1,9 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scripts/vista.gd" id="1_vista"]
 [ext_resource type="Script" path="res://scripts/camera_rig.gd" id="2_rig"]
 [ext_resource type="Script" path="res://scripts/veil.gd" id="3_veil"]
+[ext_resource type="Script" path="res://scripts/heard.gd" id="4_heard"]
 
 ; PLACEHOLDER: the Pall's sky, ambient and glow values below — OWNER, at S6's art pass.
 [sub_resource type="Environment" id="Environment_pall"]
@@ -13,6 +14,13 @@ ambient_light_color = Color(0.5, 0.47, 0.44, 1)
 ambient_light_energy = 0.6
 glow_enabled = true
 glow_intensity = 0.6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_words"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.1, 0.1, 0.11, 0.88)
 
 [node name="Vista" type="Node3D"]
 script = ExtResource("1_vista")
@@ -27,6 +35,19 @@ script = ExtResource("3_veil")
 [node name="Ash" type="Decal" parent="Veil"]
 
 [node name="Motes" type="Node3D" parent="Veil"]
+
+[node name="Heard" type="Node3D" parent="."]
+script = ExtResource("4_heard")
+
+[node name="Told" type="Decal" parent="Heard"]
+
+[node name="Untold" type="Decal" parent="Heard"]
+
+[node name="Over" type="CanvasLayer" parent="Heard"]
+
+[node name="Words" type="Label" parent="Heard/Over"]
+mouse_filter = 2
+theme_override_styles/normal = SubResource("StyleBoxFlat_words")
 
 [node name="CameraRig" type="Node3D" parent="."]
 script = ExtResource("2_rig")
