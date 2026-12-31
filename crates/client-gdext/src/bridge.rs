@@ -927,7 +927,7 @@ impl PharmakosBridge {
             if applied.is_none()
                 && let Some(rig) = self.rig.as_mut()
             {
-                let _ = self.panics.guard("watch_receive", || rig.view_refused());
+                let _ = self.panics.guard("watch_receive", || rig.view_unread());
             }
             report.set(
                 &"view".to_variant(),
@@ -2630,6 +2630,21 @@ impl PharmakosBridge {
         report
     }
 
+    /// `now`, how many of the patches the seat was told of are heard now, for the watch check's report alone:
+    /// the player is told no count.
+    #[func]
+    fn view_heard_now(&self) -> VarDictionary {
+        let mut report = VarDictionary::new();
+        if let Some(model) = self.view.as_ref() {
+            let now = model
+                .heard()
+                .iter()
+                .filter(|row| row.now && !row.unreported);
+            report.set(&"now".to_variant(), &count_of(now.count()));
+        }
+        report
+    }
+
     /// What the view says was heard over the column `x`, `y` of the map (sim axes; M8's `ears5`),
     /// for the words under the cursor: `told`, and `unreported` with the test switch on, each only
     /// where there is one, as its `kind`, `strength` and `step` in the wire's words and whether it is
@@ -2727,7 +2742,7 @@ impl PharmakosBridge {
             return None;
         };
         let outcome = self.panics.guard("view_apply", || {
-            let page = view::decode_page(result)?;
+            let page = model.decode(result)?;
             model.apply(page)
         });
         let applied: Applied = match outcome {
@@ -2751,6 +2766,10 @@ impl PharmakosBridge {
             let hearing = self.hearing();
             let _ = self.panics.guard("sound_view", || {
                 self.ear.view(model.entities(), hearing);
+                if applied.phase != Phase::Push {
+                    self.ear.gunfire_over();
+                    return;
+                }
                 let ground = |x, y| model.ground_at(x, y);
                 self.ear
                     .gunfire(model.heard(), model.columns(), ground, hearing);
@@ -2791,6 +2810,9 @@ impl PharmakosBridge {
         }
         if let Some(rig) = self.rig.as_mut() {
             rig.view_told(applied.test_switch);
+            if applied.complete {
+                rig.view_read();
+            }
         }
         if applied.complete {
             let mut entities = VarArray::new();
@@ -2855,6 +2877,8 @@ fn rig_state(rig: &Rig, pending: usize) -> VarDictionary {
         state.set(&"zero_cause".to_variant(), &cause.to_variant());
     }
     state.set(&"view_held".to_variant(), &rig.view_held().to_variant());
+    let unread = rig.is_view_unread();
+    state.set(&"view_unread".to_variant(), &unread.to_variant());
     state.set(&"speed".to_variant(), &i64::from(rig.speed()).to_variant());
     state.set(&"skipping".to_variant(), &rig.skipping().to_variant());
     state.set(&"all_ready".to_variant(), &rig.all_ready().to_variant());

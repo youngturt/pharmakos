@@ -36,8 +36,9 @@ const PATCH_BYTES: usize = 32;
 /// (`sensing.seat_ear_room` and `unit_ear_room`; `tests/heard.rs` holds the two sums equal).
 pub const MOST_TOLD: usize = 144;
 
-/// The most `unreported` rows a listing may carry: the ears of a thousand of the seat's units, each
-/// full (`sensing.unit_ear_room`). The switch is a test's, and this only bounds what is held.
+/// The most `unreported` rows a listing may carry. A match holds at most 300 units, each hearing 16
+/// patches (`sensing.unit_ear_room`), and some 41 groups of 64 (`sensing.group_ear_room`): 7,424, and
+/// this is twice that and more. The switch is a test's, and this only bounds what is held.
 pub const MOST_UNREPORTED: usize = 16_000;
 
 /// Why a page's rows of what was heard are refused, and the page with them.
@@ -341,7 +342,8 @@ pub fn check_listing<'a>(
 /// Those of `rows`, a complete view's, that begin to be heard now: told, heard in the last ten
 /// seconds, and neither so in the view `before` nor in the place of one that was. A patch of
 /// `before` that no row of `rows` is any longer has narrowed, or moved with the commander's own
-/// hearing, into the row that shares a square with it.
+/// hearing, into the row that shares a square with it. So a new noise that begins beside one that ends,
+/// in the same view, is silent: the two cannot be told apart by what is sent.
 #[must_use]
 pub fn begun<'a>(before: &[HeardPatch], rows: &'a [HeardPatch]) -> Vec<&'a HeardPatch> {
     let is_now = |row: &&HeardPatch| row.now && !row.unreported;
@@ -577,7 +579,7 @@ mod tests {
         );
         let quiet = aged(&[1, 2, 3, 4], AgeStep::Fresh);
         assert!(begins(&[broad], &[quiet]).is_empty(), "it stopped");
-        assert!(begins(&[], &[quiet]).is_empty(), "told late");
+        assert!(begins(&[], &[quiet]).is_empty(), "over ten seconds ago");
         assert_eq!(
             begins(&[quiet], &[broad]),
             [broad.patch],

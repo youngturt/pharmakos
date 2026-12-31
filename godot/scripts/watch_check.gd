@@ -46,7 +46,7 @@
 #     seat's own base, which the live view must show); the shots it took are said, sights
 #     apart from drifts. It is switched off at the recap and then answers no shot;
 #   * THE SOUNDS (the watch pass's W3, decisions-log item 282): the live client's bank holds the
-#     ten sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
+#     eleven sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
 #     this seat's feed and view are drained and said by sound, every one names a sound of the
 #     bank, and every kind the ear hears that the feed placed was heard as its sound;
 #   * THE WIZARD, for every template `list_templates` lists (generic: no template is named
@@ -271,6 +271,11 @@ var _asked_refusals := 0
 var _events := 0
 ## The feed's rows told at a place, counted by kind, since the director's leg began.
 var _placed := {}
+## Heard gunfire through round 1's Push: the views counted, the rows heard now in them, and how many
+## views held one.
+var _heard_views := 0
+var _now_rows := 0
+var _now_views := 0
 ## The captions the feed sent, the last one sent of each kind, and the ones the narrator put
 ## on screen (the watch pass's W4).
 var _captions_sent := 0
@@ -499,7 +504,7 @@ func _run() -> void:
 	vista.bridge.director_switch(false)
 	print("[watch-check] the director through the Push: %d drift(s), %d sight(s); the feed's placed rows by kind: %s" % [shots["drift"], shots["sight"], _placed])
 	print("[watch-check] the sounds heard through the Push, by sound: %s (not played: %s)" % [heard, vista.bridge.sound_unheard()])
-	if not _heard_drawn():
+	if not _heard_drawn(heard):
 		_finish()
 		return
 	print("[watch-check] the captions through the Push: %d sent, shown: %s (not shown: %s)" % [_captions_sent, _captions_shown.keys(), vista.bridge.narrator_unshown()])
@@ -2567,6 +2572,11 @@ func _director_shots(shots: Dictionary) -> bool:
 ## Drains the cues the bridge heard this frame and counts them in `heard`, by sound. Always
 ## true, so it can stand beside a wait's own condition.
 func _heard_cues(heard: Dictionary) -> bool:
+	if vista.heard().views() != _heard_views:
+		_heard_views = vista.heard().views()
+		var now := int(vista.bridge.view_heard_now().get("now", 0))
+		_now_rows += now
+		_now_views += int(now > 0)
 	for cue in vista.bridge.sound_cues():
 		var sound := String(cue["sound"])
 		heard[sound] = int(heard.get(sound, 0)) + 1
@@ -2575,8 +2585,9 @@ func _heard_cues(heard: Dictionary) -> bool:
 
 ## **What the live host says was heard is drawn** (M8's `ears5`): every complete view hands over a look
 ## for each of the map's squares, and a square with one has words, "unconfirmed", and one without has
-## none. A Push in which nobody hears a gun has none drawn, and says so here.
-func _heard_drawn() -> bool:
+## none. A Push in which nobody hears a gun has none drawn, and passes: what was seen is said here, the
+## rows heard now over the Push's views and the thuds among the sounds `heard` in it.
+func _heard_drawn(heard: Dictionary) -> bool:
 	var looks: PackedByteArray = vista.heard().looks(false)
 	var extent: Vector3i = vista.bridge.view_extent()
 	var said := 0
@@ -2586,7 +2597,7 @@ func _heard_drawn() -> bool:
 		var words: String = vista.heard().words_at(vista.bridge, column.x, column.y)
 		said += int(words != "")
 		wrong += int((words != "") != (looks[square] != 0) or (words != "" and not words.contains("unconfirmed")))
-	print("[watch-check] heard gunfire as the live views sent it: %d of %d squares washed and said" % [said, looks.size()])
+	print("[watch-check] heard gunfire as the live views sent it: %d of %d squares washed and said as the Push closed; through it %d row(s) heard now in %d view(s), %d thud(s)%s" % [said, looks.size(), _now_rows, _now_views, int(heard.get("thud", 0)), "" if _now_rows > 0 else ": NO gunfire was heard, so none was checked"])
 	if looks.size() != 256 or wrong != 0:
 		_failures.append("the live views' heard gunfire is drawn on %d squares, %d of them not as said" % [looks.size(), wrong])
 		return false

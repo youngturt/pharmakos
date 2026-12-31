@@ -538,6 +538,7 @@ const TEXT := {
 	"lobby_zero_closed_on": "The Lull ran out, and the connection closed on telling the gateway so (code {detail}).",
 	"lobby_zero_timed_out": "The Lull ran out, and no answer came in time to telling the gateway so.",
 	"lobby_view_held": "The map's last answer was too big for this client to read, so the map will not refresh until the next phase.",
+	"lobby_view_unread": "The map's last update could not be read, so the map stands still. Asking for it again.",
 	"link_gave_up": "The {link} connection was given up after {attempts} attempts in a row, none of which stayed up; the last close was code {code}.",
 	# The same, when the last close carried no code: the connection was lost, not closed.
 	"link_gave_up_lost": "The {link} connection was given up after {attempts} attempts in a row, none of which stayed up; the last time, the connection was lost with no close.",
@@ -685,7 +686,7 @@ const TEXT := {
 	"heard_fresh": "Heard less than a minute ago.",
 	"heard_a_minute": "Heard a minute ago or more.",
 	"heard_three_minutes": "Heard three minutes ago or more.",
-	"heard_older": "Heard longer ago.",
+	"heard_older": "Heard well over three minutes ago.",
 	"hand_work": "{title}: {left}",
 	"holdfast_grade_unkeyed": "Unkeyed",
 	"holdfast_grade_vouched": "Vouched",

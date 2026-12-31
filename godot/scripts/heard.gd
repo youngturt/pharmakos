@@ -18,11 +18,11 @@ const Strings := preload("res://scripts/strings.gd")
 
 ## The wash's colour, and how much of it is laid on a square at each look the bridge names, in its
 ## order: heard in the last ten seconds, then the four steps of age. The line along a wash's edge
-## takes the second of the two shares.
+## does not fade: on ground in sight the oldest wash is told by it.
 ## PLACEHOLDER: the wash over heard gunfire, its colour and its shares by age — owner, at S4's stage demo.
 const WASH_COLOUR := Color(0.36, 0.44, 0.98)
 const WASH_SHARE := [0.0, 0.42, 0.30, 0.21, 0.15, 0.11]
-const EDGE_SHARE := [0.0, 0.95, 0.70, 0.48, 0.35, 0.25]
+const EDGE_SHARE := 0.95
 ## What the seat was not told: white stripes, at the shares a wash of the same look has.
 const UNTOLD_COLOUR := Color(1.0, 1.0, 1.0)
 ## How many squares the map is cut into along each side, how many pixels of the picture one takes on
@@ -35,6 +35,8 @@ const STRIPE := 3
 const STRIPE_EVERY := 8
 ## A decal fades towards its top and bottom by this power of the way there; near nothing, it does not.
 const NO_FADE := 0.00001
+## A wash stops this far inside the map's sides, in voxels: the walls there lie on them, and take none.
+const MARGIN := 0.25
 ## The words stand this far from the cursor, in pixels.
 const WORDS_OFFSET := Vector2(18.0, 14.0)
 
@@ -44,6 +46,9 @@ const WORDS_OFFSET := Vector2(18.0, 14.0)
 
 ## Each decal's looks as last drawn, a byte a square.
 var _drawn := {}
+## How many whole views were taken, and all that the words under the cursor went by as last looked for.
+var _views := 0
+var _pointed := []
 
 
 func _ready() -> void:
@@ -58,6 +63,7 @@ func _ready() -> void:
 
 ## Draws what a complete view says was heard, `sent` as the bridge hands it over.
 func take(sent: Dictionary, extent: Vector3i) -> void:
+	_views += 1
 	_draw(_told, sent["told"], sent["layer"], extent, WASH_COLOUR, false)
 	_draw(_untold, sent["unreported"], sent["layer"], extent, UNTOLD_COLOUR, true)
 
@@ -72,7 +78,7 @@ func _draw(decal: Decal, looks: PackedByteArray, ground_layer: int, extent: Vect
 	if not decal.visible:
 		return
 	decal.cull_mask = ground_layer
-	decal.size = Vector3(extent.x, extent.y + 2, extent.z)
+	decal.size = Vector3(extent.x - 2.0 * MARGIN, extent.y + 2, extent.z - 2.0 * MARGIN)
 	decal.position = Vector3(extent) * 0.5
 	# A decal takes a new picture when it is set and not when it is updated.
 	decal.texture_albedo = ImageTexture.create_from_image(picture(looks, colour, striped))
@@ -96,7 +102,7 @@ static func picture(looks: PackedByteArray, colour: Color, striped: bool) -> Ima
 		var row := floori(float(square) / ALONG)
 		var corner := Vector2i(column, row) * PIXELS
 		image.blit_rect(fills[look], Rect2i(0, 0, PIXELS, PIXELS), corner)
-		var line := Color(colour, EDGE_SHARE[look])
+		var line := Color(colour, EDGE_SHARE)
 		var far := PIXELS - EDGE
 		if column == 0 or looks[square - 1] != look:
 			image.fill_rect(Rect2i(corner, Vector2i(EDGE, PIXELS)), line)
@@ -122,12 +128,18 @@ static func _fill(colour: Color, striped: bool) -> Image:
 
 
 ## Says what was heard over the ground under the cursor, beside it, or nothing where the cursor is on
-## a control, off the map, or over ground nothing was heard from.
+## a control, off the map, or over ground nothing was heard from. The ground is looked for again only
+## where the cursor, what it is on, the camera or the view has changed.
 func point(vista: Node3D, camera: Camera3D) -> void:
 	var said := ""
 	var viewport := get_viewport()
 	var cursor := viewport.get_mouse_position()
-	if (_told.visible or _untold.visible) and viewport.gui_get_hovered_control() == null and viewport.get_visible_rect().has_point(cursor):
+	var control := viewport.gui_get_hovered_control()
+	var by := [_views, cursor, control != null, viewport.get_visible_rect(), camera.global_transform, camera.fov]
+	if by == _pointed:
+		return
+	_pointed = by
+	if (_told.visible or _untold.visible) and control == null and viewport.get_visible_rect().has_point(cursor):
 		var ground: Dictionary = vista.ground_under(camera.project_ray_origin(cursor), camera.project_ray_normal(cursor))
 		if ground["hit"]:
 			said = words_at(vista.bridge, floori(ground["at"].x), floori(ground["at"].z))
@@ -159,6 +171,11 @@ static func words_at(bridge: Node, x: int, y: int) -> String:
 ## The looks drawn, for a check: a byte a square, of what the seat was told or was not.
 func looks(unreported: bool) -> PackedByteArray:
 	return _drawn.get(_untold if unreported else _told, PackedByteArray())
+
+
+## How many whole views were taken, for a check.
+func views() -> int:
+	return _views
 
 
 ## The words on screen, for a check; empty for none.

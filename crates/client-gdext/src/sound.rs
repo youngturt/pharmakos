@@ -18,7 +18,8 @@
 //! there, which the view draws at its last report; news brought home is one [`KNOCK`] at the Stake
 //! it was told at, whatever it tells (M7's `sense4-news`). Gunfire that nobody sees is one [`THUD`]
 //! as it begins to be heard, from the middle of the patch the gateway sent (M8's `ears5`), and none
-//! where it is told later. It hears while the match is in a Push and is not
+//! for what was last heard over ten seconds before, which the gateway no longer marks as heard now.
+//! It hears while the match is in a Push and is not
 //! skipping; otherwise it still remembers what it is sent, so nothing it missed is played later
 //! as a burst. A row heard once in a Push is never heard again (a feed read again from its start
 //! after a refusal sends the same rows), a structure going up is heard once in a match, and after
@@ -128,7 +129,8 @@ pub struct Ear {
     /// The entities of the last complete view, by id, or `None` when the next complete view is
     /// only to be remembered.
     seen: Option<BTreeMap<String, Seen>>,
-    /// The patches of the last complete view, or `None` as `seen` is.
+    /// The patches of the last complete view, or `None` as `seen` is, and until a Push's first view:
+    /// no time passes in a Lull, so that view still marks the last Push's gunfire as heard now.
     heard: Option<Vec<HeardPatch>>,
     /// The structures going up already heard in this match, by id.
     heard_ids: BTreeSet<String>,
@@ -218,7 +220,7 @@ impl Ear {
         }
     }
 
-    /// What a complete view says was heard, on a map `extent` columns along x and y, `ground`
+    /// What a complete view of a Push says was heard, on a map `extent` columns along x and y, `ground`
     /// saying how high the ground of a column stands: when `hearing`, one [`THUD`] for each patch
     /// that begins to be heard now ([`begun`]). One over no ground this client holds is counted.
     /// Whether hearing or not, the rows are remembered; after [`Ear::rebase`] they only are.
@@ -248,9 +250,16 @@ impl Ear {
         self.heard = None;
     }
 
-    /// A Push began: the rows heard are forgotten, so a row of this Push is heard once.
+    /// A complete view of no Push came: the next Push's first is only remembered.
+    pub fn gunfire_over(&mut self) {
+        self.heard = None;
+    }
+
+    /// A Push began: the rows heard are forgotten, so a row of this Push is heard once, and so is the
+    /// last Push's gunfire ([`Ear::gunfire_over`]).
     pub fn push_began(&mut self) {
         self.rows_heard.clear();
+        self.gunfire_over();
     }
 
     /// A new match: everything is forgotten but the counts.
@@ -454,12 +463,18 @@ mod tests {
         assert!(hears(&mut ear, &[], true).is_empty());
         ear.rebase();
         assert!(hears(&mut ear, &[far], true).is_empty(), "a keyframe");
+        for ends in [Ear::push_began, Ear::gunfire_over] {
+            assert!(hears(&mut ear, &[], true).is_empty());
+            ends(&mut ear);
+            assert!(hears(&mut ear, &[far], true).is_empty(), "the last Push's");
+        }
         assert!(hears(&mut ear, &[far, now(&[15])], true).is_empty());
         assert_eq!(ear.unheard().no_ground, 1);
     }
 
-    /// Gunfire told of later than it was heard, and what the seat was not told, make no sound: not
-    /// from the view's patch and not from the feed's line.
+    /// Gunfire last heard over ten seconds before it is told, and what the seat was not told, make no
+    /// sound; told within the ten seconds, by whoever brings it, the row is marked as heard now and
+    /// thuds. The feed's line makes none, late or not: the view's patch is what is played.
     #[test]
     fn late_gunfire_makes_no_sound() {
         let mut ear = Ear::default();
@@ -479,6 +494,8 @@ mod tests {
             ear.rows(&[line], true);
         }
         assert!(ear.drain().is_empty(), "words only");
+        ear.gunfire(&[late, untold, now(&[0])], [384, 384], |_, _| Some(1), true);
+        assert_eq!(sounds(&mut ear), [(THUD, [12, 12, 1])], "in time");
     }
 
     #[test]

@@ -972,6 +972,15 @@ struct Due {
     feed: bool,
 }
 
+/// How the bridge fared with the last view.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LastView {
+    /// It read a whole one, or none came yet.
+    Read,
+    /// It could not read a page of it.
+    Unread,
+}
+
 /// The reads the seat connection owes the panel, beside the view and the feed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 struct Reads {
@@ -1143,6 +1152,8 @@ pub struct Rig {
     zero_refusal: Option<(&'static str, String)>,
     /// How many `get_view` pages this client refused after the gateway served them.
     view_refusals: u32,
+    /// Whether the last view was one the bridge could not read ([`Rig::view_unread`]).
+    last_view: LastView,
     /// After a refused page: the wall time before which no keyframe is asked again.
     keyframe_not_before_us: u64,
     /// Seat calls left before the gateway's clock next moves.
@@ -1228,6 +1239,7 @@ impl Rig {
             zero_refusals: 0,
             zero_refusal: None,
             view_refusals: 0,
+            last_view: LastView::Read,
             keyframe_not_before_us: 0,
             seat_calls_left: SEAT_CALLS_PER_REFILL,
             clock_reports: ClockReports::Unsent,
@@ -2048,6 +2060,24 @@ impl Rig {
         self.due.keyframe = true;
         self.view_paging = None;
         self.keyframe_not_before_us = self.timing.now_us().saturating_add(KEEPALIVE_US);
+    }
+
+    /// The bridge could not read a page of the view ([`Rig::view_refused`]): the map stands still,
+    /// and the lobby says so until a whole view is read ([`Rig::view_read`]).
+    pub fn view_unread(&mut self) {
+        self.last_view = LastView::Unread;
+        self.view_refused();
+    }
+
+    /// The bridge read a whole view.
+    pub const fn view_read(&mut self) {
+        self.last_view = LastView::Read;
+    }
+
+    /// Whether the last view was one the bridge could not read, for the lobby's line.
+    #[must_use]
+    pub fn is_view_unread(&self) -> bool {
+        self.last_view == LastView::Unread
     }
 
     /// Settles a call on `link`, for `purpose`, that did not complete, whatever stopped it
@@ -3618,7 +3648,9 @@ mod tests {
             ),
         )
         .expect("reads");
-        rig.view_refused();
+        assert!(!rig.is_view_unread());
+        rig.view_unread();
+        assert!(rig.is_view_unread(), "said until one is read");
         assert_eq!(rig.view_refusals(), 1);
         assert!(!rig.view_settled());
         assert!(
