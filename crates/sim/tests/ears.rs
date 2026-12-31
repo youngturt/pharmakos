@@ -42,6 +42,8 @@ const FREE_FIRE: u8 = 3;
 const OFF: i32 = 40;
 /// Ticks enough for every gun of a fight to fire and every ear to have its turn.
 const A_WHILE: u32 = 40;
+/// Past a decision tick: a unit put at a Stake has told it by then.
+const ARRIVES: u32 = 6;
 
 fn rules() -> RulesTable {
     let path = default_rules_path().unwrap_or_else(|| PathBuf::from("rules/rules.v1.json"));
@@ -711,6 +713,183 @@ fn what_leaves_a_stake_does_not_make_strangers_of_its_guns() {
     );
 }
 
+/// A match with a fight in it, and where our commander stands to hear it.
+fn a_commander_out() -> (Runner, [i32; 2], (UnitId, [i32; 2])) {
+    let runner = pushing();
+    let at = far_field(runner.world());
+    let ours = runner.world().commander_of(OURS).expect("a commander");
+    (runner, at, (ours, [at[0] - OFF, at[1]]))
+}
+
+/// What a player may be told at once of what our seat heard.
+fn at_once(runner: &Runner) -> Vec<Heard> {
+    runner.world().seat_heard_with_commander(OURS)
+}
+
+#[test]
+fn what_the_commander_heard_itself_is_told_at_once() {
+    let (mut runner, at, out) = a_commander_out();
+    let mut one = [Fight::new(runner.world_mut(), (ONE, OTHER), at)];
+    fight(&mut runner, &mut one, &[out], A_WHILE, &mut Vec::new());
+    assert!(told(runner.world(), OURS).is_empty(), "it is out of touch");
+    let own = only(runner.world().unit_heard(out.0));
+    assert_eq!(only(&at_once(&runner)), own);
+    let home = column(at_stake(runner.world(), core(runner.world(), OURS)));
+    let home = [(out.0, home)];
+    fight(&mut runner, &mut [], &home, 2, &mut Vec::new());
+    only(told(runner.world(), OURS));
+    assert_eq!(at_once(&runner), told(runner.world(), OURS), "home");
+}
+
+/// However young the row, and however much of the same guns the commander hears
+/// itself after: what a group no cable joins handed it waits.
+#[test]
+fn what_a_group_handed_the_commander_is_not_told_at_once() {
+    let (mut runner, at, out) = a_commander_out();
+    let post = stake(runner.world_mut(), OURS, out.1, HOLD_FIRE);
+    let by = [(out.0, [out.1[0] + 2, out.1[1]])];
+    fight(&mut runner, &mut [], &by, 2, &mut Vec::new());
+    let mut one = [Fight::new(runner.world_mut(), (ONE, OTHER), at)];
+    for _ in 0..A_WHILE {
+        if !runner.world().beacon_heard(post).is_empty() {
+            break;
+        }
+        fight(&mut runner, &mut one, &by, 1, &mut Vec::new());
+    }
+    only(runner.world().beacon_heard(post));
+    assert!(at_once(&runner).is_empty(), "at the post");
+    let away = [(out.0, [at[0], at[1] - OFF])];
+    fight(&mut runner, &mut one, &away, 1, &mut Vec::new());
+    let handed = only(runner.world().unit_heard(out.0));
+    assert!(now(&runner) - handed.first < ROUND_TICKS, "{handed:?}");
+    assert!(at_once(&runner).is_empty(), "handed a moment ago");
+    fight(&mut runner, &mut one, &away, A_WHILE, &mut Vec::new());
+    let since = only(runner.world().unit_heard(out.0));
+    assert!(since.last > handed.last, "it heard them itself since");
+    assert!(at_once(&runner).is_empty(), "part of it was handed");
+    let save = Snapshot::capture(runner.world()).expect("between ticks");
+    let back = resumed(&save);
+    assert_eq!(back.world().state_hash(), runner.world().state_hash());
+    assert!(at_once(&back).is_empty(), "and it is so after a restore");
+    let again = Snapshot::capture(back.world()).expect("between ticks");
+    assert_eq!(again, save);
+}
+
+/// What its core hands a commander, the seat was told: what the commander hears of
+/// those guns itself is crossed with it at once. A Stake out of touch marks it all.
+#[test]
+fn what_the_seat_told_its_commander_does_not_keep_its_own_hearing_back() {
+    let (mut runner, at, out) = a_commander_out();
+    let post = stake(runner.world_mut(), OURS, [at[0], at[1] + OFF], HOLD_FIRE);
+    let mut one = [Fight::new(runner.world_mut(), (ONE, OTHER), at)];
+    fight(&mut runner, &mut one, &[out], A_WHILE, &mut Vec::new());
+    let home = column(at_stake(runner.world(), core(runner.world(), OURS)));
+    fight(
+        &mut runner,
+        &mut one,
+        &[(out.0, home)],
+        ARRIVES,
+        &mut Vec::new(),
+    );
+    let seats = only(told(runner.world(), OURS));
+    // It hears them again from another side.
+    let away = [(out.0, [at[0], at[1] - OFF])];
+    fight(&mut runner, &mut one, &away, 1, &mut Vec::new());
+    assert_eq!(only(&at_once(&runner)).patch, seats.patch, "handed alone");
+    fight(&mut runner, &mut one, &away, A_WHILE, &mut Vec::new());
+    let its = only(runner.world().unit_heard(out.0));
+    let both = only(&at_once(&runner));
+    assert_eq!(both.patch, seats.patch.crossed(its.patch));
+    assert_eq!(both.last, its.last, "and what it heard since");
+    assert!(its.last > only(told(runner.world(), OURS)).last);
+    assert!(
+        both.patch.count() < seats.patch.count(),
+        "it is told at once"
+    );
+    // Past a Stake that no cable joins to the core.
+    let by = [(out.0, [at[0], at[1] + OFF])];
+    fight(&mut runner, &mut one, &by, ARRIVES, &mut Vec::new());
+    assert!(!runner.world().beacon_heard(post).is_empty());
+    fight(&mut runner, &mut one, &away, A_WHILE, &mut Vec::new());
+    let its = only(runner.world().unit_heard(out.0));
+    let seats = only(told(runner.world(), OURS));
+    assert_ne!(seats.patch.crossed(its.patch), seats.patch, "it knows more");
+    assert_eq!(only(&at_once(&runner)), seats, "all of it waits");
+}
+
+/// A group out of touch fired from a square the seat was told of. Its commander learns
+/// so there, and the seat's row stays where it was: the seat has not been told.
+#[test]
+fn what_a_group_fired_takes_no_row_of_the_seats_away() {
+    let (mut runner, at, out) = a_commander_out();
+    let post = stake(runner.world_mut(), OURS, [at[0], at[1] + OFF], HOLD_FIRE);
+    let mut one = [Fight::new(runner.world_mut(), (OURS, ONE), at)];
+    fight(&mut runner, &mut one, &[out], A_WHILE, &mut Vec::new());
+    let home = column(at_stake(runner.world(), core(runner.world(), OURS)));
+    fight(
+        &mut runner,
+        &mut [],
+        &[(out.0, home)],
+        ARRIVES,
+        &mut Vec::new(),
+    );
+    let seats = only(told(runner.world(), OURS));
+    // The raider that fired tells the post, and then the commander passes it.
+    let beside = [at[0], at[1] + OFF];
+    let raider = (one[0].gun, beside);
+    fight(&mut runner, &mut [], &[raider], ARRIVES, &mut Vec::new());
+    assert!(runner.world().beacon_heard(post).is_empty(), "its own fire");
+    fight(
+        &mut runner,
+        &mut [],
+        &[raider, (out.0, beside)],
+        ARRIVES,
+        &mut Vec::new(),
+    );
+    fight(
+        &mut runner,
+        &mut [],
+        &[raider, out],
+        ARRIVES,
+        &mut Vec::new(),
+    );
+    assert_eq!(only(told(runner.world(), OURS)), seats);
+    assert_eq!(
+        only(&at_once(&runner)),
+        seats,
+        "it says nothing of the post"
+    );
+}
+
+#[test]
+fn guns_the_seat_and_its_commander_heard_are_told_as_one() {
+    let (mut runner, at, out) = a_commander_out();
+    let home = core(runner.world(), OURS);
+    let post = stake(runner.world_mut(), OURS, [at[0], at[1] - OFF], HOLD_FIRE);
+    join(runner.world_mut(), home, post);
+    let mut one = [Fight::new(runner.world_mut(), (ONE, OTHER), at)];
+    fight(&mut runner, &mut one, &[out], A_WHILE, &mut Vec::new());
+    let seats = only(told(runner.world(), OURS));
+    let its = only(runner.world().unit_heard(out.0));
+    let both = only(&at_once(&runner));
+    assert_eq!(both.patch, seats.patch.crossed(its.patch));
+    assert!(both.patch.count() < seats.patch.count().min(its.patch.count()));
+    assert!(both.patch.holds(square(runner.world(), at)));
+}
+
+#[test]
+fn our_own_gun_in_touch_is_not_told_for_the_commanders_hearing_it() {
+    let (mut runner, at, out) = a_commander_out();
+    let home = core(runner.world(), OURS);
+    let near = stake(runner.world_mut(), OURS, [at[0], at[1] + 6], HOLD_FIRE);
+    join(runner.world_mut(), home, near);
+    let mut one = [Fight::new(runner.world_mut(), (OURS, ONE), at)];
+    fight(&mut runner, &mut one, &[out], A_WHILE, &mut Vec::new());
+    only(runner.world().unit_heard(out.0));
+    assert!(told(runner.world(), OURS).is_empty());
+    assert!(at_once(&runner).is_empty(), "the seat knows its own gun");
+}
+
 #[test]
 fn a_dark_stake_hears_nothing() {
     let mut runner = pushing();
@@ -850,7 +1029,11 @@ fn what_was_heard_round_trips_and_is_hashed() {
     assert_eq!(back.world().state_hash(), hash);
     let again = Snapshot::capture(back.world()).expect("between ticks");
     assert_eq!(again, save, "saved again as it was");
-    let moved: [(&str, Change); 18] = [
+    let moved: [(&str, Change); 19] = [
+        ("what was handed to a unit", |s| {
+            let row = &mut s.ears.units[0].2[0];
+            row.11 = !row.11;
+        }),
         ("the next number", |s| s.ears.next += 1),
         ("a noise's first", |s| s.ears.board[0].2 -= 1),
         ("a noise's last", |s| s.ears.board[0].3 = s.tick),
@@ -909,7 +1092,11 @@ fn what_was_heard_round_trips_and_is_hashed() {
 #[test]
 fn a_restore_refuses_hearings_no_run_writes() {
     let (_, save, _) = a_full_save();
-    let broken: [(&str, Change); 29] = [
+    let broken: [(&str, Change); 31] = [
+        ("a group handed its own", |s| {
+            s.ears.groups[0].2[0].11 = true;
+        }),
+        ("a seat handed its own", |s| s.ears.seats[0].2[0].11 = true),
         ("a square twice", |s| {
             let row = s.ears.board[0];
             s.ears.board.push(row);

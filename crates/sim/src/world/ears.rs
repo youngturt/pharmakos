@@ -18,7 +18,10 @@
 
 use super::World;
 use crate::air::{Aerial, Floor, Gain, Loudness, Patch, Rose, Sound, Square};
-use crate::ears::{EarRooms, Fired, Heard, NoisesSpent, ROUND_TICKS, SoundKind, Sounding};
+use crate::ears::{
+    EarRooms, Fired, Heard, NoisesSpent, QUESTIONS_A_DECISION, ROUND_TICKS, Search, SoundKind,
+    Sounding, Weighing,
+};
 use crate::events::{Emission, EventKind};
 use crate::knowledge::{AssetId, AssetKind};
 use crate::math::fixed::Fx;
@@ -108,6 +111,20 @@ impl World {
         heard.map_err(|NoisesSpent| super::TickError::NoisesSpent)
     }
 
+    /// Decide the Survey scouts as the programs phase does, the work reported to `meter`,
+    /// which hears what of it is done for where guns were heard
+    /// ([`crate::seams::Meter::looking`]). For a measurement, on a copy of the world.
+    pub fn decide_scouts_again<M: crate::seams::Meter + ?Sized>(&mut self, meter: &M) {
+        crate::survey::decide_scouts(self, meter);
+    }
+
+    /// Have the Survey scouts look about as the programs phase does, and let go what they
+    /// hold at the tick's end. For a measurement, on a copy of the world.
+    pub fn look_about_again<M: crate::seams::Meter + ?Sized>(&mut self, meter: &M) {
+        crate::survey::sounds::look_about(self, meter);
+        self.let_claims_go();
+    }
+
     /// Put the tick's shots on the board, a square each, and on the list of each
     /// gun's holder.
     fn sound_the_shots(&mut self) -> Result<(), NoisesSpent> {
@@ -137,7 +154,7 @@ impl World {
     }
 
     /// The square `at` is in.
-    fn square_of(&self, at: [Fx; 3]) -> Option<Square> {
+    pub(crate) fn square_of(&self, at: [Fx; 3]) -> Option<Square> {
         let [x, y] = crate::targeting::column_of(at);
         self.rules
             .squares()
@@ -205,6 +222,45 @@ impl World {
             .map_or(&[], |(b, key)| blocks.rows_for(b, key))
     }
 
+    /// What a player may be told at once of what `seat` heard, for the gateway: the
+    /// seat's own rows, each noise crossed with what its commander heard itself in the
+    /// field, one row a noise, in the order of [`World::heard_by`]. A row any part of
+    /// which a group out of touch with the seat handed the commander waits for the
+    /// Push's close, and what the seat knows its own guns for is left out.
+    ///
+    /// The commander has no gun, so what it knows of its own side's fire is what Stakes
+    /// handed it: where a Stake was out of touch, that is news the seat waits for, and
+    /// it takes no row out here.
+    #[must_use]
+    pub fn seat_heard_with_commander(&self, seat: SeatId) -> Vec<Heard> {
+        let holder = Holder::Seat(seat);
+        let mut rows = self.heard_by(holder).to_vec();
+        let commander = self
+            .commander_of(seat)
+            .and_then(|unit| self.units.row_of(unit).ok())
+            .and_then(|row| self.holder_of_unit_row(row.index()))
+            .filter(|theirs| matches!(theirs, Holder::Unit(_)));
+        let Some(commander) = commander else {
+            return rows;
+        };
+        for heard in self.heard_by(commander).iter().filter(|row| !row.handed) {
+            match rows.binary_search_by_key(&heard.noise, |row| row.noise) {
+                Ok(at) => {
+                    if let Some(row) = rows.get_mut(at) {
+                        let both = row.merged(*heard);
+                        if !both.patch.is_empty() {
+                            *row = both;
+                        }
+                    }
+                }
+                Err(at) => rows.insert(at, *heard),
+            }
+        }
+        let own = self.own_fire(holder);
+        rows.retain(|row| !own.accounts_for(row));
+        rows
+    }
+
     /// What the holder that `beacon`'s Stake writes to heard: its seat where its group
     /// speaks for one, and otherwise the group.
     #[must_use]
@@ -228,9 +284,25 @@ impl World {
     }
 
     /// Write `heard` to `holder`, counting what made way where `counted`.
+    ///
+    /// The noise a scout is out to look at never makes way, and what a scout is done
+    /// with makes way after the rest: without either it would go home, be told the same
+    /// noise there and set out again, for as long as enough others were fresher.
     fn write_heard(&mut self, holder: Holder, heard: Heard, counted: bool) {
         let Some((b, key)) = self.ear_block(holder) else {
             return;
+        };
+        let scout = match holder {
+            Holder::Unit(row) if crate::survey::is_survey_scout(self, row) => Some(row),
+            _ => None,
+        };
+        let claim = scout.and_then(|row| self.ears.claim_of(row));
+        // A row it is handed is ranked by its age alone: its Stake knows that already.
+        let told_it = counted;
+        let stays = |row: &Heard| match row {
+            row if claim == Some(row.noise) => 2,
+            row if scout.is_some() && told_it && !row.looked.is_empty() => 1,
+            _ => 0,
         };
         let blocks = match holder {
             Holder::Seat(_) => &mut self.ears.seats,
@@ -238,7 +310,7 @@ impl World {
             Holder::Unit(_) => &mut self.ears.units,
         };
         blocks.claim(b, key);
-        if blocks.write(b, heard) && counted {
+        if blocks.write(b, heard, stays) && counted {
             self.ears_dropped = self.ears_dropped.saturating_add(1);
         }
     }
@@ -385,6 +457,8 @@ impl World {
                 first: noise.last,
                 last: noise.last,
                 told: now,
+                looked: Patch::EMPTY,
+                handed: false,
                 announced: false,
             };
             if own.accounts_for(&heard) {
@@ -445,6 +519,7 @@ impl World {
         for row in rows.iter().filter(|row| !own.accounts_for(row)) {
             let told = Heard {
                 told: now,
+                handed: false,
                 announced: false,
                 ..*row
             };
@@ -501,18 +576,22 @@ impl World {
     }
 
     /// Unit row `row`, leaving a Stake of `holder`'s, is handed what the group
-    /// heard, the freshest its room holds, and where the group's guns fired from.
+    /// heard, the freshest its room holds and with them the noise it is out to look at,
+    /// and where the group's guns fired from. Each is marked as handed where the group
+    /// speaks for no seat: what a seat's own Stakes hand, the seat was told.
     pub(super) fn hand_ears(&mut self, row: usize, holder: Holder) {
         let now = self.tick.raw();
         let mut moved = core::mem::take(&mut self.ears.moved);
         moved.clear();
         moved.extend_from_slice(self.heard_by(holder));
         let fired = self.own_fire(holder);
+        let out_of_touch = !matches!(holder, Holder::Seat(_));
         self.forget_ears(Holder::Unit(row));
         self.take_in_fire(Holder::Unit(row), &fired);
         for heard in &moved {
             let handed = Heard {
                 told: now,
+                handed: out_of_touch,
                 announced: false,
                 ..*heard
             };
@@ -543,6 +622,183 @@ impl World {
     pub(super) fn drop_unit_ears(&mut self, row: usize) {
         self.ears.units.claim(row, NO_KEY);
         self.ears.fired_units.claim(row, NO_KEY);
+        self.ears.set_claim(row, None);
+        self.ears.set_owing(row, false);
+        self.ears.set_search(row, &Search::default());
+    }
+
+    /// `holder` knows that the squares of `seen` have been looked at, in every row
+    /// that holds them.
+    pub(crate) fn looked_at(&mut self, holder: Holder, seen: Patch) {
+        let Some((b, key)) = self.ear_block(holder) else {
+            return;
+        };
+        let blocks = match holder {
+            Holder::Seat(_) => &mut self.ears.seats,
+            Holder::Group(_) => &mut self.ears.groups,
+            Holder::Unit(_) => &mut self.ears.units,
+        };
+        if blocks.rows_for(b, key).is_empty() {
+            return;
+        }
+        for row in blocks.rows_mut(b) {
+            row.looked = row.looked.joined(seen.crossed(row.patch));
+        }
+    }
+
+    /// `holder`'s row of `noise`.
+    pub(crate) fn heard_of(&self, holder: Holder, noise: u32) -> Option<&Heard> {
+        let rows = self.heard_by(holder);
+        let at = rows.binary_search_by_key(&noise, |row| row.noise).ok()?;
+        rows.get(at)
+    }
+
+    /// The number of the noise the scout in unit row `row` is out to look at.
+    pub(crate) fn sound_claimed(&self, row: usize) -> Option<u32> {
+        self.ears.claim_of(row)
+    }
+
+    /// The scout in unit row `row` is out to look at `noise`, or at none. One that is
+    /// out owes a cell from then on ([`World::owes_a_cell`]).
+    pub(crate) fn claim_sound(&mut self, row: usize, noise: Option<u32>) {
+        self.ears.set_claim(row, noise);
+        if noise.is_some() {
+            self.ears.set_owing(row, true);
+        }
+    }
+
+    /// Whether the scout in unit row `row` has gone to look since it last scanned a
+    /// cell.
+    pub(crate) fn owes_a_cell(&self, row: usize) -> bool {
+        self.ears.owes_a_cell(row)
+    }
+
+    /// The scout in unit row `row` scanned a cell. One it scans on its way to look is
+    /// not the one it owes.
+    pub(crate) fn scanned_a_cell(&mut self, row: usize) {
+        if self.ears.claim_of(row).is_none() {
+            self.ears.set_owing(row, false);
+        }
+    }
+
+    /// The rows whose turn it is to ask the way to where guns were heard, one scout's
+    /// question each: [`QUESTIONS_A_DECISION`] places are dealt to the seats the match
+    /// began with as the look round's are ([`World::take_looks`]), by the tick alone, so
+    /// no seat learns from its wait what another does; and at its place the next of a
+    /// seat's scouts to wait for one asks, round and round.
+    pub(crate) fn deal_walks(&mut self) {
+        self.ears.granted.clear();
+        let decision = self.tick.raw().checked_div(self.decision_ticks());
+        // E7: cannot miss: a decision comes every tick at the most
+        let Some(decision) = decision else {
+            return;
+        };
+        let first = u64::from(decision).saturating_mul(u64::from(QUESTIONS_A_DECISION));
+        for place in 0..QUESTIONS_A_DECISION {
+            let turn = first
+                .saturating_add(u64::from(place))
+                .checked_rem(u64::from(self.seats.len()))
+                .and_then(|seat| u8::try_from(seat).ok());
+            // E7: rule: a world with no seats has no turns
+            let Some(seat) = turn else {
+                return;
+            };
+            let seats = self.units.seats();
+            let of = |row: usize| seats.get(row) == Some(&seat);
+            if let Some(row) = self.ears.take_turn(usize::from(seat), of) {
+                self.ears.granted.push(row);
+            }
+        }
+    }
+
+    /// It is the turn of the scout in unit row `row`.
+    #[cfg(test)]
+    pub(crate) fn give_a_turn(&mut self, row: usize) {
+        self.ears.granted.push(row);
+    }
+
+    /// Whether it is the turn of the scout in unit row `row` to ask the way, which it
+    /// takes.
+    pub(crate) fn takes_its_turn(&mut self, row: usize) -> bool {
+        let before = self.ears.granted.len();
+        self.ears.granted.retain(|granted| *granted != row);
+        self.ears.granted.len() < before
+    }
+
+    /// Every scout was decided. One whose turn it was, and that did something else, has
+    /// had it and waits no more.
+    pub(crate) fn end_the_turns(&mut self) {
+        while let Some(row) = self.ears.granted.pop() {
+            let search = Search {
+                waiting: false,
+                weighing: Weighing::NONE,
+                ..self.ears.search_of(row)
+            };
+            self.ears.set_search(row, &search);
+        }
+    }
+
+    /// What the scout in unit row `row` was refused.
+    pub(crate) fn search_of(&self, row: usize) -> Search {
+        self.ears.search_of(row)
+    }
+
+    pub(crate) fn set_search(&mut self, row: usize, search: &Search) {
+        self.ears.set_search(row, search);
+    }
+
+    /// The scouts that no longer go to look, and those that know nothing of the noise
+    /// they went for any more, let it go. At the tick's end, so a claim is always of a
+    /// noise its scout knows of. One that no longer goes out owes no cell either, and is
+    /// refused nothing; nor is one that knows of no noise.
+    pub(super) fn let_claims_go(&mut self) {
+        for row in 0..crate::math::index::row(self.units.len()) {
+            if self.ears.owes_a_cell(row) && !crate::survey::goes_out(self, row) {
+                self.ears.set_owing(row, false);
+            }
+            let claim = self.ears.claim_of(row);
+            if claim.is_none() && !self.ears.is_searching(row) {
+                continue;
+            }
+            let holder = self.holder_of_unit_row(row);
+            if let Some(noise) = claim {
+                let holds = crate::survey::goes_out(self, row)
+                    && holder.is_some_and(|holder| self.heard_of(holder, noise).is_some());
+                if !holds {
+                    self.ears.set_claim(row, None);
+                }
+            }
+            if self.ears.is_searching(row) {
+                self.settle_search(row, holder);
+            }
+        }
+    }
+
+    /// What the scout in unit row `row`, whose hearings `holder` keeps, was refused, made
+    /// good at a tick's end ([`World::let_claims_go`]): nothing where it goes nowhere or
+    /// has heard nothing, no square to weigh that is of no hearing any more, and nothing
+    /// counted for a noise it is not out to.
+    fn settle_search(&mut self, row: usize, holder: Option<Holder>) {
+        // E7: rule: a unit no table holds has heard nothing
+        let rows = holder.map_or(&[][..], |holder| self.heard_by(holder));
+        let search = if rows.is_empty() || !crate::survey::goes_out(self, row) {
+            Search::default()
+        } else {
+            let mut search = self.ears.search_of(row);
+            if !search.weighing.is_over() {
+                search.weighing = search.weighing.among(crate::ears::squares_of(rows));
+            }
+            if self.ears.claim_of(row).is_none() {
+                search.refused.begin_anew();
+            }
+            search
+        };
+        self.ears.set_search(row, &search);
+    }
+
+    /// Forget what every scout was refused: a Push opens.
+    pub(super) fn clear_searches(&mut self) {
+        self.ears.clear_searches();
     }
 
     /// No Stake is in the group named by beacon row `row`.
@@ -651,5 +907,375 @@ impl World {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! What a scout that is out to look at a noise holds on to, and what it does where
+    //! it is shut in. The rest is in `tests/survey_ears.rs`.
+
+    use super::{Heard, Holder, SoundKind};
+    use crate::air::{Patch, Square, Strength};
+    use crate::seams::MandateKind;
+    use crate::tables::{BeaconId, PRIORITY_NORMAL, SeatId, UnitKind};
+    use crate::{MatchSettings, RulesTable, Runner, World, WorldConfig};
+
+    const NOISE: u32 = 7;
+
+    /// The square in place `n` of `squares`, alone.
+    fn the_nth(squares: &[Square], n: usize) -> Patch {
+        let square = squares.get(n).copied();
+        Patch::only(square.unwrap_or_else(|| panic!("a square")))
+    }
+
+    /// A Survey post midway between the cores with nowhere to scan and one scout at it,
+    /// in a Push: the post, the scout's row and the squares off in the field, by how
+    /// far they are.
+    fn a_post() -> (Runner, BeaconId, usize, Vec<Square>) {
+        let seat = SeatId::new(0);
+        let path = crate::default_rules_path().unwrap_or_else(|| panic!("the rules table"));
+        let mut world = World::new(&WorldConfig {
+            match_seed: 0x00F1_2E00_C0DE_0001,
+            seats: 2,
+            rules: RulesTable::load(&path).unwrap_or_else(|error| panic!("{error}")),
+            match_settings: MatchSettings {
+                segment_lengths_ms: vec![600_000],
+                round_limit: 1,
+                first_round: None,
+            },
+        })
+        .unwrap_or_else(|error| panic!("a world: {error}"));
+        let cores = [seat, SeatId::new(1)].map(|seat| {
+            let core = crate::power::core_of(&world, seat);
+            let at = core.and_then(|core| crate::defend::live_beacon_at(&world, core));
+            let [x, y, _] = at.unwrap_or_else(|| panic!("a core"));
+            [x.floor_voxels(), y.floor_voxels()]
+        });
+        let [[ax, ay], [bx, by]] = cores;
+        let [x, y] = [i32::midpoint(ax, bx), i32::midpoint(ay, by)];
+        let at = world.standing_point([x, y, 0]);
+        let post = world
+            .place_beacon_directly(seat, at, MandateKind::Survey, PRIORITY_NORMAL)
+            .unwrap_or_else(|| panic!("a Stake"));
+        world.set_scouts(post, 0);
+        let scout = world
+            .field_unit(seat, post, UnitKind::Scout, at)
+            .unwrap_or_else(|| panic!("a scout"));
+        let row = world.units().row_of(scout);
+        let row = row.unwrap_or_else(|error| panic!("{error:?}")).index();
+        let off = |square: Square, [x, y]: [i32; 2]| {
+            let (sx, sy) = world.rules().squares().middle(square);
+            (sx - x) * (sx - x) + (sy - y) * (sy - y)
+        };
+        let mut squares: Vec<Square> = Square::all()
+            .filter(|square| {
+                let (sx, sy) = world.rules().squares().middle(*square);
+                let node = world.surface().node_of(sx, sy);
+                node.is_some_and(|node| world.surface().walkable(node))
+                    && cores.iter().all(|core| off(*square, *core) > 48 * 48)
+                    && off(*square, [x, y]) > 32 * 32
+            })
+            .collect();
+        // item 62: ends in the square's own number
+        squares.sort_unstable_by_key(|square| (off(*square, [x, y]), square.raw()));
+        let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(runner.begin_push(), Ok(true));
+        for _ in 0..100 {
+            a_tick(&mut runner);
+        }
+        (runner, post, row, squares)
+    }
+
+    fn a_tick(runner: &mut Runner) {
+        let ran = runner.step().unwrap_or_else(|error| panic!("{error}"));
+        assert!(ran.is_some(), "still in the Push");
+        runner.clear_events();
+    }
+
+    /// `noise` as heard from `patch`, last `ago` ticks ago.
+    fn heard(world: &World, noise: u32, patch: Patch, ago: u32) -> Heard {
+        let last = world.tick().raw() - ago;
+        Heard {
+            noise,
+            source: patch.squares().next().unwrap_or(Square::FIRST),
+            made_by: SoundKind::Gunfire,
+            sounds_like: SoundKind::Gunfire,
+            patch,
+            strength: Strength::Clear,
+            first: last,
+            last,
+            told: last,
+            looked: Patch::EMPTY,
+            handed: false,
+            announced: false,
+        }
+    }
+
+    fn group_of(world: &World, post: BeaconId) -> Holder {
+        let row = world.beacons().row_of(post);
+        let row = row.unwrap_or_else(|error| panic!("{error:?}")).index();
+        world
+            .holder_of_beacon_row(row)
+            .unwrap_or_else(|| panic!("it stands"))
+    }
+
+    /// When the fresher noises are heard.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    enum When {
+        /// By its Stake's group, before it sets out.
+        Before,
+        /// By the scout, on its way there.
+        OnTheWay,
+        /// By the scout, once it has looked.
+        AfterTheLook,
+    }
+
+    /// However many fresher noises fill its ears, a scout keeps the one it went for
+    /// until it has looked, and what it looked at until it has told: it sets out once.
+    #[test]
+    fn a_scout_keeps_the_noise_it_went_for() {
+        for many in [16, 40] {
+            for when in [When::Before, When::OnTheWay, When::AfterTheLook] {
+                let (mut runner, post, row, squares) = a_post();
+                let there = the_nth(&squares, 30);
+                let tight = runner.world().rules().sensing().ear_tight_squares.get();
+                // Too much ground for a scout to be sent to.
+                let broad = squares
+                    .iter()
+                    .rev()
+                    .take(20)
+                    .fold(Patch::EMPTY, |all, one| all.joined(Patch::only(*one)));
+                assert!(broad.count() > tight);
+                let fill = |world: &mut World, holder: Holder| {
+                    for noise in 1_000..1_000 + many {
+                        let fresh = heard(world, noise, broad, 0);
+                        world.write_heard(holder, fresh, true);
+                    }
+                };
+                let world = runner.world_mut();
+                let group = group_of(world, post);
+                let old = heard(world, NOISE, there, 60);
+                world.write_heard(group, old, true);
+                if when == When::Before {
+                    fill(world, group);
+                }
+                let (mut set_out, mut was_out, mut told) = (0, false, false);
+                let mut filled = when == When::Before;
+                for _ in 0..3_000 {
+                    a_tick(&mut runner);
+                    let world = runner.world_mut();
+                    let out = world.sound_claimed(row).is_some();
+                    set_out += u32::from(out && !was_out);
+                    was_out = out;
+                    let own = world.heard_of(Holder::Unit(row), NOISE).copied();
+                    let due = own.is_some_and(|own| match when {
+                        When::Before => false,
+                        When::OnTheWay => out,
+                        When::AfterTheLook => own.unlooked().is_empty(),
+                    });
+                    if due && !filled {
+                        filled = true;
+                        fill(world, Holder::Unit(row));
+                        let room = world.rules().sensing().unit_ear_room.get();
+                        let held = world.heard_by(Holder::Unit(row)).len();
+                        assert_eq!(held, crate::math::index::row(room), "its ears are full");
+                        assert!(world.heard_of(Holder::Unit(row), NOISE).is_some());
+                    }
+                    told |= world
+                        .heard_of(group, NOISE)
+                        .is_some_and(|known| known.unlooked().is_empty());
+                }
+                assert!(filled, "{when:?}");
+                assert_eq!((set_out, told), (1, true), "{many}, {when:?}");
+            }
+        }
+    }
+
+    /// A scout held up on its leg, its order as it was, lets go of the noise while it
+    /// could still walk there and home before the Lull.
+    #[test]
+    fn a_scout_held_up_on_its_leg_turns_home_in_time() {
+        let (mut runner, post, row, squares) = a_post();
+        while crate::survey::ticks_left(runner.world()) > 4_000 {
+            a_tick(&mut runner);
+        }
+        let there = the_nth(&squares, 30);
+        let world = runner.world_mut();
+        let group = group_of(world, post);
+        let noise = heard(world, NOISE, there, 0);
+        world.write_heard(group, noise, true);
+        while runner.world().sound_claimed(row).is_none()
+            || !matches!(
+                runner.world().holder_of_unit_row(row),
+                Some(Holder::Unit(_))
+            )
+        {
+            assert!(crate::survey::ticks_left(runner.world()) > 3_000, "it goes");
+            a_tick(&mut runner);
+        }
+        let units = runner.world().units();
+        let held = units.positions().get(row).copied();
+        let to = units.destinations().get(row).copied();
+        let (held, to) = held.zip(to).unwrap_or_else(|| panic!("the scout"));
+        while runner.world().sound_claimed(row).is_some() {
+            if let Some(at) = runner.world_mut().units_mut().positions_mut().get_mut(row) {
+                *at = held;
+            }
+            a_tick(&mut runner);
+        }
+        let world = runner.world();
+        let home = world.home_place(row).unwrap_or_else(|| panic!("a home"));
+        let trip = crate::survey::bound_ticks(world, held, to)
+            + crate::survey::bound_ticks(world, to, home);
+        let left = i64::from(crate::survey::ticks_left(world));
+        assert!(held != home && to != home, "it was on its way");
+        assert!(left < 2_900, "it did not turn at once: {left}");
+        assert!(left >= trip, "{left} ticks for {trip}");
+    }
+
+    /// A scout that is shut in on its way to look is done with that patch: it does not
+    /// set out for it again.
+    #[test]
+    fn a_scout_shut_in_on_its_way_gives_the_patch_up() {
+        let (mut runner, post, row, squares) = a_post();
+        let there = the_nth(&squares, 30).joined(the_nth(&squares, 31));
+        let world = runner.world_mut();
+        let group = group_of(world, post);
+        let new = heard(world, NOISE, there, 0);
+        world.write_heard(group, new, true);
+        while runner.world().holder_of_unit_row(row) != Some(Holder::Unit(row)) {
+            a_tick(&mut runner);
+        }
+        let world = runner.world_mut();
+        assert_eq!(world.sound_claimed(row), Some(NOISE), "it is out");
+        let its = world.heard_of(Holder::Unit(row), NOISE);
+        assert_eq!(
+            its.map(Heard::unlooked),
+            Some(there),
+            "and has seen nothing"
+        );
+        let unit = u32::try_from(row).unwrap_or_else(|error| panic!("{error}"));
+        world.router.seal(unit);
+        let now = world.tick.raw();
+        world.ways.shut_in(unit, now);
+        let decision = world.decision_ticks();
+        for _ in 0..decision {
+            a_tick(&mut runner);
+        }
+        let world = runner.world();
+        assert_eq!(world.sound_claimed(row), None);
+        let its = world.heard_of(Holder::Unit(row), NOISE);
+        assert_eq!(its.map(Heard::unlooked), Some(Patch::EMPTY), "all of it");
+    }
+
+    /// A cell a scout comes by on its way to look is not the one it owes; one it scans
+    /// once it is out to nothing is. And one that turns back to be mended owes none, and
+    /// its save is one that restores.
+    #[test]
+    fn a_scout_owes_a_cell_until_it_scans_one_of_its_own() {
+        let (mut runner, post, row, squares) = a_post();
+        let world = runner.world_mut();
+        let group = group_of(world, post);
+        let noise = heard(world, NOISE, the_nth(&squares, 30), 0);
+        world.write_heard(group, noise, true);
+        world.claim_sound(row, Some(NOISE));
+        world.scanned_a_cell(row);
+        assert!(world.owes_a_cell(row), "on its way");
+        world.claim_sound(row, None);
+        assert!(world.owes_a_cell(row), "it let the noise go");
+        let mut paid = world.clone();
+        paid.scanned_a_cell(row);
+        assert!(!paid.owes_a_cell(row));
+        world.let_claims_go();
+        assert!(world.owes_a_cell(row), "a tick changes nothing");
+        if let Some(to) = world.units_mut().retreats_mut().get_mut(row) {
+            *to = post;
+        }
+        world.claim_sound(row, Some(NOISE));
+        world.let_claims_go();
+        assert!(!world.owes_a_cell(row) && world.sound_claimed(row).is_none());
+        let save = crate::snapshot::Snapshot::capture(world);
+        let mut save = save.unwrap_or_else(|error| panic!("a save: {error}"));
+        // The noise was written past the board that numbers them.
+        save.ears.next = 100;
+        let (mut other, ..) = a_post();
+        other
+            .restore(&save)
+            .unwrap_or_else(|error| panic!("it restores: {error}"));
+        assert!(!other.world().owes_a_cell(row));
+    }
+
+    /// A turn is had once, whatever the scout did in it.
+    #[test]
+    fn a_turn_a_scout_does_not_take_is_gone() {
+        let (mut runner, _, row, squares) = a_post();
+        let world = runner.world_mut();
+        let waits = crate::ears::Search {
+            waiting: true,
+            weighing: crate::ears::Weighing {
+                best: None,
+                left: the_nth(&squares, 3),
+                back: None,
+            },
+            ..crate::ears::Search::default()
+        };
+        world.set_search(row, &waits);
+        while world.ears.granted.is_empty() {
+            world.tick = world.tick.next().unwrap_or_else(|| panic!("a tick"));
+            world.deal_walks();
+        }
+        world.end_the_turns();
+        assert_eq!(world.search_of(row), crate::ears::Search::default());
+    }
+
+    /// Of two out to one noise the one in the lower row of the table goes on, though a
+    /// row that was used again holds the younger of the two.
+    #[test]
+    fn the_lower_row_goes_on_whichever_is_the_older() {
+        let (mut runner, post, row, squares) = a_post();
+        let seat = SeatId::new(0);
+        let there = the_nth(&squares, 30);
+        let world = runner.world_mut();
+        let at = world.home_place(row).unwrap_or_else(|| panic!("a home"));
+        let field = |world: &mut World| {
+            let unit = world.field_unit(seat, post, UnitKind::Scout, at);
+            let unit = unit.unwrap_or_else(|| panic!("a scout"));
+            let row = world.units().row_of(unit);
+            row.unwrap_or_else(|error| panic!("{error:?}")).index()
+        };
+        let older = field(world);
+        if let Some(hp) = world.units_mut().hit_points_mut().get_mut(row) {
+            *hp = crate::math::quantity::Hp::new(0);
+        }
+        while runner.world().units().frees().get(row) == Some(&false) {
+            a_tick(&mut runner);
+        }
+        let world = runner.world_mut();
+        assert_eq!(field(world), row, "its row is used again");
+        assert!(row < older);
+        // Until both stand where their group tells them.
+        let group = group_of(runner.world(), post);
+        while [row, older].map(|row| runner.world().holder_of_unit_row(row)) != [Some(group); 2] {
+            a_tick(&mut runner);
+        }
+        let world = runner.world_mut();
+        let group = group_of(world, post);
+        let noise = heard(world, NOISE, there, 0);
+        world.write_heard(group, noise, true);
+        let to = there.squares().next().map(|square| {
+            let (x, y) = world.rules().squares().middle(square);
+            world.standing_point([x, y, 0])
+        });
+        for scout in [row, older] {
+            world.claim_sound(scout, Some(NOISE));
+            let unit = u32::try_from(scout).unwrap_or_else(|error| panic!("{error}"));
+            world.send_unit(unit, to.unwrap_or_else(|| panic!("a place")));
+        }
+        for _ in 0..runner.world().decision_ticks() {
+            a_tick(&mut runner);
+        }
+        let out = [row, older].map(|row| runner.world().sound_claimed(row));
+        assert_eq!(out, [Some(NOISE), None]);
     }
 }

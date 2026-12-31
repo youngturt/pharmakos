@@ -1080,6 +1080,80 @@ mod tick {
         a_joined_map_allocates_nothing(straight.world_mut(), posts);
     }
 
+    /// **Scouts that go to look allocate nothing at the ceiling** (M8's `ears2`): a
+    /// Stake's group and every scout of it with their rooms full of tight patches over
+    /// the whole map, in a world restored just before.
+    #[test]
+    fn scouts_out_to_look_allocate_nothing() {
+        use pharmakos_sim::air::{Patch, Square};
+        use pharmakos_sim::ears::HeardRow;
+        use pharmakos_sim::tables::{SeatId, UnitKind};
+        let mut enc = Enc::with_capacity(1024 * 1024);
+        let mut runner = super::harness_runner_of(strong_cores());
+        warm_up(&mut runner, &mut enc);
+        let world = runner.world_mut();
+        let [post, _] = two_posts(world);
+        world.set_scouts(post, 0);
+        for beside in 0..8 {
+            let at = world.standing_point([156 + beside, 62, 0]);
+            let scout = world.field_unit(SeatId::new(0), post, UnitKind::Scout, at);
+            assert!(scout.is_some(), "a scout");
+        }
+        runner.step().unwrap().expect("a tick of the segment");
+        runner.clear_events();
+        let mut save = pharmakos_sim::snapshot::Snapshot::capture(runner.world()).expect("a save");
+        let sensing = runner.world().rules().sensing();
+        let rooms = [sensing.group_ear_room, sensing.unit_ear_room].map(std::num::NonZero::get);
+        let rows = |room: u32| -> Vec<HeardRow> {
+            (0..room)
+                .map(|noise| {
+                    // Two squares side by side, over the map.
+                    let square = u8::try_from(noise * 26 % 256).expect("a square") & !1;
+                    let words = [square, square | 1]
+                        .map(|raw| Patch::only(Square::from_raw(raw)))
+                        .into_iter()
+                        .fold(Patch::EMPTY, Patch::joined)
+                        .words();
+                    let at = save.tick;
+                    (
+                        noise, square, 1, 1, words, 1, at, at, at, false, [0; 4], false,
+                    )
+                })
+                .collect()
+        };
+        let [group, own] = rooms.map(rows);
+        let place = |ids: &[u32], id: u32| {
+            let row = ids.iter().position(|at| *at == id).expect("a row");
+            u32::try_from(row).expect("a row")
+        };
+        let stake = place(runner.world().beacons().ids(), post.raw());
+        let units = runner.world().units();
+        let scouts: Vec<_> = units
+            .homes()
+            .iter()
+            .zip(units.ids())
+            .filter(|(home, _)| **home == post)
+            .map(|(_, id)| (place(units.ids(), *id), *id, own.clone()))
+            .collect();
+        save.ears.next = 1_000;
+        save.ears.groups = vec![(stake, post.raw(), group)];
+        save.ears.units = scouts;
+        let mut restored = super::harness_runner_of(strong_cores());
+        restored.restore(&save).expect("the save restores");
+        let world = restored.world_mut();
+        let before = allocations();
+        for _ in 0..1_200 {
+            world.step(&mut enc).expect("a tick of the segment");
+            world.clear_events();
+        }
+        let allocated = allocations() - before;
+        assert_eq!(allocated, 0, "looking allocated {allocated} times");
+        let after = pharmakos_sim::snapshot::Snapshot::capture(world).expect("a save");
+        assert!(after.ears.claims.len() > 4, "{:?}", after.ears.claims);
+        let looked = after.ears.units.iter().flat_map(|(_, _, rows)| rows);
+        assert!(looked.filter(|row| row.10 != [0; 4]).count() > 4, "looked");
+    }
+
     /// Seat 0's core.
     fn first_core(world: &World) -> usize {
         let seat = pharmakos_sim::tables::SeatId::new(0);
@@ -1119,6 +1193,9 @@ mod tick {
             .zip(world.units().seats().to_vec())
             .find(|(unit, of)| *of == seat.raw() && world.unit_heard(*unit).len() > 10);
         let (scout, _) = full.expect("a unit in the field with full ears");
+        let field = world.units().row_of(scout).expect("its row").index();
+        let field = world.units().positions().get(field).copied();
+        let field = field.expect("where it stood");
         assert!(world.lay_cable_directly(seat, posts[0], posts[1]), "laid");
         let core = world.beacons().positions().get(row).copied();
         let core = core.expect("a core");
@@ -1137,6 +1214,21 @@ mod tick {
         );
         assert_eq!(world.beacon_heard(posts[0]), world.beacon_heard(posts[1]));
         assert!(!world.beacon_heard(home).is_empty(), "it was told");
+        // And it is handed what the group there heard as it leaves.
+        assert!(world.unit_heard(scout) == world.beacon_heard(home), "at it");
+        assert!(world.place_unit_directly(scout, field), "out");
+        let before = allocations();
+        for _ in 0..pharmakos_sim::ears::ROUND_TICKS {
+            world.step(&mut enc).expect("a tick of the segment");
+            world.clear_events();
+        }
+        let allocated = allocations() - before;
+        assert_eq!(allocated, 0, "a hand-off allocated {allocated} times");
+        let after = pharmakos_sim::snapshot::Snapshot::capture(world).expect("a save");
+        let units = &after.ears.units;
+        let its = units.iter().find(|(_, key, _)| *key == scout.raw());
+        let (_, _, rows) = its.expect("what it was handed");
+        assert!(rows.len() > 10, "handed: {rows:?}");
     }
 
     /// The committed table with cores that power their seat's whole share of units.

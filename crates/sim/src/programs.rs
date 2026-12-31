@@ -160,7 +160,7 @@ pub(crate) fn run_all(world: &mut World) {
     // Then every seat's Survey scouts, together, so a sighting goes to one
     // scout and each scout's walk is checked against the sighting it gets
     // (spec section 6's Survey row; `crate::survey`).
-    crate::survey::decide_scouts(world);
+    crate::survey::decide_scouts(world, &());
     for unit in 0..world.units().len() {
         drive(world, unit);
     }
