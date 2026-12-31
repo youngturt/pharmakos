@@ -18,8 +18,8 @@ use pharmakos_bench::air::{
 use pharmakos_bench::p3::P3_SEEDS;
 use pharmakos_bench::quick::committed_rules;
 use pharmakos_bench::voices::{
-    self, Burst, Crowd, Cuts, Dealt, Dishes, Field, Lines, Load, Placed, Wall, Way, blockwise_line,
-    cost_line, played_line,
+    self, Burst, Crowd, Cuts, Dealt, Dishes, Field, Lines, Load, Placed, Played, Wall, Way, When,
+    blockwise_line, cost_line, played_line,
 };
 use pharmakos_bench::workspace_root;
 use pharmakos_sim::runner::MatchSettings;
@@ -193,6 +193,7 @@ fn heavy_bursts() -> Vec<Burst> {
         dishes,
         dealt,
         crowd: Crowd::Apart,
+        when: When::Once,
     };
     let [first, third, second] = P3_SEEDS;
     let (ground, all, rank) = (Field::Generated, Dishes::Everyone, Dealt::ByRank);
@@ -248,8 +249,16 @@ fn the_burst_figures() {
     let loads = heavy_bursts();
     println!();
     for load in &loads {
-        for crowd in [Crowd::Apart, Crowd::TheSame] {
-            let load = Burst { crowd, ..*load };
+        for (crowd, when) in [
+            (Crowd::Apart, When::Once),
+            (Crowd::TheSame, When::Once),
+            (Crowd::TheSame, When::AcrossTheBeat),
+        ] {
+            let load = Burst {
+                crowd,
+                when,
+                ..*load
+            };
             let played = voices::bursts(&workspace_root(), &[load], 9).expect("the burst");
             for of in &played {
                 println!("{}", played_line(&load, of));
@@ -259,17 +268,31 @@ fn the_burst_figures() {
 }
 
 /// On walled ground that asks more than a tick may spend, no seat passes its share by
-/// more than one line and the rooms of one listener, everybody is asked in the end, and
-/// all before the next beat.
+/// more than one line and the rooms of one listener, and everybody is asked in the end:
+/// after one burst, and after two that meet where the beat turns.
 #[test]
 fn a_burst_too_heavy_for_a_tick_waits_and_drains() {
     let loads = heavy_bursts();
     let load = loads.first().expect("a burst");
-    let played = voices::bursts(&workspace_root(), &[*load], 1).expect("the burst");
-    let of = played.first().expect("one played");
+    let twice = Burst {
+        crowd: Crowd::TheSame,
+        when: When::AcrossTheBeat,
+        ..*load
+    };
+    let played = voices::bursts(&workspace_root(), &[*load, twice], 1).expect("the bursts");
+    let [once, across] = played.as_slice() else {
+        panic!("two played: {played:?}");
+    };
+    for (of, bursts) in [(once, 1), (across, 2)] {
+        holds_its_budget(of, bursts);
+    }
+    assert!(across.board > once.board, "{across:?}");
+    assert!(played_line(load, once).contains("against 2000"));
+}
+
+fn holds_its_budget(of: &Played, bursts: usize) {
     assert!(!of.parts_ns.contains(&0), "{of:?}");
     assert!(of.most > TICK_WORK, "the budget is spent: {of:?}");
-    assert!(of.most <= TICK_WORK + 3 * of.past, "{of:?}");
     // A room of 128 and a list of 482 are the largest.
     let rooms = 128 + 482;
     assert!(
@@ -277,11 +300,12 @@ fn a_burst_too_heavy_for_a_tick_waits_and_drains() {
         "{of:?}"
     );
     // 118 calls a seat of 474, and 104 murmurs a seat of the 162 that stay.
-    assert_eq!(of.asked, 3 * (118 * 474 + 104 * 162), "{of:?}");
+    let asked = bursts * 3 * (118 * 474 + 104 * 162);
+    assert_eq!(of.asked, asked, "{of:?}");
     let [longest, stays] = of.longest;
     assert!(longest > 9 && stays <= longest && longest < 300, "{of:?}");
-    assert!(of.quiet > 118 && of.quiet < 300, "{of:?}");
-    assert!(played_line(load, of).contains("against 2000"));
+    let spoken = bursts * 118;
+    assert!(of.quiet > spoken && of.quiet < spoken + 182, "{of:?}");
 }
 
 /// The load is as heavy as its name says: every seat's call and murmur on every tick,

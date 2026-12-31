@@ -9,7 +9,9 @@
 //! Every set of a seat has news on one tick, and every tagged unit murmurs: each tick,
 //! every seat makes a call and gives a murmur until all have spoken, and then the air is
 //! quiet until the last listener has been asked. Everybody stands as [`super::joint`]
-//! puts them, and stays, in one of two ways ([`Crowd`]).
+//! puts them, and stays, in one of two ways ([`Crowd`]). A set speaks once a beat, so a
+//! burst at one beat's end and another at the next one's start can follow without a pause
+//! ([`When`]).
 //!
 //! # The order, which is the plan's (`docs/design/m8-plan-voices.md`, section 2)
 //!
@@ -23,7 +25,8 @@
 //! 4. the enemy Masts it knows of, for the air page, with what is left.
 //!
 //! A listener that is not done when the share is spent goes on from the same voice on
-//! the next tick, so what is kept between ticks is one place on the board for each.
+//! the next tick, so what is kept between ticks is, for each, the last tick it was done
+//! on and one place on the board.
 
 use std::cell::Cell;
 use std::num::NonZeroU32;
@@ -54,18 +57,20 @@ const CALLERS: usize = (UNITS + STAKES).div_ceil(SEATS);
 /// A seat's murmurs in one: one for each of its units.
 const TAGGED: usize = UNITS.div_ceil(SEATS);
 
-/// The ticks from one beat to the next, by when a burst has to be over for the next
-/// one to start from nothing.
+/// The ticks from one beat to the next.
 const BEAT: usize = 300;
 
 /// Past this many ticks a burst is taken for one that never ends.
 const LONGEST: usize = 4_000;
 
 /// The words step B hashes a tick beside the voice rows, each room full: the board (6
-/// voices a tick for a beat, 10 words), the call log (384 rows, 10), the Mast roll (240,
-/// 6), the keys (42, 6), the sets' last calls (354, 4), the listeners' places on the
-/// board (474, 2) and the medium bits (1,000).
-const HASHED_WORDS: u32 = 6 * 300 * 10 + 384 * 10 + 240 * 6 + 42 * 6 + 354 * 4 + 474 * 2 + 1_000;
+/// voices a tick for a beat, 12 words, two of them the Stakes that know a voice for their
+/// own), the call log (384 rows, 10), the Mast roll (240, 6), the keys (42, 6), the sets'
+/// last two calls (354, 6), the units' last two murmurs (312, 4), the listeners' last
+/// turns and places on the board (474, 3), the calls that wait to be counted for the air
+/// page (a beat of each seat's, 8) and the medium bits (1,000).
+const HASHED_WORDS: u32 =
+    6 * 300 * 12 + 384 * 10 + 240 * 6 + 42 * 6 + 354 * 6 + 312 * 4 + 474 * 3 + 3 * 300 * 8 + 1_000;
 
 /// Whose turn comes on which tick of a round.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -91,6 +96,37 @@ pub enum Crowd {
     TheSame,
 }
 
+/// When the sets speak.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum When {
+    /// Once, all of them, within a beat.
+    Once,
+    /// Twice without a pause: at the end of one beat, those gathered last, and from the
+    /// start of the next, those gathered first. So the dearest of both bursts meet.
+    AcrossTheBeat,
+}
+
+impl When {
+    /// How many calls a seat makes.
+    fn calls(self) -> usize {
+        match self {
+            When::Once => CALLERS,
+            When::AcrossTheBeat => 2 * CALLERS,
+        }
+    }
+
+    /// Whose turn it is to call, and whose to murmur, on tick `n`, by their place among
+    /// the callers and the tagged.
+    fn speakers(self, n: usize) -> [Option<usize>; 2] {
+        let nth = match self {
+            When::Once => Some(n),
+            When::AcrossTheBeat if n < CALLERS => Some(CALLERS - 1 - n),
+            When::AcrossTheBeat => n.checked_sub(CALLERS),
+        };
+        [CALLERS, TAGGED].map(|all| nth.filter(|n| *n < all))
+    }
+}
+
 /// How many units of each seat stand at the speakers' place in [`Crowd::TheSame`]. With
 /// `n` of the 118 there, 158 less `n` of the seat's listeners are far from them and hear
 /// `n`, and are heard by `n`, but for its 40 Masts: `n` times 276 less twice `n`.
@@ -111,6 +147,8 @@ pub struct Burst {
     pub dealt: Dealt,
     /// Who speaks.
     pub crowd: Crowd,
+    /// And when.
+    pub when: When,
 }
 
 /// What one burst cost.
@@ -210,6 +248,7 @@ struct State {
 
 /// What a burst reads.
 struct Stage {
+    when: When,
     scene: Scene,
     /// The ground, and the ground as each seat has learnt it.
     ground: Surface,
@@ -311,6 +350,7 @@ fn stage(root: &Path, burst: Burst) -> Result<Stage, Error> {
     // One call of each seat goes out through its Mast, as a Keybearer's does.
     let broadcasts = scene.masts.iter().take(SEATS).copied().collect();
     Ok(Stage {
+        when: burst.when,
         learnt: vec![ground.clone(); SEATS],
         first: State {
             ears,
@@ -602,14 +642,15 @@ impl Stage {
         let mut played = Played::default();
         for tick in FIRST..FIRST + LONGEST {
             let n = tick - FIRST;
+            let [calling, murmuring] = self.when.speakers(n);
             // The voices are made before the clock starts; a real one is a row to write.
             let mut calls = Vec::new();
             for seat in 0..SEATS {
-                if n < CALLERS {
-                    calls.push(self.said(seat, n, false, tick)?);
+                if let Some(nth) = calling {
+                    calls.push(self.said(seat, nth, false, tick)?);
                 }
-                if n < TAGGED {
-                    state.board.push(self.said(seat, n, true, tick)?);
+                if let Some(nth) = murmuring {
+                    state.board.push(self.said(seat, nth, true, tick)?);
                 }
             }
             guns(tick)?;
@@ -627,7 +668,7 @@ impl Stage {
                     seeking.counting.push(said.voice.from);
                 }
                 // Somebody looks for cover for as long as anybody has something to say.
-                if n < CALLERS || seeking.asked > 0 {
+                if calling.is_some() || seeking.asked > 0 {
                     let took = self.seek_cover(seat, tick, seeking, purse)?;
                     if let Some(took) = took {
                         played.cover = played.cover.max(took);
@@ -671,7 +712,7 @@ impl Stage {
             played.board = played.board.max(state.board.len() - next);
             let counting = state.seeking.iter().any(|seat| !seat.counting.is_empty());
             // A round more, so that every turn has come since the last voice.
-            if n > CALLERS + ROUND_TICKS && next == state.board.len() && !counting {
+            if n > self.when.calls() + ROUND_TICKS && next == state.board.len() && !counting {
                 played.quiet = n;
                 let waits = hands.waits;
                 played.longest = waits.longest;
@@ -806,7 +847,7 @@ pub fn played_line(burst: &Burst, of: &Played) -> String {
     let [news, speaking, listening, announcing, hash] = of.parts_ns.map(micros);
     let [any, stays] = of.longest;
     format!(
-        "{:#x} {:?} from {:?}, dishes {:?}, {:?}, {:?}: the dearest tick {} against 2000 (news {news}, \
+        "{:#x} {:?} from {:?}, dishes {:?}, {:?}, {:?}, {:?}: the dearest tick {} against 2000 (news {news}, \
          speaking {speaking}, listening {listening}, announcing {announcing}, hash {hash}); at \
          most {} counted a tick of {TICK_WORK}, a seat {} past its share, the dearest line {}; the \
          longest wait {any} ticks, a Mast's or a Stake's {stays}, the mean {}.{}; at most {} voices \
@@ -818,6 +859,7 @@ pub fn played_line(burst: &Burst, of: &Played) -> String {
         burst.dishes,
         burst.dealt,
         burst.crowd,
+        burst.when,
         micros(of.dearest_ns()),
         of.most,
         of.past,

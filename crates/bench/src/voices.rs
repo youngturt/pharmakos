@@ -54,7 +54,7 @@ use pharmakos_sim::voxels::{Material, VoxelStore};
 mod burst;
 mod joint;
 
-pub use burst::{Burst, Crowd, Dealt, Played, bursts, played_line};
+pub use burst::{Burst, Crowd, Dealt, Played, When, bursts, played_line};
 
 use crate::air::{
     Ear, Fire, GUN_EYE, PRESSED, ROUND_TICKS, Rows, STAKES, UNIT_EYE, UNITS, fire_in, graph,
