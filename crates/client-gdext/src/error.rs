@@ -13,6 +13,8 @@ use std::fmt;
 
 use pharmakos_mesher::{ChunkInputError, MeshError};
 
+use crate::heard::HeardError;
+
 /// Something the bridge could not marshal.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum BridgeError {
@@ -69,6 +71,9 @@ pub enum BridgeError {
     /// The page is refused whole, because a view drawn with a hole in it cannot be told
     /// from a map with one.
     View(String),
+    /// A row of what the seat was told was heard, or a listing of them, that the schema tells a
+    /// decoder to refuse (M8's `ears5`). The page is refused whole, as [`BridgeError::View`]'s is.
+    Heard(HeardError),
     /// A JSON-RPC answer the watch rig could not read: not an object, no id, or an id no
     /// request of this client's carried.
     Rpc(String),
@@ -135,6 +140,7 @@ impl fmt::Display for BridgeError {
                 "`{name}` is not a value of `gp.api.v1.Method`; the bridge looks methods up in \
                  the schema and keeps no table of its own"
             ),
+            Self::Heard(why) => write!(formatter, "the view was not stored: {why}"),
             Self::View(why) => write!(formatter, "the view was not stored: {why}"),
             Self::Rpc(why) => write!(formatter, "the gateway's answer was not read: {why}"),
             Self::SurfaceSize { what, got, cap } => {

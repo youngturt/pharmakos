@@ -125,6 +125,7 @@ pub mod editor;
 pub mod enums;
 pub mod error;
 pub mod fade;
+pub mod heard;
 pub mod homecoming;
 pub mod narrator;
 pub mod opponents;

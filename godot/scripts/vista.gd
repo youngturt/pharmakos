@@ -79,6 +79,10 @@
 # the line says and a ring goes out from it to the reach the view sent; both are gone after
 # `PULSE_LASTS`. The line is the same to whoever sees the Spire, and nothing here says what a pulse
 # found.
+#
+# M8 (ears5; docs/design/sensing.md, section 7): where gunfire was heard is a wash over the ground's
+# squares, and words under the cursor (`scripts/heard.gd`): never a marker, since nobody knows who
+# fired.
 
 extends Node3D
 
@@ -344,6 +348,7 @@ var ribbon_points := 0
 @onready var rig: Node3D = $CameraRig
 @onready var _holder: Node3D = $Entities
 @onready var _veil: Node3D = $Veil
+@onready var _heard: Node3D = $Heard
 
 
 ## Reads the mesher's rules rows into the bridge. Returns whether it has a world to draw
@@ -368,6 +373,8 @@ func take_view(view: Dictionary) -> void:
 		var in_sight := _markers.duplicate()
 		_show(view["entities"], false)
 		_show_remembered(view.get("remembered", []), in_sight, view.get("in_push", false), view.get("in_lull", false))
+	if view.has("heard"):
+		_heard.take(view["heard"], bridge.view_extent())
 
 
 ## The ground the view has under a ray, for the camera's wheel: `hit`, and `at` in the world's
@@ -539,6 +546,11 @@ func veiled_at(x: int, y: int) -> float:
 	return _veil.share_at(x, y)
 
 
+## What was heard as it is drawn, for a check: `scripts/heard.gd`.
+func heard() -> Node3D:
+	return _heard
+
+
 ## Looks at the whole map, once a keyframe has told the bridge how big it is.
 func frame_whole_map() -> void:
 	var extent: Vector3i = bridge.view_extent()
@@ -668,6 +680,7 @@ func _process(delta: float) -> void:
 		node.position = node.position.lerp(goal, weight)
 	_draw_arrivals(delta)
 	_veil.drift(delta)
+	_heard.point(self, rig.camera)
 	_pulse = fmod(_pulse + MARK_PULSE_RATE * delta, DASH * 2.0)
 	_draw_links()
 
