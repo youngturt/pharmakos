@@ -962,7 +962,11 @@ fn nearest_cell<M: crate::seams::Meter + ?Sized>(
         seat,
         scout: Some(row),
     };
-    world.with_scratch(|world, scratch| {
+    let mut claims = world.take_cell_claims();
+    // The cells other scouts are out to are gathered once and left out before the
+    // search, so one search tells the answer.
+    claims.gather(world, (party, row), meter);
+    let found = world.with_scratch(|world, scratch| {
         let graph = world.graph(seat)?;
         let [x, y] = column_of(here);
         let start = graph.surface.node_of(x, y)?;
@@ -976,24 +980,20 @@ fn nearest_cell<M: crate::seams::Meter + ?Sized>(
                         .square_of(point)
                         .is_some_and(|square| patch.holds(square))
                 })
+                && !claims.holds(world, cell)
                 && let Some(node) = graph.surface.node_of(x, y)
             {
                 scratch.add_place(&graph, start, node, (u64::from(cell), cell));
             }
             ControlFlow::Continue(())
         });
-        // Whether a cell is claimed reads the seat's scouts, so it is asked of
-        // the first cell alone, and of them all only where that one is: a
-        // second search is the most this takes.
-        let mut first = take_soonest(&graph, scratch, start);
-        if first.is_some_and(|cell| claimed(world, party, row, cell)) {
-            scratch.keep_places(|cell| !claimed(world, party, row, cell));
-            first = take_soonest(&graph, scratch, start);
-        }
+        let first = take_soonest(&graph, scratch, start);
         let to = first.and_then(|cell| scan_column(world, party, cell));
         meter.measured(crate::targeting::popped_since(before, scratch));
         to.map(|at| world.told_point(seat, at))
-    })
+    });
+    world.put_cell_claims(claims);
+    found
 }
 
 /// Whether `point` stands within the reach of one of `threats`.
