@@ -94,17 +94,21 @@ fn the_scouts_figures() {
     }
 }
 
-/// The most nodes the scouts' looking may pop on one decision tick: a turn begins no walk
-/// once it did its 500, and no walk of these maps' takes as many as the rest.
-const POPS_AT_THE_MOST: u64 = 17_000;
+/// The most nodes the scouts' looking may pop on one decision tick beside one walk: a turn
+/// begins no walk once it did its 500, and prices each whole.
+const POPS_BESIDE_A_WALK: u64 = 500;
+
+/// The most with that walk: none of these maps' takes 20,000.
+const POPS_AT_THE_MOST: u64 = 20_000;
 
 /// The most rows it may read, with `scouts` at each of three Stakes.
 fn rows_at_the_most(scouts: usize) -> u64 {
     if scouts > 9 { 8_000 } else { 3_000 }
 }
 
-/// `run`, of `load`, is under both.
+/// `run`, of `load`, is under all of them.
 fn is_bounded(run: &scouting::Scouting, load: Load) {
+    assert!(run.beside <= POPS_BESIDE_A_WALK, "{run:?}");
     assert!(run.pops <= POPS_AT_THE_MOST, "{run:?}");
     assert!(run.rows <= rows_at_the_most(load.scouts), "{run:?}");
     assert_eq!(run.pops == 0, load.ground == Ground::Spent, "{run:?}");

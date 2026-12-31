@@ -105,6 +105,8 @@ pub struct Scouting {
     pub hash_ns: u128,
     /// The most nodes that looking pops on a decision tick.
     pub pops: u64,
+    /// The most it pops on one beside the longest walk it prices there.
+    pub beside: u64,
     /// The most rows it reads on one.
     pub rows: u64,
     /// All it pops, over all of them.
@@ -119,6 +121,7 @@ struct Looking {
     since: Cell<Option<Instant>>,
     ns: Cell<u128>,
     pops: Cell<u64>,
+    longest: Cell<u64>,
     rows: Cell<u64>,
     lost: Cell<bool>,
 }
@@ -141,6 +144,10 @@ impl Meter for Looking {
     }
 
     fn measured(&self, units: Result<u64, Unmeasured>) {
+        // Each walk is measured by itself.
+        if let (Some(_), Ok(walk)) = (self.since.get(), units) {
+            self.longest.set(self.longest.get().max(walk));
+        }
         self.add(&self.pops, units.ok());
     }
 
@@ -153,9 +160,18 @@ impl Meter for Looking {
     }
 }
 
+/// The counted work of looking on one decision tick.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+struct Work {
+    pops: u64,
+    /// The pops but those of the longest walk.
+    beside: u64,
+    rows: u64,
+}
+
 /// What looking takes of one decision tick, from `world` as its programs phase finds it:
-/// its time, that of its hash alone, its pops and its rows.
-fn looking(world: &World, enc: &mut Enc) -> Result<(u128, u128, u64, u64), Error> {
+/// its time, that of its hash alone, and its work.
+fn looking(world: &World, enc: &mut Enc) -> Result<(u128, u128, Work), Error> {
     let mut copy = world.clone();
     let meter = Looking::default();
     copy.decide_scouts_again(&meter);
@@ -169,8 +185,14 @@ fn looking(world: &World, enc: &mut Enc) -> Result<(u128, u128, u64, u64), Error
     let started = Instant::now();
     copy.ears().encode_the_looking(enc);
     let hash = started.elapsed().as_nanos();
-    let (pops, rows) = (meter.pops.get(), meter.rows.get());
-    Ok((meter.ns.get() + hash, hash, pops, rows))
+    let pops = meter.pops.get();
+    let beside = pops.checked_sub(meter.longest.get());
+    let work = Work {
+        pops,
+        beside: beside.ok_or(Error::Overflow("the work of looking"))?,
+        rows: meter.rows.get(),
+    };
+    Ok((meter.ns.get() + hash, hash, work))
 }
 
 /// What looking adds to `decisions` decision ticks of a match on `seed` laid out as `load`
@@ -196,7 +218,7 @@ pub fn decisions(
     let [mut enc, mut scrap] = [0; 2].map(|_| Enc::with_capacity(1 << 20));
     let mut costs: Vec<u128> = Vec::new();
     let (mut legs, mut hash_ns, mut programs_ns) = (0, 0, 0);
-    let (mut most_pops, mut most_rows, mut all_pops) = (0, 0, 0);
+    let (mut most, mut all_pops) = (Work::default(), 0);
     let stepping =
         |error: pharmakos_sim::world::TickError| refused("stepping a match of scouts", &error);
     while costs.len() < decisions {
@@ -210,18 +232,22 @@ pub fn decisions(
                 world.run_phase(phase).map_err(stepping)?;
                 continue;
             }
-            let (mut best, mut least_hash, pops, rows) = looking(world, &mut scrap)?;
+            let (mut best, mut least_hash, work) = looking(world, &mut scrap)?;
             for _ in 1..runs {
-                let (ns, hash, again, read) = looking(world, &mut scrap)?;
-                if (again, read) != (pops, rows) {
+                let (ns, hash, again) = looking(world, &mut scrap)?;
+                if again != work {
                     return Err(Error::Drift("looking again did other work".to_owned()));
                 }
                 (best, least_hash) = (best.min(ns), least_hash.min(hash));
             }
             hash_ns = hash_ns.max(least_hash);
             costs.push(best);
-            (most_pops, most_rows) = (pops.max(most_pops), rows.max(most_rows));
-            all_pops += pops;
+            most = Work {
+                pops: most.pops.max(work.pops),
+                beside: most.beside.max(work.beside),
+                rows: most.rows.max(work.rows),
+            };
+            all_pops += work.pops;
             let before = world.units().destinations().to_vec();
             let started = Instant::now();
             world.run_phase(phase).map_err(stepping)?;
@@ -251,8 +277,9 @@ pub fn decisions(
         tenth_ns: cost(AFTER)?,
         mean_ns,
         hash_ns,
-        pops: most_pops,
-        rows: most_rows,
+        pops: most.pops,
+        beside: most.beside,
+        rows: most.rows,
         all_pops,
         programs_ns,
     })
@@ -611,8 +638,8 @@ fn row_of(noise: u32, source: Square, patch: Patch, last: u32) -> HeardRow {
 pub fn scouting_line(of: &Scouting) -> String {
     format!(
         "{} scouts, {} guns known, {}: looking adds {} to one of {} decision ticks, {} to the \
-         tenth and {} to the mean one, {} at the most of it the hash; {} pops and {} rows at \
-         the most, {} pops in all; the whole programs phase takes {} at the most, {} legs begun",
+         tenth and {} to the mean one, {} at the most of it the hash; {} pops, {} beside \
+         the longest walk, and {} rows at the most, {} pops in all; the whole programs phase takes {} at the most, {} legs begun",
         of.scouts,
         of.guns,
         match of.ground {
@@ -626,6 +653,7 @@ pub fn scouting_line(of: &Scouting) -> String {
         micros(of.mean_ns),
         micros(of.hash_ns),
         of.pops,
+        of.beside,
         of.rows,
         of.all_pops,
         micros(of.programs_ns),
