@@ -351,6 +351,12 @@ it left with, until it hears.
   a cell of it between one hearing and the next.
 - **Two groups that join** may each have a scout out to one place. Once both stand where the group tells them, one
   lets it go: the one in the later row of the unit table, whichever of them is the older.
+- **A rule can wait on it** (M8's `ears4`; decided). `heard_near` is a condition of a playbook: guns were heard within
+  so many voxels of a Stake of the seat's, of a place, or of its commander. It is true only when every square of a
+  hearing has its middle within that, on the map with heights left out: surely near, so a rough hearing overhead sets
+  nothing off. It reads what the commander heard itself, and at a Stake what that Stake's group did, as the other
+  conditions of what is known do. "Heard just now" is a last shot under a second ago, two rounds of listening, since a machine hears once a round and what
+  it hears may be a round old. A voice cannot be asked after until there are voices, and the Ledger says so (`E0032`).
 - **What a commander was handed is marked** (`ears2`; decided). A hearing any part of which a group out of touch
   with its seat handed a unit as it left stays marked while the unit holds it, however much the unit hears itself
   after. What the seat's own Stakes hand over the seat was told already, and is not marked. So the seat's player is told

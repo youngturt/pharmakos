@@ -48,6 +48,8 @@ play back: the rules table is at revision 26 and the save's world has changed.
 - **A Survey Stake's scout goes to look**, once, where gunfire was narrowed to a few squares, unless it knows of a
   gun on the way, could not be home before the Lull, or your own raid is fighting there. With nothing heard, scouts do
   what they did.
+- **A rule can wait on gunfire**: "gunfire heard within 48 voxels of your commander, heard in the last 30 s", or of a
+  Stake of yours or a place. It is true only when the whole of a hearing lies inside, so a rough one sets nothing off.
 
 ### Radio Mast
 

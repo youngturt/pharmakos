@@ -496,6 +496,10 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   S4's stage demo. **Asks:** none.
 - **Risk:** a missed reader of a predicate, as with any new one; the acceptance loops over them all.
 - **If it proves too big:** the Defend setting splits off cleanly as a second pull request.
+- **Built, the condition** (**decided** where it differs): `my_commander` is arm 4 of `NearPlace`, held in
+  `Location`, and any other predicate that names it is refused (`E0423`). `VOICE` is a value of `Sound`, so a file that says it decodes, and is
+  refused by name (`E0032`); the editor never offers it. "Now" is a last shot under two rounds ago, not one: a holder
+  listens once a round to what the round before held, so one round would miss half of what it hears. Distance is on the map.
 
 ### `ears5` — `crates/client-gdext` and `godot/`: heard, and seen to be rough
 
