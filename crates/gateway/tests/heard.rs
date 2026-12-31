@@ -608,7 +608,6 @@ fn the_seats_own_gun_is_not_shown_for_the_commanders_hearing_it() {
 /// A commander whose Stake, in touch, falls beside it goes on showing what it hears of
 /// the same guns: the seat was told all that the Stake handed it.
 #[test]
-#[ignore = "waits for ears2's fix, by which a Stake in touch marks nothing it hands over"]
 fn a_commander_leaving_a_stake_in_touch_goes_on_telling() {
     let mut surface = edited_from(&hosted(3, LONG_PUSH_MS, 3), LONG_PUSH_MS, |world| {
         set_ears(world, Ears::ToldAtTheClose);
