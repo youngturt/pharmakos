@@ -302,6 +302,7 @@ fn the_fallback_scan_reads_the_whole_crate() {
             "src/g3/variant.rs",
             "src/g3/watch.rs",
             "src/g3.rs",
+            "src/guards.rs",
             "src/heap.rs",
             "src/hosted.rs",
             "src/kinds.rs",

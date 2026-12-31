@@ -12,11 +12,13 @@
 //!     --exact the_air_figures
 //! ```
 //!
-//! `the_scouts_figures` ([`pharmakos_bench::scouting`]) is run the same way.
+//! `the_scouts_figures` ([`pharmakos_bench::scouting`]) and `the_guards_figures`
+//! ([`pharmakos_bench::guards`]) are run the same way.
 
 use pharmakos_bench::air::{
     self, Fought, Listened, MASTS, SHOTS, STAKES, UNITS, coverage_line, listened_line, whole_line,
 };
+use pharmakos_bench::guards::{self, guarding_line};
 use pharmakos_bench::p3::P3_SEEDS;
 use pharmakos_bench::quick::committed_rules;
 use pharmakos_bench::scouting::{self, Ground, scouting_line};
@@ -155,6 +157,103 @@ fn a_short_scouting_run_measures_scouts_that_look() {
         assert!(run.all_pops >= run.pops, "{run:?}");
         assert!(ground == Ground::Spent || run.legs > 0, "{run:?}");
         assert!(scouting_line(run).starts_with("27 scouts"));
+    }
+}
+
+/// 27 Defend Stakes that look, with three guards each.
+const SOME_GUARDS: guards::Load = guards::Load {
+    stakes: 9,
+    guards: 27,
+    sentries: 28,
+    ground: guards::Ground::Open,
+};
+
+/// As many Stakes, and as many guards, as a seat may have.
+const MOST_GUARDS: guards::Load = guards::Load {
+    stakes: 13,
+    guards: 100,
+    ..SOME_GUARDS
+};
+
+/// [`guards::Ground::Shut`], with `load`'s Stakes and guards.
+fn shut(load: guards::Load) -> guards::Load {
+    guards::Load {
+        ground: guards::Ground::Shut,
+        ..load
+    }
+}
+
+/// What it costs that guards go to look: 27 Stakes with few guns known and with many, and
+/// as many Stakes and guards as the limits allow; and each where every ask finds no way;
+/// on each seed. Run by hand as `the_air_figures` is.
+#[test]
+#[ignore = "sizing figures for M8, run by hand (--release --ignored --exact)"]
+fn the_guards_figures() {
+    let root = workspace_root();
+    println!();
+    println!(
+        "sizing figures that certify nothing, on {}",
+        std::env::consts::OS
+    );
+    let few = guards::Load {
+        sentries: 0,
+        ..SOME_GUARDS
+    };
+    for seed in P3_SEEDS {
+        for load in [
+            few,
+            SOME_GUARDS,
+            MOST_GUARDS,
+            shut(SOME_GUARDS),
+            shut(MOST_GUARDS),
+        ] {
+            let of = guards::decisions(&root, seed, load, (100, 3)).expect("the match");
+            println!("{seed:#018x}, {}", guarding_line(&of));
+            is_of_guards_that_look(&of, load);
+        }
+    }
+}
+
+/// More search steps than any question takes on these grounds, the three seeds' own and
+/// those cut into strips by walls. A walk is priced only where there is a way among the
+/// clusters a guard may go to, and then whole.
+const STEPS_AT_THE_MOST: u64 = 100_000;
+
+/// `run`, of `load`, is as heavy as its name says, and its searches are bounded.
+fn is_of_guards_that_look(run: &guards::Guarding, load: guards::Load) {
+    assert_eq!(run.stakes, 3 * load.stakes, "{run:?}");
+    // A seat's own drones may take a place or two of the hundred.
+    let guards = 3 * load.guards;
+    assert!(
+        (guards - guards.div_euclid(20)..=guards).contains(&run.guards),
+        "{run:?}"
+    );
+    assert!(run.asked > 0 && run.steps > 0, "{run:?}");
+    // Each way is looked for near the Stake first, and only then priced.
+    assert!(run.steps <= 2 * run.most_steps, "{run:?}");
+    assert!(run.most_steps <= STEPS_AT_THE_MOST, "{run:?}");
+    if load.ground == guards::Ground::Shut {
+        assert_eq!((run.out, run.sent, run.home), (0, 0, 0), "{run:?}");
+        assert_eq!(run.refused, run.asked, "{run:?}");
+    } else {
+        assert!(run.out >= 27, "{run:?}");
+        assert!(run.sent > 10 && run.home > 10, "{run:?}");
+        assert!(run.lost <= run.guards.div_euclid(20), "{run:?}");
+    }
+}
+
+/// Guards go out and come home in the match that is measured, and in the one with no way
+/// every ask is refused.
+#[test]
+fn a_short_guarding_run_measures_guards_that_look() {
+    let root = workspace_root();
+    for load in [SOME_GUARDS, shut(MOST_GUARDS)] {
+        let run = guards::decisions(&root, P3_SEEDS[0], load, (12, 1));
+        let run = &run.expect("the match");
+        is_of_guards_that_look(run, load);
+        assert_eq!(run.decisions, 12, "{run:?}");
+        assert!(run.whole_ns.iter().all(|ns| *ns > 0), "{run:?}");
+        assert!(guarding_line(run).contains("Stakes, "));
     }
 }
 
