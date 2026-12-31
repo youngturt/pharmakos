@@ -55,7 +55,7 @@ gp.v1.Condition
   names:   cmdr_deaths, flag_clear, flag_set, grid_island, jammed, link_up, satellite_pass
 
 gp.v1.DefendSettings
-  numbers: 5, 6, 7-15
+  numbers: 5, 6, 8-15
   names:   auto_fortify, unit_mix
 
 gp.v1.Location

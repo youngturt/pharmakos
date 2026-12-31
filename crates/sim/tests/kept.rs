@@ -378,6 +378,7 @@ fn a_guard_told(row: &str) -> Out {
                 pursue: Pursue::WhileInReach,
                 pickets: 0,
                 escort: false,
+                looks: false,
             };
             let core = core(world, OURS);
             assert!(world.set_defend(post, settings, &[core]));
@@ -436,6 +437,83 @@ fn a_guard_out_of_touch_keeps_its_rules_of_engagement() {
     assert_eq!(told.records(), []);
     assert!(wounded(&mut out), "it fires as it was told to");
     assert!(!wounded(&mut told), "it has heard");
+}
+
+/// Decided (section 3.6): a guard out to look where guns were heard goes on when its
+/// Stake is told to send nobody, until it hears; and one its Stake never sent does not
+/// begin to.
+#[test]
+fn a_guard_out_keeps_the_setting_it_left_with() {
+    const NOISE: u32 = 7;
+    let told = |looks: bool| {
+        let row = settings(&format!("\"defend\":{{\"look_at_gunfire\":{}}}", !looks));
+        let mut out = Out::with(
+            MandateKind::Defend,
+            &[UnitKind::Raider],
+            &[row],
+            |world, post| {
+                let settings = DefendSettings {
+                    engagement_pct: 100,
+                    pursue: Pursue::WhileInReach,
+                    pickets: 0,
+                    escort: false,
+                    looks,
+                };
+                assert!(world.set_defend(post, settings, &[]));
+            },
+        );
+        let key = out.key_of(0).expect("on a record");
+        let kept = *out.runner.world().kept().record(key).expect("its record");
+        assert_eq!(kept.guard.looks, looks, "what it left with");
+        let world = out.runner.world();
+        let now = world.defend().row_of(out.post).expect("a Defend Stake");
+        assert_eq!(now.settings.looks, !looks, "what its Stake says now");
+        // It stands past its Stake's pickets, on its way to a square it does not see yet.
+        let [x, y] = column(world, out.post);
+        let place = |square| {
+            let (sx, sy) = world.rules().squares().middle(square);
+            [sx - x, sy - y]
+        };
+        let square = pharmakos_sim::air::Square::all()
+            .find(|square| {
+                let [dx, dy] = place(*square);
+                let node = world.surface().node_of(x + dx, y + dy);
+                (45 * 45..47 * 47).contains(&(dx * dx + dy * dy))
+                    && node.is_some_and(|node| world.surface().walkable(node))
+            })
+            .expect("a square that far off");
+        let [dx, dy] = place(square).map(|side| (side * 32).div_euclid(46));
+        let by = on(world, [x + dx, y + dy]);
+        held(&mut out.runner, &[(out.units[0].0, by)], 1, &mut out.feed);
+        let world = out.runner.world();
+        let unit = out.units[0].0;
+        let row = world.units().row_of(unit).expect("alive").index();
+        let row = u32::try_from(row).expect("a row");
+        let mut save = Snapshot::capture(world).expect("between ticks");
+        let words = pharmakos_sim::air::Patch::only(square).words();
+        let (tick, raw) = (save.tick, square.raw());
+        let heard = (
+            NOISE, raw, 1, 1, words, 1, tick, tick, tick, false, [0; 4], false,
+        );
+        save.ears.next = 100;
+        save.ears.units.retain(|(at, _, _)| *at != row);
+        save.ears.units.push((row, unit.raw(), vec![heard]));
+        save.ears.units.sort_unstable_by_key(|(at, _, _)| *at);
+        save.ears.legs = vec![(row, NOISE, u16::from(raw))];
+        (out, save, by)
+    };
+    let (mut out, save, by) = told(true);
+    out.runner.restore(&save).expect("the save restores");
+    let unit = out.units[0].0;
+    held(&mut out.runner, &[(unit, by)], A_DECISION, &mut out.feed);
+    assert!(out.runner.world().guard_leg(unit).is_some(), "it goes on");
+    assert!(out.key_of(0).is_some());
+    out.hear();
+    assert_eq!(out.runner.world().guard_leg(unit), None, "it has heard");
+
+    let (mut out, save, _) = told(false);
+    let refused = out.runner.restore(&save);
+    assert!(refused.is_err(), "no run sends it: {refused:?}");
 }
 
 /// Decided (section 3.5): a unit in the field retreats at the threshold it left with.

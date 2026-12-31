@@ -1154,6 +1154,90 @@ mod tick {
         assert!(looked.filter(|row| row.10 != [0; 4]).count() > 4, "looked");
     }
 
+    /// **Guards that go to look allocate nothing** (M8's `ears4`): a Stake told to look
+    /// whose group's room is full of noises around it, so that it asks at every turn it
+    /// has and its list of what it is done with fills, in a world restored just before.
+    #[test]
+    fn guards_out_to_look_allocate_nothing() {
+        use pharmakos_sim::air::{Patch, Square};
+        use pharmakos_sim::ears::HeardRow;
+        use pharmakos_sim::tables::{DefendSettings, PRIORITY_NORMAL, Pursue, SeatId, UnitKind};
+        let mut enc = Enc::with_capacity(1024 * 1024);
+        let mut runner = super::harness_runner_of(strong_cores());
+        warm_up(&mut runner, &mut enc);
+        let world = runner.world_mut();
+        let ours = SeatId::new(0);
+        let at = world.standing_point([156, 60, 0]);
+        let kind = pharmakos_sim::seams::MandateKind::Defend;
+        let post = world.place_beacon_directly(ours, at, kind, PRIORITY_NORMAL);
+        let post = post.expect("a post");
+        let settings = DefendSettings {
+            pursue: Pursue::WhileInReach,
+            pickets: 0,
+            looks: true,
+            ..DefendSettings::default()
+        };
+        assert!(world.set_defend(post, settings, &[]));
+        for beside in 0..4 {
+            let at = world.standing_point([156 + beside, 62, 0]);
+            let guard = world.field_unit(ours, post, UnitKind::Raider, at);
+            assert!(guard.is_some(), "a guard");
+        }
+        for _ in 0..40 {
+            runner.step().unwrap().expect("a tick of the segment");
+            runner.clear_events();
+        }
+        let grid = runner.world().rules().squares();
+        let near: Vec<Square> = Square::all()
+            .filter(|square| {
+                let (x, y) = grid.middle(*square);
+                let off = (x - 156).pow(2) + (y - 60).pow(2);
+                (20 * 20..60 * 60).contains(&off)
+            })
+            .collect();
+        let mut save = pharmakos_sim::snapshot::Snapshot::capture(runner.world()).expect("a save");
+        let room = runner.world().rules().sensing().group_ear_room.get();
+        let at = save.tick;
+        let rows: Vec<HeardRow> = (0..room)
+            .zip(near.iter().cycle())
+            .map(|(noise, square)| {
+                let words = Patch::only(*square).words();
+                let of = square.raw();
+                (noise, of, 1, 1, words, 1, at, at, at, false, [0; 4], false)
+            })
+            .collect();
+        let row = runner.world().beacons().ids().iter();
+        let row = row.clone().position(|id| *id == post.raw()).expect("a row");
+        save.ears.next = 1_000;
+        save.ears.groups = vec![(u32::try_from(row).expect("a row"), post.raw(), rows)];
+        let mut restored = super::harness_runner_of(strong_cores());
+        restored.restore(&save).expect("the save restores");
+        let world = restored.world_mut();
+        let mut legs = 0_u32;
+        let before = allocations();
+        for _ in 0..2_400 {
+            world.step(&mut enc).expect("a tick of the segment");
+            world.clear_events();
+            let units = world.units().ids().iter();
+            let out = units.filter(|id| {
+                let id = pharmakos_sim::tables::UnitId::new(**id);
+                world.guard_leg(id).is_some()
+            });
+            legs += u32::from(out.count() > 0);
+        }
+        let allocated = allocations() - before;
+        assert_eq!(allocated, 0, "looking allocated {allocated} times");
+        assert!(legs > 20, "a guard was out: {legs}");
+        let after = pharmakos_sim::snapshot::Snapshot::capture(world).expect("a save");
+        let done: usize = after
+            .ears
+            .done
+            .iter()
+            .map(|(_, _, _, noises)| noises.len())
+            .sum();
+        assert!(done > 8, "noises done with: {done}");
+    }
+
     /// Seat 0's core.
     fn first_core(world: &World) -> usize {
         let seat = pharmakos_sim::tables::SeatId::new(0);

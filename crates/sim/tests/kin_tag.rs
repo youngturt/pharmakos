@@ -174,6 +174,7 @@ fn a_tagged_request_pays_for_the_part() {
             pursue: pharmakos_sim::tables::Pursue::Never,
             pickets: 2,
             escort: false,
+            looks: false,
         },
         &[],
     ));

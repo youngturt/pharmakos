@@ -397,7 +397,7 @@ fn agrees(what: &str, text: &str, pointer: &str, shape: &Shape) -> Vec<String> {
 fn full_arm(writ: &str) -> &'static str {
     match writ {
         "defend" => {
-            r#"{"protect":[{"beacon":{"beacon_id":"b_00"}}],"engagement_radius_pct":50,"pursue":"NEVER","picket_scouts":1}"#
+            r#"{"protect":[{"beacon":{"beacon_id":"b_00"}}],"engagement_radius_pct":50,"pursue":"NEVER","picket_scouts":1,"look_at_gunfire":true}"#
         }
         "attack" => {
             r#"{"target":{"beacon":{"beacon_id":"e_01"}},"retarget":"NONE","staging":{"x":100,"y":11,"z":62},"launch":{"force_size":2,"segment_ms":60000},"retreat":{"force_below_pct":30,"after_launch_ms":60000},"after_action":"RETURN_HOME","breach_allowed":false,"waves":1}"#

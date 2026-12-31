@@ -411,6 +411,7 @@ fn picket_is_off_at_zero() {
                     pursue: Pursue::Never,
                     pickets,
                     escort: false,
+                    looks: false,
                 },
                 &[],
             ),

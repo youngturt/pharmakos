@@ -81,7 +81,7 @@ pub(super) struct Scout {
 }
 
 /// A gun, and how far it reaches.
-type Gun = ([Fx; 3], Sq);
+pub(crate) type Gun = ([Fx; 3], Sq);
 
 /// The middle column of `square`, where `seat` takes a machine on it to stand
 /// ([`World::told_point`]): a scout goes by the ground its seat was told of, so what was
@@ -133,7 +133,7 @@ pub(crate) fn look_about<M: crate::seams::Meter + ?Sized>(world: &mut World, met
 }
 
 /// The squares of `open` that `sensor` stands in the middle of, or whose middle it sees.
-fn seen_of(world: &World, sensor: &Sensor, open: Patch) -> Patch {
+pub(crate) fn seen_of(world: &World, sensor: &Sensor, open: Patch) -> Patch {
     // Most squares are far past anything it sees, and there may be many scouts: those
     // are left out by their columns alone, before the ground there is read.
     let reach = world.arrive_radius();
@@ -569,13 +569,10 @@ impl GroupScratch {
             return;
         }
         self.armed = Some(holder);
-        self.guns.clear();
-        let guns = &mut self.guns;
-        world.for_each_look(holder, |look| {
-            if let Some(reach) = armed_reach(world, &look) {
-                guns.push((look.at, reach));
-            }
-        });
+        let mut guns = core::mem::take(&mut self.guns).into_inner();
+        guns.clear();
+        remembered_guns(world, holder, &mut guns);
+        self.guns = guns.into();
     }
 
     /// What the others leave `scout`, which is out to `claim`; `told` where it stands
@@ -661,6 +658,74 @@ impl Mates {
     fn gives_way(&self, world: &World, out: &Out) -> bool {
         self.before.is_some() && self.row < out.row && self.meets(world, out)
     }
+}
+
+/// The guns `holder` remembers, put after what `guns` holds.
+pub(crate) fn remembered_guns(world: &World, holder: Holder, guns: &mut Vec<Gun>) {
+    world.for_each_look(holder, |look| {
+        if let Some(reach) = armed_reach(world, &look) {
+            guns.push((look.at, reach));
+        }
+    });
+}
+
+/// The ticks `walk` takes at `speed`, at the latest, with every step at its own cost.
+pub(crate) fn ticks_of_walk(walk: ServedWalk, speed: Speed) -> Option<u32> {
+    let clear = ServedWalk {
+        cost: walk.clear,
+        ..walk
+    };
+    // No speed walks nowhere, and a walk past a tick count is past any Push.
+    u32::try_from(ticks_of(clear, speed).ok().flatten()?).ok()
+}
+
+/// The walk served between two places over the ground `seat` was told of, with the columns
+/// it lies in, and the counted work it took to say. `None` where there is none, or `shut`
+/// says yes to a place it passes.
+pub(crate) fn served_walk<M: crate::seams::Meter + ?Sized>(
+    world: &mut World,
+    seat: SeatId,
+    (from, to): ([Fx; 3], [Fx; 3]),
+    shut: &dyn Fn([Fx; 3]) -> bool,
+    meter: &M,
+) -> (Option<(ServedWalk, ColumnBox)>, u64) {
+    world.with_scratch(|world, scratch| {
+        let nodes = [from, to].map(|at| {
+            let [x, y] = column_of(at);
+            world.surface().node_of(x, y)
+        });
+        let (Some(graph), [Some(from), Some(to)]) = (world.graph(seat), nodes) else {
+            return (None, 0);
+        };
+        let before = crate::targeting::popped(scratch);
+        let stands = |node| {
+            let (x, y) = graph.surface.coord_of(node);
+            let z = graph.surface.standing_z(node);
+            // E7: cannot miss: a column of the map
+            [x, y, z].map(|v| i16::try_from(v).unwrap_or(0))
+        };
+        let with = |columns, node| {
+            let [x, y, _] = stands(node);
+            around(columns, [x, y])
+        };
+        let mut columns = with(with(None, from), to);
+        let walked = walk_that_meets(&graph, scratch, (from, to), |node| {
+            columns = with(columns, node);
+            shut(stands(node).map(Fx::from_voxels))
+        });
+        let work = crate::targeting::popped_since(before, scratch);
+        meter.measured(work);
+        let walk = match walked {
+            Ok((walk, false)) => columns.map(|columns| (walk, columns)),
+            Ok((_, true)) | Err(WalkError::NoPath(_)) => None,
+            Err(WalkError::Stalled { .. }) => {
+                scratch.stalled.bump();
+                None
+            }
+        };
+        // E7: rule: work past what a tally counts is more than a turn's
+        (walk, work.unwrap_or(u64::MAX))
+    })
 }
 
 /// How far [`Asked::weigh`] came in a turn.
@@ -1179,13 +1244,7 @@ impl Asked<'_> {
             ..Speed::of_kind(world.rules(), UnitKind::Scout)
         };
         let (walk, columns) = self.served(world, ends, meter).0?;
-        let clear = ServedWalk {
-            cost: walk.clear,
-            ..walk
-        };
-        // No speed walks nowhere, and a walk past a tick count is past any Push.
-        let ticks = ticks_of(clear, speed).ok().flatten()?;
-        Some((u32::try_from(ticks).ok()?, columns))
+        Some((ticks_of_walk(walk, speed)?, columns))
     }
 
     /// The walk served between two places with the columns it lies in, and the counted work it took to say. `None`
@@ -1196,44 +1255,8 @@ impl Asked<'_> {
         (from, to): ([Fx; 3], [Fx; 3]),
         meter: &M,
     ) -> (Option<(ServedWalk, ColumnBox)>, u64) {
-        let seat = self.scout.seat;
-        world.with_scratch(|world, scratch| {
-            let nodes = [from, to].map(|at| {
-                let [x, y] = column_of(at);
-                world.surface().node_of(x, y)
-            });
-            let (Some(graph), [Some(from), Some(to)]) = (world.graph(seat), nodes) else {
-                return (None, 0);
-            };
-            let before = crate::targeting::popped(scratch);
-            let stands = |node| {
-                let (x, y) = graph.surface.coord_of(node);
-                let z = graph.surface.standing_z(node);
-                // E7: cannot miss: a column of the map
-                [x, y, z].map(|v| i16::try_from(v).unwrap_or(0))
-            };
-            let with = |columns, node| {
-                let [x, y, _] = stands(node);
-                around(columns, [x, y])
-            };
-            let mut columns = with(with(None, from), to);
-            let walked = walk_that_meets(&graph, scratch, (from, to), |node| {
-                columns = with(columns, node);
-                self.is_under_a_gun(stands(node).map(Fx::from_voxels))
-            });
-            let work = crate::targeting::popped_since(before, scratch);
-            meter.measured(work);
-            let walk = match walked {
-                Ok((walk, false)) => columns.map(|columns| (walk, columns)),
-                Ok((_, true)) | Err(WalkError::NoPath(_)) => None,
-                Err(WalkError::Stalled { .. }) => {
-                    scratch.stalled.bump();
-                    None
-                }
-            };
-            // E7: rule: work past what a tally counts is more than a turn's
-            (walk, work.unwrap_or(u64::MAX))
-        })
+        let shut = |at| self.is_under_a_gun(at);
+        served_walk(world, self.scout.seat, (from, to), &shut, meter)
     }
 
     /// Whether the scout on its way to `to` could no longer be home from it before the
@@ -1274,7 +1297,7 @@ fn may_reach(at: [Fx; 3], reach: Sq, (low, high): ([i32; 2], [i32; 2])) -> bool 
 }
 
 /// The slack of a trip there and back.
-fn slack(world: &World) -> i64 {
+pub(crate) fn slack(world: &World) -> i64 {
     2 * i64::from(world.decision_ticks()) * i64::from(REPRICE_DECISIONS)
         + 2 * i64::from(world.link_ticks())
 }
@@ -1283,7 +1306,7 @@ fn slack(world: &World) -> i64 {
 /// `picture` has out ([`crate::attack::raids_of`]): what fires there is most likely the
 /// raid. Those whose middle is within one square's side of the straight line from where
 /// the raid gathers to what it goes after, its two ends among it.
-fn raid_ways(world: &World, picture: Holder) -> Patch {
+pub(crate) fn raid_ways(world: &World, picture: Holder) -> Patch {
     let grid = world.rules().squares();
     let mut ways = Patch::EMPTY;
     for (from, to) in crate::attack::raids_of(world, picture) {

@@ -727,6 +727,10 @@ pub const ATTACK_AVOIDING: &str = "avoiding";
 pub const AREA_ONE: &str = "area";
 /// More than one avoid area.
 pub const AREA_MANY: &str = "areas";
+/// `look_at_gunfire: true`.
+pub const DEFEND_LOOKS: &str = "sending a guard to look at gunfire";
+/// `look_at_gunfire: false`.
+pub const DEFEND_LOOKS_NOT: &str = "sending no guard to look at gunfire";
 /// `breach_allowed: true`.
 pub const BREACH_ALLOWED: &str = "breaching walls if it must";
 /// `breach_allowed: false`.
@@ -895,6 +899,8 @@ pub const VOCABULARY_ENGAGEMENT: &str = "Engagement radius";
 pub const VOCABULARY_PURSUE: &str = "Pursue";
 /// Defend's picket.
 pub const VOCABULARY_PICKET: &str = "Picket scouts";
+/// Defend's look at gunfire.
+pub const VOCABULARY_LOOKS: &str = "Look at gunfire";
 /// Attack's target.
 pub const VOCABULARY_TARGET: &str = "Target";
 /// Attack's retarget rule.

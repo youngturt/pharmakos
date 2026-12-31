@@ -2535,9 +2535,20 @@ message DefendSettings {
   reserved 5, 6;
   reserved "auto_fortify", "unit_mix";
 
+  // Whether a guard goes to look where guns were heard (M8's `ears4`;
+  // docs/design/sensing.md, section 3.6). Off unless written. While it is on, one
+  // guard, once for each noise that the Stake's group knows to a few squares of the
+  // map, walks to the nearest of them and home again: only while the Stake has no
+  // threat to go after and another guard stays, and no farther than `pursue` lets a
+  // guard follow: NEVER, the engagement radius; SPHERE_EDGE, the sphere; and
+  // WHILE_IN_REACH, the rules table's `defend.look_past_sphere_voxels` past it.
+  // `optional`, so that a `set_mandate_settings` row can write `false` and be told
+  // apart from a row that leaves it alone.
+  optional bool look_at_gunfire = 7;
+
   // RESERVED — the rest of the one-byte tag range, held for a further Defend
   // setting so that none lands on a number a hand-written file already used.
-  reserved 7 to 15;
+  reserved 8 to 15;
 
   // Empty the beacon's `protect` list (decisions-log item 184 (3)), as
   // BuildSettings' `clear_protected_areas` empties its list, under the same

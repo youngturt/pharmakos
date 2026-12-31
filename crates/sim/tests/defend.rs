@@ -201,6 +201,7 @@ fn holding(pursue: Pursue, escort: bool) -> DefendSettings {
         pursue,
         pickets: 0,
         escort,
+        looks: false,
     }
 }
 
@@ -451,6 +452,7 @@ fn pursue_never_stops_at_the_engagement_radius() {
                 pursue,
                 pickets: 0,
                 escort: false,
+                looks: false,
             },
         );
         let away = ground(&fixture, here, (sphere() * 3) >> 2, 0);
@@ -499,6 +501,7 @@ fn a_picket_sees_past_the_sphere() {
             pursue: Pursue::Never,
             pickets: 1,
             escort: false,
+            looks: false,
         },
     );
     let ring = sphere() + i32::from(rules().picket_radius_voxels());
@@ -635,6 +638,7 @@ fn a_threat_in_the_sphere_fields_a_guard_and_pickets_fill_their_count() {
             pursue: Pursue::Never,
             pickets: 2,
             escort: false,
+            looks: false,
         },
     );
     let defend = pharmakos_sim::mandate_for(MandateKind::Defend).expect("Defend runs");
@@ -824,6 +828,7 @@ fn a_guard_in_pursuit_survives_save_and_restore() {
             pursue: Pursue::WhileInReach,
             pickets: 1,
             escort: false,
+            looks: false,
         },
     );
     unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
@@ -960,6 +965,7 @@ fn a_quarry_no_guard_sees_is_let_go_while_in_reach() {
             pursue: Pursue::WhileInReach,
             pickets: 0,
             escort: false,
+            looks: false,
         },
     );
     let guard = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);

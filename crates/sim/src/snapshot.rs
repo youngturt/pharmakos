@@ -446,7 +446,15 @@ use serde::{Deserialize, Serialize};
 /// that sent it, last heard it was going after
 /// ([`crate::attack::RaidColumns::aim`], [`crate::attack::ForceColumns::believed`]). A
 /// version-40 file is refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 41;
+///
+/// **Version 42 is a guard that goes to look where guns were heard** (M8's `ears4`;
+/// `docs/design/sensing.md`, section 3.6). Each Defend Stake adds whether one does
+/// ([`Snapshot::defend_looks`]), as does each record of orders kept
+/// ([`crate::kept::KeptColumns::guard`]), and the file adds who is out to which square for
+/// which noise ([`crate::ears::EarsFile::legs`]) and the noises each Stake is done with
+/// ([`crate::ears::EarsFile::done`]). A version-41 file is refused rather than read, by the
+/// same rule.
+pub const SNAPSHOT_VERSION: u32 = 42;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -1545,6 +1553,9 @@ pub struct Snapshot {
     pub defend_pickets: Vec<u8>,
     /// Whether each Defend beacon escorts its seat's commander, `0` or `1`.
     pub defend_escort: Vec<u8>,
+    /// Whether each Defend beacon sends a guard to look where guns were heard, `0` or `1`
+    /// (version 42).
+    pub defend_looks: Vec<u8>,
     /// Each Defend beacon's guard assignment, an
     /// [`crate::knowledge::AssetId`] raw value or [`crate::tables::NO_QUARRY`].
     pub defend_quarry: Vec<u32>,
@@ -1909,6 +1920,7 @@ impl Default for Snapshot {
             defend_pursue: Vec::new(),
             defend_pickets: Vec::new(),
             defend_escort: Vec::new(),
+            defend_looks: Vec::new(),
             defend_quarry: Vec::new(),
             defend_leg: Vec::new(),
             defend_protect_by: Vec::new(),
@@ -2737,6 +2749,11 @@ impl Snapshot {
                 .iter()
                 .map(|row| u8::from(row.settings.escort))
                 .collect(),
+            defend_looks: defend
+                .rows()
+                .iter()
+                .map(|row| u8::from(row.settings.looks))
+                .collect(),
             defend_quarry: defend.rows().iter().map(|row| row.quarry).collect(),
             defend_leg: defend.rows().iter().map(|row| row.leg).collect(),
             defend_protect_by: defend.protected().iter().map(|(by, _)| by.raw()).collect(),
@@ -3373,7 +3390,7 @@ impl Snapshot {
                 },
             )
             .map_err(|refused| SnapshotError::OutOfRange(refused.0))?;
-        self.check_claims(&pictures, &ears, (&beacons, &kept))?;
+        self.check_claims(&pictures, &ears, (&beacons, &kept, &defend))?;
         let grounds = self.restore_grounds(world, seat_count, made)?;
         let ways = self.restore_ways(world, seat_count, &units)?;
         let last_reports = self.restore_last_reports(world, seat_count, &units)?;
@@ -3841,35 +3858,39 @@ impl Snapshot {
         &self,
         pictures: &crate::picture::Pictures,
         ears: &crate::ears::EarTables,
-        (beacons, kept): (&BeaconTable, &crate::kept::KeptTable),
+        (beacons, kept, defend): (
+            &BeaconTable,
+            &crate::kept::KeptTable,
+            &crate::tables::DefendTable,
+        ),
     ) -> Result<(), SnapshotError> {
         use crate::picture::{HOLDER_SEAT, NO_HOLDER};
         let survey = crate::seams::MandateKind::Survey.id();
-        let goes_out = |row: usize| {
+        // The writ the unit goes by, where its home stands lit and it is not retreating.
+        let writ = |row: usize| {
             let home = self.unit_home.get(row).copied().map(BeaconId::new);
             let home = home.and_then(|home| beacons.row_of(home).ok());
-            let Some(home) = home.map(crate::ids::Row::index) else {
-                return false;
-            };
+            let home = home.map(crate::ids::Row::index)?;
             let by = self.unit_id.get(row).and_then(|unit| kept.key_of(*unit));
             let writ = match by {
                 Some(key) => kept.record(key).map(|kept| kept.mandate.id()),
                 None => beacons.mandates().get(home).copied(),
             };
-            writ == Some(survey)
-                && beacons
-                    .hit_points()
-                    .get(home)
-                    .is_some_and(|hp| hp.is_alive())
+            let stands = beacons
+                .hit_points()
+                .get(home)
+                .is_some_and(|hp| hp.is_alive())
                 && beacons.dormant().get(home) == Some(&false)
-                && self.unit_retreat.get(row) == Some(&BeaconId::NONE.raw())
+                && self.unit_retreat.get(row) == Some(&BeaconId::NONE.raw());
+            writ.filter(|_| stands)
         };
-        let scout = |row: usize| {
-            self.unit_kind.get(row) == Some(&crate::tables::UnitKind::Scout.id())
+        let is_a = |row: usize, kind: crate::tables::UnitKind| {
+            self.unit_kind.get(row) == Some(&kind.id())
                 && self.unit_free.get(row) == Some(&0)
                 && self.unit_hp.get(row).is_some_and(|hp| *hp > 0)
-                && goes_out(row)
         };
+        let scout =
+            |row: usize| is_a(row, crate::tables::UnitKind::Scout) && writ(row) == Some(survey);
         let heard = |row: usize| {
             match pictures.at_stake(row) {
                 NO_HOLDER => ears.units().rows(row),
@@ -3893,6 +3914,32 @@ impl Snapshot {
         };
         if !self.ears.claims.iter().all(stands) {
             return Err(SnapshotError::OutOfRange("ears_claims"));
+        }
+        // A guard out to look is one its Stake's Defend settings, or those it left with,
+        // send out, for a noise it knows of (M8's `ears4`).
+        let guard = |row: usize| {
+            let by = self.unit_id.get(row).and_then(|unit| kept.key_of(*unit));
+            let looks = match by {
+                Some(key) => kept.record(key).is_some_and(|kept| kept.guard.looks),
+                None => self
+                    .unit_home
+                    .get(row)
+                    .and_then(|home| defend.row_of(BeaconId::new(*home)))
+                    .is_some_and(|row| row.settings.looks),
+            };
+            is_a(row, crate::tables::UnitKind::Raider)
+                && looks
+                && writ(row) == Some(crate::seams::MandateKind::Defend.id())
+        };
+        if !self.ears.legs.iter().all(|(row, noise, _)| {
+            let row = crate::math::index::row(*row);
+            guard(row) && heard(row).iter().any(|heard| heard.noise == *noise)
+        }) {
+            return Err(SnapshotError::OutOfRange("ears_legs"));
+        }
+        let defends = |key: &u32| defend.row_of(BeaconId::new(*key)).is_some();
+        if !self.ears.done.iter().all(|(_, key, ..)| defends(key)) {
+            return Err(SnapshotError::OutOfRange("ears_done"));
         }
         let owing = &self.ears.owing;
         if !owing.iter().all(|row| scout(crate::math::index::row(*row))) {
@@ -5227,6 +5274,7 @@ impl Snapshot {
             || self.defend_pursue.len() != n
             || self.defend_pickets.len() != n
             || self.defend_escort.len() != n
+            || self.defend_looks.len() != n
             || self.defend_quarry.len() != n
             || self.defend_leg.len() != n
             || self.defend_protect_by.len() != self.defend_protect_of.len()
@@ -5251,10 +5299,11 @@ impl Snapshot {
             .zip(&self.defend_engagement)
             .zip(&self.defend_pursue)
             .zip(&self.defend_pickets)
-            .zip(&self.defend_escort)
+            .zip(self.defend_escort.iter().zip(&self.defend_looks))
             .zip(&self.defend_quarry)
             .zip(&self.defend_leg);
-        for ((((((beacon, engagement), pursue), pickets), escort), quarry), leg) in columns {
+        for ((((((beacon, engagement), pursue), pickets), (escort, looks)), quarry), leg) in columns
+        {
             if !live_on(*beacon, true) {
                 return Err(SnapshotError::OutOfRange("defend_beacon"));
             }
@@ -5267,6 +5316,11 @@ impl Snapshot {
                 0 => false,
                 1 => true,
                 _ => return Err(SnapshotError::OutOfRange("defend_escort")),
+            };
+            let looks = match looks {
+                0 => false,
+                1 => true,
+                _ => return Err(SnapshotError::OutOfRange("defend_looks")),
             };
             if *quarry != crate::tables::NO_QUARRY
                 && crate::knowledge::AssetId::new(*quarry).tag()
@@ -5284,6 +5338,7 @@ impl Snapshot {
                     pursue,
                     pickets: *pickets,
                     escort,
+                    looks,
                 },
                 quarry: *quarry,
                 leg: *leg,

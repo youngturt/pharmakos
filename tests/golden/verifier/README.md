@@ -778,3 +778,9 @@ another predicate, and the words of `E0209` and `E0210` say heard as well as see
 `e0209_gunfire_with_no_freshness` and `e0423_what_was_seen_near_the_commander`. The gateway's
 `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved by the version
 and the hash alone. A save stamped by an earlier verifier does not resume, its stamp refused.
+
+**A guard may go to look at gunfire (`SNAPSHOT_VERSION` 42, rules revision 27; M8's `ears4`).** Every
+`report_hash` moved, by the snapshot's encoding (who is out to look, what each Stake is done with, and whether a
+Defend Stake looks) and by the rules hash (`defend.look_past_sphere_voxels`). The verifier's version is the paragraph
+above's. No case is new, and no other line of a report moved. The gateway's `demo_*_verify`, `sighting_verify` and
+`save_round_one` goldens and the wizard's five reports moved with it.

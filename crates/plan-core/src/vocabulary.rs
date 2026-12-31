@@ -914,6 +914,7 @@ fn defend_mandate() -> Result<Entry, VocabularyError> {
                 s::VOCABULARY_PICKET,
                 Shape::picket_scouts(),
             ),
+            parameter("/look_at_gunfire", s::VOCABULARY_LOOKS, Shape::boolean()),
         ],
         "{}",
     ))

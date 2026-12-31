@@ -692,6 +692,7 @@ fn defend_fields(defend: &DefendSettings) -> u64 {
         pursue,
         picket_scouts,
         clear_protect,
+        look_at_gunfire,
     } = defend;
     add(&[
         each(protect),
@@ -699,6 +700,7 @@ fn defend_fields(defend: &DefendSettings) -> u64 {
         set(*engagement_radius_pct != 0),
         set(*pursue != 0),
         set(picket_scouts.is_some()),
+        set(look_at_gunfire.is_some()),
     ])
 }
 
@@ -1173,7 +1175,7 @@ mod tests {
         let commander = || ProtectedAsset {
             asset: Some(protected_asset::Asset::MyCommander(MyCommander {})),
         };
-        let defend = |picket: Option<u32>| MandateSettings {
+        let defend = |picket: Option<u32>, looks: Option<bool>| MandateSettings {
             roe: 0,
             retreat_hp_pct: None,
             mandate: Some(mandate_settings::Mandate::Defend(DefendSettings {
@@ -1182,10 +1184,16 @@ mod tests {
                 pursue: 2,
                 picket_scouts: picket,
                 clear_protect: false,
+                look_at_gunfire: looks,
             })),
         };
-        assert_eq!(count(&defend(None)).fields, 4);
-        assert_eq!(count(&defend(Some(0))).fields, 5, "a written 0 is a field");
+        assert_eq!(count(&defend(None, None)).fields, 4);
+        assert_eq!(
+            count(&defend(Some(0), None)).fields,
+            5,
+            "a written 0 is a field"
+        );
+        assert_eq!(count(&defend(None, Some(false))).fields, 5, "and a false");
         let attack = MandateSettings {
             roe: 3,
             retreat_hp_pct: None,

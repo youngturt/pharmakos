@@ -12,7 +12,7 @@
       {"label":"guard","place_beacon":{"at":{"voxel":{"x":96,"y":11,"z":62}},
         "initial":{"mandate":{"roe":"RETURN_FIRE","defend":{
           "protect":[{"beacon":{"beacon_id":"b_00"}},{"my_commander":{}}],
-          "engagement_radius_pct":60,"pursue":"SPHERE_EDGE","picket_scouts":2}}}}},
+          "engagement_radius_pct":60,"pursue":"SPHERE_EDGE","picket_scouts":2,"look_at_gunfire":true}}}}},
       {"label":"raid","place_beacon":{"at":{"voxel":{"x":100,"y":20,"z":58}},
         "initial":{"mandate":{"roe":"FREE_FIRE","attack":{
           "target":{"beacon":{"beacon_id":"e_01"}},"retarget":"NEAREST_KNOWN",
@@ -26,6 +26,7 @@
       {"label":"hold back","interface":{"beacon":{"beacon_id":"b_00"},"rows":[
         {"set_mandate_settings":{"attack":{"breach_allowed":false,"target":{"enemy_commander":{}}}}},
         {"set_mandate":{"defend":{}}},
+        {"set_mandate_settings":{"defend":{"look_at_gunfire":false}}},
         {"add_build_target":{"target":{"blueprint_id":"wall","anchor":{"voxel":{"x":90,"y":12,"z":11}},
           "order":3,"wall_box":{"min":{"x":90,"y":12,"z":10},"max":{"x":94,"y":12,"z":13}}}}}
       ]}}

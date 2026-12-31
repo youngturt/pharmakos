@@ -918,9 +918,12 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // It moved from 8f89b4abe4194144 with revision 26 (M8's `voice0`):
     // `structures.radio_mast`, its two heights from 1 to 12, and the note. A
     // chain moves for it only where a Mast stands, and none does.
+    // It moved from 99376d8d1a948e26 with revision 27 (M8's `ears4`):
+    // `defend.look_past_sphere_voxels`, and the note. Only a guard told to look
+    // reads it, so no chain moved for it.
     assert_eq!(
         hex(rules().rules_hash()),
-        "99376d8d1a948e26",
+        "2685e57b123ffc18",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }

@@ -2156,6 +2156,7 @@ fn compile_attack_settings(
 /// The Defend settings a row names (S2's `dfnd`): `engagement_radius_pct`,
 /// refused past 100; `pursue`, refused when it is a number this build does
 /// not name; `picket_scouts`, refused past what Defend's byte column holds;
+/// `look_at_gunfire`, a written `false` standing the guard down;
 /// and the protect list, each entry `my_commander` or one of the seat's own
 /// beacons by name or selector. Each is written only when the row names it.
 ///
@@ -2217,6 +2218,7 @@ fn compile_defend_settings(
         pursue,
         pickets,
         protect,
+        looks: defend.look_at_gunfire,
     })
 }
 
@@ -2827,6 +2829,7 @@ fn mandate_fields(mandate: &gp::v1::mandate_settings::Mandate) -> Result<u32, Pl
             set(defend.engagement_radius_pct != 0),
             set(defend.pursue != 0),
             set(defend.picket_scouts.is_some()),
+            set(defend.look_at_gunfire.is_some()),
         ]),
         // S2's `atk`: the verifier's `attack_fields`, field for field: a
         // written launch or retreat condition is a field each.

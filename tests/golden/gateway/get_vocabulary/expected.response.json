@@ -1126,6 +1126,22 @@
                 "max_text": "255"
               }
             }
+          },
+          {
+            "pointer": "/look_at_gunfire",
+            "title": "Look at gunfire",
+            "shape": {
+              "choice": {
+                "values": [
+                  "true",
+                  "false"
+                ],
+                "titles": [
+                  "yes",
+                  "no"
+                ]
+              }
+            }
           }
         ],
         "skeleton_json": "{}"

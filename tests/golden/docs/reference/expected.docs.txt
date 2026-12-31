@@ -264,15 +264,16 @@ gp.v1.Declarative
   options                      3   gp.v1.Options
 
 gp.v1.DefendSettings
-  oneof: _picket_scouts
+  oneof: _picket_scouts, _look_at_gunfire
   protect                      1   repeated gp.v1.ProtectedAsset
   engagement_radius_pct        2   uint32
   pursue                       3   gp.v1.DefendSettings.Pursue
   picket_scouts                4   uint32
+  look_at_gunfire              7   bool
   clear_protect                16  bool
   reserved 5
   reserved 6
-  reserved 7 to 15
+  reserved 8 to 15
   reserved auto_fortify, unit_mix
 
 gp.v1.Doctrine
@@ -630,6 +631,7 @@ gp.v1.RulesTable.Commander
 
 gp.v1.RulesTable.Defend
   picket_radius_voxels         1   uint32
+  look_past_sphere_voxels      2   uint32
 
 gp.v1.RulesTable.Economy
   bmi_dollars                  1   uint32

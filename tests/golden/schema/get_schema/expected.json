@@ -2642,6 +2642,9 @@
         "picket_scouts": {
           "type": "integer"
         },
+        "look_at_gunfire": {
+          "type": "boolean"
+        },
         "clear_protect": {
           "type": "boolean"
         }

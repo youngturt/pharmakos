@@ -283,6 +283,7 @@ pub(crate) fn record_sightings(world: &mut World) {
         }
     }
     sounds::look_about(world, &());
+    crate::defend::looks::look_about(world);
     // One walk over every sensor, each look written to the sensor's holder
     // (`docs/design/sensing.md`, section 3.1; [`World::holder_at_walk`]).
     let mut found = core::mem::take(world.sight_rows_mut());
@@ -997,7 +998,7 @@ fn nearest_cell<M: crate::seams::Meter + ?Sized>(
 }
 
 /// Whether `point` stands within the reach of one of `threats`.
-fn threatened(threats: &[([Fx; 3], Sq)], point: [Fx; 3]) -> bool {
+pub(crate) fn threatened(threats: &[([Fx; 3], Sq)], point: [Fx; 3]) -> bool {
     threats
         .iter()
         .any(|(at, reach)| Sq::between(*at, point) <= *reach)
@@ -1610,12 +1611,17 @@ impl Lists {
 /// The octile bound, in ticks at a scout's speed, of the walk from `from` to
 /// `to`: no served walk is quicker.
 pub(crate) fn bound_ticks(world: &World, from: [Fx; 3], to: [Fx; 3]) -> i64 {
+    bound_ticks_of(world, UnitKind::Scout, from, to)
+}
+
+/// [`bound_ticks`] for a unit of `kind`.
+pub(crate) fn bound_ticks_of(world: &World, kind: UnitKind, from: [Fx; 3], to: [Fx; 3]) -> i64 {
     let [fx, fy] = column_of(from);
     let [tx, ty] = column_of(to);
     // Two columns of the map, inside `i16` (`RulesTable::map_last_voxel`):
     // their difference holds.
     let cost = world.surface().costs().octile(tx - fx, ty - fy);
-    ticks_for_cost(cost, world.rules().cost_per_second(UnitKind::Scout)).map_or(i64::MAX, i64::from)
+    ticks_for_cost(cost, world.rules().cost_per_second(kind)).map_or(i64::MAX, i64::from)
 }
 
 /// Why a needed sighting is in no list on this decision, named by its cause

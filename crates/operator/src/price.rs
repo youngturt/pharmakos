@@ -242,6 +242,7 @@ fn defend_fields(defend: &DefendSettings) -> Option<i64> {
         pursue,
         picket_scouts,
         clear_protect,
+        look_at_gunfire,
     } = defend;
     add(&[
         each(protect)?,
@@ -249,6 +250,7 @@ fn defend_fields(defend: &DefendSettings) -> Option<i64> {
         set(*engagement_radius_pct != 0),
         set(*pursue != 0),
         set(picket_scouts.is_some()),
+        set(look_at_gunfire.is_some()),
     ])
 }
 

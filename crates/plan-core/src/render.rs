@@ -2442,6 +2442,19 @@ fn defend_parts(defend: &DefendSettings, here: &str) -> Vec<Text> {
             cat!(s::DEFEND_PICKET, " ", chip, " ", s::DEFEND_PICKET_UNIT)
         });
     }
+    if let Some(looks) = defend.look_at_gunfire {
+        let words = if looks {
+            s::DEFEND_LOOKS
+        } else {
+            s::DEFEND_LOOKS_NOT
+        };
+        parts.push(chip(
+            words,
+            at(here, "look_at_gunfire"),
+            Spec::Ready(Shape::boolean()),
+            Value::int(looks),
+        ));
+    }
     // The list last ([`settings_clause`]'s rule): its own "and" ends the
     // clause, so no setting follows it.
     if !defend.protect.is_empty() {

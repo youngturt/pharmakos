@@ -1129,6 +1129,7 @@ impl Shape {
             ("engagement_radius_pct".to_owned(), self.number(0, 200)),
             ("pursue".to_owned(), pursue),
             ("picket_scouts".to_owned(), self.number(0, 300)),
+            ("look_at_gunfire".to_owned(), Json::Bool(self.rarely(2))),
         ])
     }
 

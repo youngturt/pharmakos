@@ -173,7 +173,7 @@ fn a_written_roe_is_said_as_what_the_beacon_is_doing() {
 fn a_writs_list_is_said_last_in_its_clause() {
     for (arm, list_words, other_words) in [
         (
-            r#"{"defend":{"protect":[{"beacon":{"beacon_id":"b_00"}},{"my_commander":{}}],"picket_scouts":2}}"#,
+            r#"{"defend":{"protect":[{"beacon":{"beacon_id":"b_00"}},{"my_commander":{}}],"picket_scouts":2,"look_at_gunfire":true}}"#,
             format!("{} ", s::DEFEND_PROTECTING),
             format!("{} 2 ", s::DEFEND_PICKET),
         ),

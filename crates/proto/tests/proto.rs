@@ -405,6 +405,11 @@ fn a_value_with_presence_survives_canonicalisation() {
             r#"{"picket_scouts": 0}"#,
         ),
         (
+            "gp.v1.DefendSettings",
+            "look_at_gunfire",
+            r#"{"look_at_gunfire": false}"#,
+        ),
+        (
             "gp.v1.AttackSettings",
             "breach_allowed",
             r#"{"breach_allowed": false}"#,
@@ -1233,8 +1238,8 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 26,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, revision 21 M7's heights and sensing rows, revision 22 the kin line's second step, revision 23 the Sensor Spire's rows, revision 24 the Radio Mast's rows, revision 25 M8's hearing rows, and revision 26 the Radio Mast's height"
+        table.revision, 27,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, revision 21 M7's heights and sensing rows, revision 22 the kin line's second step, revision 23 the Sensor Spire's rows, revision 24 the Radio Mast's rows, revision 25 M8's hearing rows, revision 26 the Radio Mast's height, and revision 27 how far a guard goes to look"
     );
     // Revision 23 (M7's `sense1d-contract`; `sensing.md`, section 6): the
     // Sensor Spire starts at the Resonance Spire's own row and build time, and
@@ -1523,6 +1528,13 @@ fn a_mast_stands_twelve_high_to_see_and_to_be_seen() {
         .expect("the structures block");
     let mast = structures.radio_mast.expect("the Mast's row");
     assert_eq!((mast.eye_height_voxels, mast.top_height_voxels), (12, 12));
+}
+
+#[test]
+fn a_guard_goes_a_base_sphere_past_its_own_to_look() {
+    // Revision 27 (M8's `ears4`; `sensing.md`, section 3.6).
+    let defend = committed_rules_table().defend.expect("the defend block");
+    assert_eq!(defend.look_past_sphere_voxels, 24);
 }
 
 #[test]
@@ -2517,12 +2529,13 @@ fn s2s_defend_settings_round_trip_in_their_documented_spellings() {
                 pursue: Pursue::SphereEdge.into(),
                 picket_scouts: Some(2),
                 clear_protect: false,
+                look_at_gunfire: Some(true),
             })),
         },
         concat!(
             r#"{"roe":"RETURN_FIRE","retreat_hp_pct":30,"defend":{"protect":["#,
             r#"{"my_commander":{}},{"beacon":{"beacon_id":"b_00"}}],"#,
-            r#""engagement_radius_pct":80,"pursue":"SPHERE_EDGE","picket_scouts":2}}"#
+            r#""engagement_radius_pct":80,"pursue":"SPHERE_EDGE","picket_scouts":2,"look_at_gunfire":true}}"#
         ),
         &[
             "defend",
@@ -2531,6 +2544,7 @@ fn s2s_defend_settings_round_trip_in_their_documented_spellings() {
             "engagement_radius_pct",
             "pursue",
             "picket_scouts",
+            "look_at_gunfire",
         ],
     );
     for (pursue, name) in [

@@ -3438,6 +3438,17 @@ pub struct DefendSettings {
     /// picket down) and be told apart from a row that leaves the count alone.
     #[prost(uint32, optional, tag="4")]
     pub picket_scouts: ::core::option::Option<u32>,
+    /// Whether a guard goes to look where guns were heard (M8's `ears4`;
+    /// docs/design/sensing.md, section 3.6). Off unless written. While it is on, one
+    /// guard, once for each noise that the Stake's group knows to a few squares of the
+    /// map, walks to the nearest of them and home again: only while the Stake has no
+    /// threat to go after and another guard stays, and no farther than `pursue` lets a
+    /// guard follow: NEVER, the engagement radius; SPHERE_EDGE, the sphere; and
+    /// WHILE_IN_REACH, the rules table's `defend.look_past_sphere_voxels` past it.
+    /// `optional`, so that a `set_mandate_settings` row can write `false` and be told
+    /// apart from a row that leaves it alone.
+    #[prost(bool, optional, tag="7")]
+    pub look_at_gunfire: ::core::option::Option<bool>,
     /// Empty the beacon's `protect` list (decisions-log item 184 (3)), as
     /// BuildSettings' `clear_protected_areas` empties its list, under the same
     /// rules: a plain bool, never written as false; one field of a
@@ -6425,6 +6436,16 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Combat".int
         /// decision 17: 6
         #[prost(uint32, tag="1")]
         pub picket_radius_voxels: u32,
+        /// How far past its Stake's sphere a guard goes to look where guns were heard,
+        /// under `pursue` WHILE_IN_REACH, in voxels (M8's `ears4`; docs/design/sensing.md,
+        /// section 3.6). The sim reads it at load, refused unless it is at least 1 and,
+        /// with the largest sphere, a voxel length.
+        ///
+        /// PLACEHOLDER: how far a guard goes under WHILE_IN_REACH — owner, at S4's stage demo.
+        ///
+        /// 24
+        #[prost(uint32, tag="2")]
+        pub look_past_sphere_voxels: u32,
     }
 impl ::prost::Name for Defend {
 const NAME: &'static str = "Defend";

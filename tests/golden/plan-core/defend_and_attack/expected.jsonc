@@ -40,7 +40,8 @@
                 ],
                 "engagement_radius_pct": 60,
                 "pursue": "SPHERE_EDGE",
-                "picket_scouts": 2
+                "picket_scouts": 2,
+                "look_at_gunfire": true
               }
             }
           }
@@ -121,6 +122,13 @@
             {
               "set_mandate": {
                 "defend": {}
+              }
+            },
+            {
+              "set_mandate_settings": {
+                "defend": {
+                  "look_at_gunfire": false
+                }
               }
             },
             {

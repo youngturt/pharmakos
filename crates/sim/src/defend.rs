@@ -67,6 +67,9 @@
 //!   quarry walks to the nearest friendly repair drone (spec: "damaged units
 //!   fall back to the nearest friendly repair drone"), the one it walks to
 //!   soonest ([`repair_drone_for`]), as does a damaged picket.
+//! * **A guard out to look.** With `look_at_gunfire` on, one guard goes to see where
+//!   guns were heard and comes home ([`looks`]): after its quarry and its own repair,
+//!   and before the commander's escort.
 //! * **The picket.** Its scouts patrol a ring `defend.picket_radius_voxels`
 //!   outside the sphere's edge, [`PICKET_LEGS`] points around the beacon, the
 //!   pickets spaced evenly on it; once every picket stands at its point the
@@ -77,6 +80,8 @@
 //! Nothing here allocates on a tick without a Defend beacon, and the Defend
 //! table is walked in ascending beacon id, the units in ascending row, so
 //! every choice is a total order (AGENTS.md section 4.6).
+
+pub(crate) mod looks;
 
 use crate::arms::{Threat, WeaponRow};
 use crate::attack::Party;
@@ -467,6 +472,7 @@ pub(crate) fn update(world: &mut World) {
     }
     attackers.clear();
     world.put_attacker_scratch(attackers);
+    looks::update(world);
 }
 
 /// The quarry of Defend beacon `home`'s guards, while they have one: what a
@@ -980,9 +986,14 @@ pub(crate) fn run_guard(world: &mut World, unit: u32) -> bool {
             Some(range) if crate::programs::within(here, at, range) => world.park_unit(unit),
             _ => steer(world, unit, at),
         }
+        world.set_leg(index, None);
         return true;
     }
     if fall_back(world, unit, post.seat) {
+        world.set_leg(index, None);
+        return true;
+    }
+    if looks::walk_on(world, unit, post.seat) {
         return true;
     }
     match escorted(world, &row, &post) {
@@ -1067,4 +1078,6 @@ pub struct DefendEdit {
     pub pickets: Option<u8>,
     /// The protect list, in order.
     pub protect: Option<Vec<Protect>>,
+    /// `look_at_gunfire`.
+    pub looks: Option<bool>,
 }

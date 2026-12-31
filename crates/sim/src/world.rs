@@ -881,6 +881,9 @@ pub struct World {
     /// weapon's reach (S2's `dfnd`), sized as above: an armed asset is one
     /// that can fire.
     threat_scratch: Reserved<([Fx; 3], Sq)>,
+    /// Scratch for the guns a guard out to look knows of (M8's `ears4`), each with its
+    /// reach: every look its holder keeps, and every armed enemy it sees now.
+    gun_scratch: Reserved<([Fx; 3], Sq)>,
     /// What the Survey scouts of a group are about and know, gathered once a decision;
     /// empty between ticks.
     group_scratch: crate::survey::sounds::GroupScratch,
@@ -1890,6 +1893,9 @@ impl World {
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
             threat_scratch: Reserved::with_capacity(armed_rows),
+            gun_scratch: Reserved::with_capacity(
+                crate::math::index::row(sighting_room).saturating_add(armed_rows),
+            ),
             group_scratch: crate::survey::sounds::GroupScratch::with_room(
                 ears::ear_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
                 sighting_room,
@@ -2082,6 +2088,17 @@ impl World {
     pub(crate) fn put_threat_scratch(&mut self, mut scratch: Vec<([Fx; 3], Sq)>) {
         scratch.clear();
         self.threat_scratch = scratch.into();
+    }
+
+    /// The scratch for the guns a guard out to look knows of, empty between uses.
+    pub(crate) fn take_gun_scratch(&mut self) -> Vec<([Fx; 3], Sq)> {
+        core::mem::take(&mut self.gun_scratch).into_inner()
+    }
+
+    /// Give the gun scratch back, cleared.
+    pub(crate) fn put_gun_scratch(&mut self, mut scratch: Vec<([Fx; 3], Sq)>) {
+        scratch.clear();
+        self.gun_scratch = scratch.into();
     }
 
     /// Every Defend beacon's settings and state (S2's `dfnd`).
@@ -3082,6 +3099,9 @@ impl World {
         }
         if let Some(pickets) = edit.pickets {
             row.settings.pickets = pickets;
+        }
+        if let Some(looks) = edit.looks {
+            row.settings.looks = looks;
         }
         if let Some(ResolvedProtect { escort }) = protect {
             row.settings.escort = escort;
@@ -9013,6 +9033,16 @@ impl World {
             enc.u32(by.raw());
             enc.u32(of.raw());
         }
+        // Whose guards go to look, a block of its own that writes nothing while none does
+        // (M8's `ears4`).
+        let looks = || self.defend.rows().iter().filter(|row| row.settings.looks);
+        if looks().next().is_some() {
+            enc.u8(crate::tables::DefendTable::LOOKS_HASH_TAG);
+            enc.len(table_len(looks().count()));
+            for row in looks() {
+                enc.u32(row.beacon.raw());
+            }
+        }
     }
 
     /// The beacons whose sphere a finished Spire has ever grown (S3's `lic`;
@@ -11825,7 +11855,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "99376d8d1a948e26",
+            "2685e57b123ffc18",
             "the committed table's rules hash is the one every golden names"
         );
     }
