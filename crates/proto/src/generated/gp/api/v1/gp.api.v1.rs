@@ -1053,7 +1053,11 @@ pub struct GetRecapResponse {
     /// it was told later than they were seen (the lines `Event.seen_ms` is set
     /// on; docs/design/sensing.md, section 7), each with when it was told and,
     /// where the two read apart in whole seconds, when it was seen. What the seat
-    /// was never told is not here, and nothing says that something is missing.
+    /// was never told is not here, and nothing says that something is missing. From
+    /// M8's `ears3` one sentence names where the first gunfire its feed told it of
+    /// was heard, or, where the feed told of none in the round, where the seat holds
+    /// some of the round, or that this is too broad to name a square; it never says how
+    /// much there was.
     #[prost(string, tag="1")]
     pub prose: ::prost::alloc::string::String,
     /// The Ledger's settlement for the calling seat at this recap (spec section
@@ -4004,8 +4008,8 @@ pub struct Event {
     /// restored. `text` stays as it is.
     #[prost(string, optional, tag="16")]
     pub caption: ::core::option::Option<::prost::alloc::string::String>,
-    /// When it was seen, on `at_ms`'s clock, on a line the seat was told later
-    /// than it was seen (docs/design/sensing.md, section 7): `at_ms` is then the
+    /// When it was seen or, for gunfire, last heard, on `at_ms`'s clock, on a line the
+    /// seat was told later than that (docs/design/sensing.md, section 7): `at_ms` is then the
     /// telling, and this is always before it. Negative for a look taken before
     /// this segment began, by a scout that was out across rounds or by a Stake
     /// that was cut off. On a line that stands for several looks, the first of
@@ -4200,11 +4204,145 @@ pub struct GetViewResponse {
     /// spectator with fog.
     #[prost(message, optional, tag="9")]
     pub seen_cells: ::core::option::Option<SeenCells>,
+    /// Where the calling seat heard gunfire that it cannot account for (M8's
+    /// `ears3`; docs/design/sensing.md, section 3.6): what it was told, crossed, in
+    /// a Push, with what its commander hears itself in the field, so guns that both
+    /// hear are one row. What only another unit or a Stake out of touch heard, and
+    /// what a Stake out of touch handed the commander, is not here until it is
+    /// reported. What the seat's own guns account for is not here either. A row is a
+    /// patch of the map and never a contact: nothing is known of who fired, how
+    /// many did, or with what, and no row says so.
+    ///
+    /// One row for each patch and kind the seat was told of, however many sounds lie
+    /// behind it; with the test switch on, an `unreported` row may repeat a patch.
+    /// Rows whose `now` is true come first, then by `age_step`, then by the rows'
+    /// other fields, so the order says nothing the rows do not.
+    ///
+    /// After `remembered`, and paged with it: up to the page where `complete` is
+    /// true, under the same byte cap, each row once. A client joins the rows of a
+    /// listing's pages as it joins the entities.
+    ///
+    /// Empty for a spectator, for the lobby, and for a seat whose fog is lifted.
+    #[prost(message, repeated, tag="10")]
+    pub heard: ::prost::alloc::vec::Vec<HeardPatch>,
 }
 impl ::prost::Name for GetViewResponse {
 const NAME: &'static str = "GetViewResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetViewResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetViewResponse".into() }}
+/// Roughly where something was heard (`GetViewResponse.heard`). Always
+/// unconfirmed. It has no handle, owner, place or count, since none is known.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HeardPatch {
+    /// What it sounded like.
+    #[prost(enumeration="heard_patch::Kind", tag="1")]
+    pub kind: i32,
+    /// The squares it may have come from, one bit a square, 32 bytes. It narrows as
+    /// more machines hear the same guns, so once they stop, only a report of what
+    /// was heard already can narrow it. The map is
+    /// cut into 16 by 16 squares, numbered from 0 along x and then along y, from the
+    /// lowest of each: square n is bit `n % 8`, the lowest being bit 0, of byte
+    /// `n / 8`. At least one is set.
+    /// A DECODER REFUSES any other length, and a patch of no square.
+    ///
+    /// Words name a square by two digits, 0 to F: its column from west to east,
+    /// then its row from NORTH TO SOUTH, so square n is column `n % 16` and row
+    /// `15 - n / 16`, and C6 is square 156.
+    #[prost(bytes="vec", tag="2")]
+    pub patch: ::prost::alloc::vec::Vec<u8>,
+    /// How well it was heard, at best.
+    #[prost(enumeration="heard_patch::Strength", tag="3")]
+    pub strength: i32,
+    /// How long ago it was last heard, in the steps a remembered contact's age is
+    /// drawn by: always set. A row gives no finer time, since a view read again and
+    /// again would then give the ticks of single shots, and tell one gun from another.
+    /// The feed gives one, once, on a line told late (`Event.seen_ms`).
+    #[prost(enumeration="remembered_contact::AgeStep", tag="4")]
+    pub age_step: i32,
+    /// True where it was heard in the last ten seconds
+    /// (`sensing.gunfire_silence_ms` in the rules table, the silence that ends a
+    /// noise), in a Push only. It does not say that a gun fires at this moment; a
+    /// shorter time would come and go between the shots of a slow gun.
+    #[prost(bool, tag="5")]
+    pub now: bool,
+    /// True where a unit of the seat's own or a Stake out of touch has it, and no row
+    /// the seat was told that shares a square with it is as narrow, as fresh and as
+    /// well heard: such a one is taken for the same sound and is not sent, though
+    /// nobody can say that it is. Only ever true in a Push whose test switch is on
+    /// (`unreported_view_on`), as ViewEntity.unreported is.
+    #[prost(bool, tag="6")]
+    pub unreported: bool,
+}
+/// Nested message and enum types in `HeardPatch`.
+pub mod heard_patch {
+    /// What a sound is like. Values are added at the end.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Kind {
+        Unspecified = 0,
+        /// Guns firing. Every gun sounds the same.
+        Gunfire = 1,
+    }
+    impl Kind {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "KIND_UNSPECIFIED",
+                Self::Gunfire => "GUNFIRE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "KIND_UNSPECIFIED" => Some(Self::Unspecified),
+                "GUNFIRE" => Some(Self::Gunfire),
+                _ => None,
+            }
+        }
+    }
+    /// How well a sound was heard by the machine that heard it best. The better one
+    /// machine hears, the narrower its patch; several that hear faintly may together
+    /// give a narrower one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Strength {
+        Unspecified = 0,
+        Faint = 1,
+        Clear = 2,
+        Plain = 3,
+    }
+    impl Strength {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "STRENGTH_UNSPECIFIED",
+                Self::Faint => "FAINT",
+                Self::Clear => "CLEAR",
+                Self::Plain => "PLAIN",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "STRENGTH_UNSPECIFIED" => Some(Self::Unspecified),
+                "FAINT" => Some(Self::Faint),
+                "CLEAR" => Some(Self::Clear),
+                "PLAIN" => Some(Self::Plain),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for HeardPatch {
+const NAME: &'static str = "HeardPatch";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.HeardPatch".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.HeardPatch".into() }}
 /// Which of the map's cells a viewer has seen.
 ///
 /// A cell is 16 columns square. A seat has seen one where it was told that a

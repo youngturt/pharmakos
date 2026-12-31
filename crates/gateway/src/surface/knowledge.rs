@@ -199,17 +199,12 @@ impl Surface {
             None
         };
 
-        // M7's `sense2`: the seat's own units still out, in a Lull only, in
-        // the prose and as rows below.
-        let out = if host.runner().phase() == pharmakos_sim::runner::MatchPhase::Lull {
-            units_out(world, seat)?
-        } else {
-            Vec::new()
-        };
+        let (out, heard) = self.out_and_heard(seat)?;
         let prose = [
             Some(briefing),
             Some(standing),
             units_out_sentence(&out),
+            heard,
             this_round,
         ];
         let prose: Vec<String> = prose.into_iter().flatten().collect();
@@ -284,6 +279,28 @@ impl Surface {
         Ok(Json::Object(entries))
     }
 
+    /// The briefing's two lines of a Lull alone: the seat's own units still out (M7's
+    /// `sense2`), and what it heard and still holds (M8's `ears3`), by the names of the
+    /// map's squares, for a reader that has no map to draw. The second is nothing where
+    /// the seat's fog is lifted, as the view's `heard` is empty there.
+    ///
+    /// # Errors
+    ///
+    /// As [`units_out`] and [`super::heard::briefing_line`].
+    fn out_and_heard(&self, seat: SeatId) -> Result<(Vec<UnitOut>, Option<String>), Error> {
+        let runner = self.host()?.runner();
+        if runner.phase() != pharmakos_sim::runner::MatchPhase::Lull {
+            return Ok((Vec::new(), None));
+        }
+        let world = runner.world();
+        let heard = if self.fog.unfogged(seat) {
+            None
+        } else {
+            super::heard::briefing_line(world, seat, runner.tick())?
+        };
+        Ok((units_out(world, seat)?, heard))
+    }
+
     /// `get_recap`: what the last round did.
     ///
     /// The prose is match-wide and is told to every caller: which round last
@@ -346,6 +363,12 @@ impl Surface {
     ///   it was told, with when it was told and, where the two read apart, when
     ///   it was seen ([`strings::reported_times`]). What was never told is not
     ///   here, and the recap does not say that something is missing.
+    /// * **What it heard** (M8's `ears3`; `docs/design/sensing.md`, section 3.6):
+    ///   one sentence with the first gunfire its feed told it of in the round, or
+    ///   where it holds some of the round, or that this is too broad to place, and
+    ///   never how much there was ([`super::heard::recap_line`]). Nothing where it was
+    ///   told of none. Lifted fog takes nothing from it, so the last recap of a match
+    ///   has it too.
     /// * **The tally** (S2's plan, E15): the seat's own kills, shared kills,
     ///   losses and enemy value destroyed for the match so far, as the sim's
     ///   hashed per-seat counters stood when the segment ended
@@ -450,6 +473,10 @@ impl Surface {
             study_recap_lines(facts, seat, &mut prose, &mut unkept);
             tamper_recap_lines(facts, seat, &mut prose, &mut unkept);
             late_report_lines(facts, seat, &mut prose, &mut unkept);
+            if let Some(line) = super::heard::recap_line(self.recap_heard.as_ref(), seat) {
+                prose.push(' ');
+                prose.push_str(&line);
+            }
             if let Some(sentence) = strings::recap_unkept(&unkept) {
                 prose.push(' ');
                 prose.push_str(&sentence);
@@ -3154,7 +3181,7 @@ fn ward_lines(
 
 /// The first page of a kind of the recap's study lines, and how many more
 /// there are ([`study_recap_lines`]).
-fn study_page<T>(mut all: Vec<T>) -> (Vec<T>, usize) {
+pub(super) fn study_page<T>(mut all: Vec<T>) -> (Vec<T>, usize) {
     let more = all.len().saturating_sub(RECAP_LINES_OF_A_KIND);
     all.truncate(RECAP_LINES_OF_A_KIND);
     (all, more)
@@ -3369,6 +3396,9 @@ fn late_report_lines(
     }
 }
 
+/// A row of units still out: its Stake's ordinal, their kind, how many, and how long ago the first left.
+type UnitOut = (u32, UnitKind, u32, u32);
+
 /// The calling seat's own units that are out in a Lull (M7's `sense2`;
 /// `docs/design/sensing.md`, sections 3.2 and 7): a row a home Stake and kind,
 /// by the Stake's ordinal and then the kind, with how many and how long ago
@@ -3388,7 +3418,7 @@ fn late_report_lines(
 ///
 /// [`crate::error::Code::Internal`] for a living unit with no row, kind or
 /// standing home, which no tick leaves a seat still in the match.
-fn units_out(world: &World, seat: SeatId) -> Result<Vec<(u32, UnitKind, u32, u32)>, Error> {
+fn units_out(world: &World, seat: SeatId) -> Result<Vec<UnitOut>, Error> {
     let now = world.tick().raw();
     let units = world.units();
     let mut out: BTreeMap<(u32, u8), (UnitKind, u32, u32)> = BTreeMap::new();
@@ -3502,7 +3532,7 @@ const _: () = assert!(
 
 /// How old a look `age_ms` old is, as a client draws it (M7's `sense2-seen`):
 /// each step from its own boundary on, and not before.
-const fn age_step(age_ms: u32) -> AgeStep {
+pub(super) const fn age_step(age_ms: u32) -> AgeStep {
     if age_ms < A_MINUTE_MS {
         AgeStep::Fresh
     } else if age_ms < THREE_MINUTES_MS {
@@ -3516,13 +3546,18 @@ const fn age_step(age_ms: u32) -> AgeStep {
 
 /// `age_step`, written beside every age a client draws a thing by.
 pub(crate) fn push_step(age_ms: u32, entries: &mut Vec<(String, Json)>) {
-    entries.push((
+    entries.push(step_field(age_step(age_ms)));
+}
+
+/// `age_step` as the wire writes it.
+pub(super) fn step_field(step: AgeStep) -> (String, Json) {
+    (
         String::from("age_step"),
         Json::String(pharmakos_proto::scope::wire_name(
             AGE_STEP_ENUM,
-            age_step(age_ms).as_str_name(),
+            step.as_str_name(),
         )),
-    ));
+    )
 }
 
 /// How a seat holds one look of another seat's thing: how long ago it was

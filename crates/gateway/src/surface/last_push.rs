@@ -422,6 +422,13 @@ impl Surface {
         };
         saved.held.check(self.host()?.world())?;
         self.held = saved.held.restored(now);
+        self.recap_heard = match feed {
+            Some(feed) => Some(super::heard::RoundHeard {
+                placed: super::heard::first_of_feed(&self.feed),
+                held: super::heard::held_of_the_round(self.host()?.world(), feed.anchor)?,
+            }),
+            None => None,
+        };
         self.recap = recap;
         self.recap_lost = lost;
         Ok(())

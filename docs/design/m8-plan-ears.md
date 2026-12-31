@@ -420,6 +420,16 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
 - **Easy** reads nothing new here. It plays from sightings, and a patch is not one.
 - **Bumps:** none. **Contract PR:** yes. **Package:** no. **PLACEHOLDERs:** none. **Asks:** none.
 - **Risk:** a leak by arrangement, not by a field. The swapped-firer test runs over the whole answer.
+- **Built** (**decided** where it differs): one row for each patch and kind, at its freshest and best, since
+  two rows of one patch would count noises. The rows are paged after `remembered`, under the same byte cap,
+  and not held to the first page or to 128: a seat's room and its commander's make 144, and more with the
+  test switch on, so `ears5` joins pages. "Now" is the last ten seconds (`sensing.gunfire_silence_ms`), not a
+  round, so that it does not follow single shots. What the commander heard itself in the field is
+  crossed with the seat's rows before the Push closes, by a reader `ears2` built (`World::seat_heard_with_commander`):
+  guns both hear are one row, and the seat's own guns none. What a cut-off Stake handed the commander waits.
+  The recap goes by the feed's first line, and where the feed named no square in the round, by what the seat
+  holds of the round as it closes ("Your machines heard gunfire about square C6."), since a noise that lasts
+  over a Lull is said once.
 
 ### `ears4` — two things a player can write
 

@@ -856,6 +856,7 @@ pub(crate) fn told_late(kind: EventKind) -> bool {
                 | EventKind::HandReported
                 | EventKind::CutFound
                 | EventKind::LossReported
+                | EventKind::GunfireHeard
         )
 }
 

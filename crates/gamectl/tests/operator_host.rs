@@ -1008,6 +1008,104 @@ fn easys_memo_names_its_scouts_still_out() {
     std::fs::write(case.join("actual.why.txt"), format!("{memo}\n")).expect("the fresh golden");
 }
 
+/// Easy plays its round with gunfire heard in its view (M8's `ears3`): it reads nothing of
+/// it, seals a playbook of its own as ever, and says no word of it. Three seats, two of
+/// them fighting in the middle of the map within hearing of a Stake of Easy's.
+#[test]
+fn easy_plans_with_patches_in_view() {
+    const SEED: u64 = 0x0000_0000_ca5c_aded;
+    let rules = rules_json();
+    let open = || {
+        let settings = Settings {
+            segment_lengths_ms: vec![20_000],
+            round_limit: 6,
+            first_round: None,
+        };
+        let library = Some(root().join(LIBRARY_PATH));
+        Host::open_from(&rules, SEED, 3, &settings, library).expect("a match")
+    };
+    let mut world = open().world().clone();
+    a_fight_within_hearing(&mut world);
+    let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
+        .expect("a world between ticks")
+        .to_bytes()
+        .expect("it encodes");
+    let mut host = open();
+    host.resume(&bytes).expect("the edited snapshot resumes");
+    let mut surface = Surface::new(
+        "easy-hears",
+        SEED,
+        RulesTable::from_canonical_json(&rules).expect("a rules table"),
+        FogPolicy::fogged(),
+        &[SeatId::new(0), SeatId::new(1), SeatId::new(2)],
+    )
+    .expect("a surface");
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    let token = seat_token(&mut surface, 1);
+    assert!(surface.begin_push().expect("the Push opens"));
+    while let Some(report) = surface.step().expect("a tick") {
+        if report.segment_ended {
+            break;
+        }
+    }
+    surface.end_recap().expect("the recap closes");
+    surface.open_lull().expect("round 2's Lull");
+
+    let mut cursor = String::new();
+    let heard = loop {
+        let asked = params(&format!(r#"{{"cursor":"{cursor}"}}"#));
+        let page = answered(&mut surface, &token, "get_view", asked);
+        if page.get("complete") == Some(&Json::Bool(true)) {
+            break page.get("heard").cloned();
+        }
+        cursor = text_of(&page, "next_cursor");
+    };
+    assert!(
+        matches!(&heard, Some(Json::Array(rows)) if !rows.is_empty()),
+        "a patch is in its view: {heard:?}"
+    );
+    let mut easy = pharmakos_operator::Easy::new(&rules).expect("the rules text reads");
+    let memo = memo_of(&mut easy, &mut surface, &token);
+    assert!(!memo.to_lowercase().contains("gunfire"), "{memo}");
+}
+
+/// Seat 0's raider beside seat 2's Stake, and a Stake of seat 1's cabled to its core some
+/// 40 voxels off.
+fn a_fight_within_hearing(world: &mut pharmakos_sim::world::World) {
+    use pharmakos_sim::seams::MandateKind;
+    use pharmakos_sim::tables::{BeaconId, Common, PRIORITY_NORMAL, UnitKind};
+    let mut stake = |seat: u8, at: [i32; 2], writ, roe| {
+        let at = world.standing_point([at[0], at[1], 0]);
+        let id = world
+            .place_beacon_directly(SeatId::new(seat), at, writ, PRIORITY_NORMAL)
+            .expect("a Stake");
+        let common = Common {
+            roe,
+            retreat_hp_pct: 0,
+        };
+        world.set_common(id, common);
+        id
+    };
+    // `MandateSettings.Roe`: 3 fires at will, 1 holds its fire.
+    let gun_home = stake(0, [189, 192], MandateKind::Defend, 3);
+    stake(2, [198, 192], MandateKind::Defend, 1);
+    let post = stake(1, [152, 192], MandateKind::Survey, 1);
+    let at = world.standing_point([191, 192, 0]);
+    world
+        .field_unit(SeatId::new(0), gun_home, UnitKind::Raider, at)
+        .expect("a raider");
+    let row = world
+        .beacons()
+        .row_of_ordinal(SeatId::new(1), 0)
+        .expect("a core");
+    let core = BeaconId::new(*world.beacons().ids().get(row).expect("an id"));
+    assert!(world.lay_cable_directly(SeatId::new(1), core, post));
+    world
+        .step(&mut pharmakos_sim::encoding::Enc::default())
+        .expect("a tick");
+}
+
 /// Easy's round at `token`'s seat, played over the hosted Lull, and its memo.
 fn memo_of(easy: &mut pharmakos_operator::Easy, surface: &mut Surface, token: &Token) -> String {
     let vision = SphereVision::of(surface.host().expect("hosted").world());

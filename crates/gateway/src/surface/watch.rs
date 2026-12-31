@@ -24,7 +24,8 @@
 //!    inclusion**: what a viewer may not see is absent, and nothing says how
 //!    much was left out.
 //! 5. **List what the seat remembers** of what it does not see now, after the
-//!    entities and paged with them ([`remembered`]).
+//!    entities and paged with them ([`remembered`]), and after those what it
+//!    heard ([`super::heard`]).
 //!
 //! # What a seat remembers
 //!
@@ -94,11 +95,12 @@ use crate::host::EverySensor;
 use crate::own;
 use crate::rpc::Request;
 use crate::strings;
+use crate::surface::heard;
 use crate::surface::knowledge::{Remembered, age_ms, push_step, sightings_of, wire_age};
 use crate::surface::{Caller, Surface};
 use crate::view;
 use crate::viewfeed::{
-    EntityList, SeenCells, ShellKey, Sight, ToldGround, VIEW_PAGE_BYTES, ViewFeed, WallKey,
+    EntityList, Listed, SeenCells, ShellKey, Sight, ToldGround, VIEW_PAGE_BYTES, ViewFeed, WallKey,
 };
 
 /// The full name of the entity-kind enum, for its lower-case wire spelling
@@ -179,7 +181,7 @@ impl Surface {
                 index: 0,
                 entities: None,
             };
-            return Ok(render(at_ms, &[], (&[], &[]), caught_up, true, None));
+            return Ok(render(at_ms, &[], Listed::NONE, caught_up, true, None));
         }
 
         let unfogged = match viewer {
@@ -469,7 +471,7 @@ fn view_page_of<V: Vision>(
         return Ok(render(
             at_ms,
             &page.chunks,
-            (&[], &[]),
+            Listed::NONE,
             page.next,
             false,
             None,
@@ -985,18 +987,42 @@ fn visible_entities<V: Vision>(
 }
 
 /// What one listing of the viewer's pages: every entity it may see
-/// ([`visible_entities`]) and, after them, every contact it remembers and does
-/// not see ([`remembered`]).
+/// ([`visible_entities`]), after them every contact it remembers and does not see
+/// ([`remembered`]), and last what it heard ([`heard()`]).
 ///
 /// # Errors
 ///
-/// As [`visible_entities`] and [`remembered`].
+/// As [`visible_entities`], [`remembered`] and [`heard()`].
 fn listed<V: Vision>(views: &mut ViewFeed, reading: &Reading<'_, V>) -> Result<EntityList, Error> {
     let titles = Titles::new();
     let mut drawn = BTreeSet::new();
     let entities = visible_entities(views, reading, &titles, &mut drawn)?;
     let remembered = remembered(views, reading, &titles, &drawn)?;
-    Ok(EntityList::new(entities, remembered))
+    Ok(EntityList::new(entities, remembered, heard(reading)?))
+}
+
+/// `GetViewResponse.heard` (M8's `ears3`): where the seat heard gunfire
+/// ([`heard::heard_by`]). Its own rows; in a Push what its commander hears itself
+/// too; and with the test switch on what its other machines hold, marked. None for
+/// a spectator or a seat whose fog is lifted, as [`remembered`].
+///
+/// # Errors
+///
+/// As [`heard::heard_by`].
+fn heard<V: Vision>(reading: &Reading<'_, V>) -> Result<Vec<Json>, Error> {
+    let Viewer::Seat(seat) = reading.viewer else {
+        return Ok(Vec::new());
+    };
+    if reading.filter.policy().unfogged(seat) {
+        return Ok(Vec::new());
+    }
+    let told = match (reading.in_push, reading.every) {
+        (false, _) => heard::Told::Reported,
+        (true, None) => heard::Told::InAPush,
+        (true, Some(_)) => heard::Told::Everything,
+    };
+    let rows = heard::heard_by(reading.world, seat, reading.now, told)?;
+    Ok(rows.iter().map(heard::HeardPatch::json).collect())
 }
 
 /// `GetViewResponse.remembered` (M7's `sense2-seen`): the contacts of other
@@ -3037,13 +3063,13 @@ fn voxel(at: Voxel) -> Json {
 /// One `gp.api.v1.GetViewResponse`.
 ///
 /// Each chunk is [`crate::viewfeed::chunk_json`], the shape the page's cut
-/// measured it in ([`crate::viewfeed::listed_bytes`]). `remembered` is left out
-/// where the page holds none, as proto3 JSON writes an empty list. `seen` is the
+/// measured it in ([`crate::viewfeed::listed_bytes`]). `remembered` and `heard` are
+/// left out where the page holds none, as proto3 JSON writes an empty list. `seen` is the
 /// completing page's.
 fn render(
     at_ms: i32,
     chunks: &[(Voxel, Vec<u8>)],
-    (entities, remembered): (&[Json], &[Json]),
+    listed: Listed<'_>,
     next: ViewCursor,
     complete: bool,
     seen: Option<&SeenCells>,
@@ -3055,12 +3081,17 @@ fn render(
     let mut fields = vec![
         (String::from("at_ms"), Json::Number(at_ms.to_string())),
         (String::from("chunks"), Json::Array(chunks)),
-        (String::from("entities"), Json::Array(entities.to_vec())),
+        (
+            String::from("entities"),
+            Json::Array(listed.entities.to_vec()),
+        ),
         (String::from("next_cursor"), Json::String(next.render())),
         (String::from("complete"), Json::Bool(complete)),
     ];
-    if !remembered.is_empty() {
-        fields.push((String::from("remembered"), Json::Array(remembered.to_vec())));
+    for (name, rows) in [("remembered", listed.remembered), ("heard", listed.heard)] {
+        if !rows.is_empty() {
+            fields.push((String::from(name), Json::Array(rows.to_vec())));
+        }
     }
     if let Some(seen) = seen {
         let cells = pharmakos_proto::json::base64::encode(&seen.cells);

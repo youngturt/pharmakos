@@ -20,7 +20,9 @@
 //! another seat could be shown. What decides who is shown a line is
 //! [`crate::fog`]; what this module decides is what the line says.
 
+use pharmakos_proto::gp::api::v1::remembered_contact::AgeStep;
 use pharmakos_proto::gp::v1::Voxel;
+use pharmakos_sim::air::{Patch, Square, Strength};
 use pharmakos_sim::events::{Event, EventKind, SightingLine};
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::runner::{MatchEndReason, MatchPhase};
@@ -356,7 +358,7 @@ pub fn event_text(event: &Event) -> String {
         EventKind::CutFound => format!("The place where a cable of {seat} is cut was found."),
         EventKind::LossReported => loss_reported_line(event, &seat),
         // Not whose guns: nobody knows.
-        EventKind::GunfireHeard => format!("The machines of {seat} heard gunfire."),
+        EventKind::GunfireHeard => gunfire_line(event.value),
         // M7's `sense1d-pulse`: the same words to its owner and to an enemy that
         // sees it.
         EventKind::SensorSpirePulsed => format!("A Sensor Spire of {seat} pulsed."),
@@ -1721,12 +1723,19 @@ pub struct ReportTimes {
 /// wire keeps both to the tick (`Event.seen_ms`). A look from before the Push
 /// is always apart from a telling in it.
 fn seen_apart(times: ReportTimes) -> Option<String> {
-    let ReportTimes {
-        told,
-        seen,
-        several,
-    } = times;
-    let word = if several { "the first seen" } else { "seen" };
+    apart(
+        times,
+        if times.several {
+            "the first seen"
+        } else {
+            "seen"
+        },
+    )
+}
+
+/// [`seen_apart`], with `word` for what was done then.
+fn apart(times: ReportTimes, word: &str) -> Option<String> {
+    let ReportTimes { told, seen, .. } = times;
     if seen < Ms::ZERO {
         let before = seen.raw().unsigned_abs();
         return Some(if before < 1000 {
@@ -1760,6 +1769,183 @@ pub fn with_times(line: &str, times: ReportTimes) -> String {
         return line.to_owned();
     }
     format!("{line} {}.", reported_times(times))
+}
+
+/// [`with_times`] for gunfire, which was heard and not seen.
+#[must_use]
+pub fn with_times_heard(line: &str, times: ReportTimes) -> String {
+    match apart(times, "heard") {
+        Some(heard) => format!("{line} Reported at {}, {heard}.", clock(times.told)),
+        None => line.to_owned(),
+    }
+}
+
+/// One of the map's squares by name, two digits from 0 to F: its column from west
+/// to east, then its row from north to south, so `C6` (`gateway.proto`'s
+/// `HeardPatch.patch`). The one place a square is named.
+#[must_use]
+pub fn square_name(square: Square) -> String {
+    let (along, up) = column_and_row(square);
+    format!("{}{}", column_name(along), row_name(up))
+}
+
+/// A square's column from the west and its row from the south, each below 16.
+const fn column_and_row(square: Square) -> (u8, u8) {
+    (square.raw() & 15, square.raw() >> 4)
+}
+
+fn column_name(along: u8) -> String {
+    format!("{along:X}")
+}
+
+/// Rows are named from the north, and y runs north.
+fn row_name(up: u8) -> String {
+    format!("{:X}", 15_u8.saturating_sub(up))
+}
+
+/// The square `name` names, as [`square_name`] writes it.
+fn square_named(name: &str) -> Option<Square> {
+    Square::all().find(|square| square_name(*square) == name)
+}
+
+const GUNFIRE_ABOUT: &str = "Gunfire heard about square ";
+
+/// `gunfire_heard`'s line, whose value is the square it names. One that is none
+/// names none; the gateway refuses such an event before it is told.
+fn gunfire_line(value: i64) -> String {
+    match u8::try_from(value) {
+        Ok(square) => format!("{GUNFIRE_ABOUT}{}.", square_name(Square::from_raw(square))),
+        Err(_) => String::from("Gunfire heard."),
+    }
+}
+
+/// The square a line [`gunfire_line`] wrote names, or `None` for a line that names
+/// none, as one an earlier build wrote.
+#[must_use]
+pub fn gunfire_square(line: &str) -> Option<Square> {
+    let (name, _) = line.strip_prefix(GUNFIRE_ABOUT)?.split_once('.')?;
+    square_named(name)
+}
+
+/// The recap's line for the first gunfire its seat was told of, with when it was
+/// heard where it was told late. It never says how much there was.
+#[must_use]
+pub fn recap_heard(square: Option<Square>, told: Ms, heard: Option<Ms>) -> String {
+    let place = match square {
+        Some(square) => format!(" about square {}", square_name(square)),
+        None => String::new(),
+    };
+    let late = heard.and_then(|seen| {
+        let times = ReportTimes {
+            told,
+            seen,
+            several: false,
+        };
+        apart(times, "heard")
+    });
+    let told = clock(told);
+    match late {
+        Some(heard) => {
+            let comma = if place.is_empty() { "" } else { "," };
+            format!(
+                "Your machines heard gunfire, first{place}{comma} reported at {told} and {heard}."
+            )
+        }
+        None => format!("Your machines heard gunfire, first{place} at {told}."),
+    }
+}
+
+/// The recap's line where the feed named no square in the round and its seat holds
+/// gunfire of it about `square`, as one that began in the round before gives. It claims
+/// no time.
+#[must_use]
+pub fn recap_held(square: Square) -> String {
+    format!(
+        "Your machines heard gunfire about square {}.",
+        square_name(square)
+    )
+}
+
+/// The recap's line where all the gunfire its seat holds of the round is from patches
+/// too broad for the feed to name a square.
+pub const RECAP_HEARD_BROADLY: &str =
+    "Your machines heard gunfire, but too roughly to name a square.";
+
+/// The recap's line where the match was resumed as the next Push began, from a save
+/// that holds no feed of the round.
+pub const RECAP_HEARD_UNKEPT: &str =
+    "This match was resumed since, and what your machines heard in this round was not kept.";
+
+/// Where a patch is, for the briefing. One of at most `tight` squares is told by its
+/// middle, as the feed tells it; a broader one by the columns and rows it spans.
+#[must_use]
+pub fn heard_place(patch: Patch, tight: u32) -> String {
+    match patch.middle() {
+        Some(middle) if patch.count() <= tight => format!("about square {}", square_name(middle)),
+        _ => {
+            let places = || patch.squares().map(column_and_row);
+            let across = span("column", places().map(|(along, _)| along), column_name);
+            // North to south: the greatest y first.
+            let down = span(
+                "row",
+                places().map(|(_, up)| 15_u8.saturating_sub(up)),
+                column_name,
+            );
+            format!("somewhere in {across}, {down}")
+        }
+    }
+}
+
+/// [`heard_place`]'s `place`, how well it was heard and how long ago.
+#[must_use]
+pub fn heard_patch(place: &str, strength: Strength, step: AgeStep) -> String {
+    let how = match strength {
+        Strength::Faint => "faintly",
+        Strength::Clear => "clearly",
+        Strength::Plain => "plainly",
+    };
+    let when = match step {
+        AgeStep::Unspecified | AgeStep::Fresh => "less than a minute ago",
+        AgeStep::AMinute => "a minute ago or more",
+        AgeStep::ThreeMinutes => "three minutes ago or more",
+        AgeStep::Older => "longer ago",
+    };
+    format!("{place}, heard {how}, {when}")
+}
+
+/// "column C", or "columns 0 to 5".
+fn span(noun: &str, places: impl Iterator<Item = u8>, name: fn(u8) -> String) -> String {
+    let ends = places.fold(None, |ends: Option<(u8, u8)>, at| {
+        Some(match ends {
+            Some((first, last)) => (first.min(at), last.max(at)),
+            None => (at, at),
+        })
+    });
+    match ends {
+        Some((first, last)) if first != last => {
+            format!("{noun}s {} to {}", name(first), name(last))
+        }
+        Some((only, _)) => format!("{noun} {}", name(only)),
+        None => format!("no {noun}"),
+    }
+}
+
+/// The briefing's sentence for the patches a seat heard gunfire from and still
+/// holds, each [`heard_patch`]'s words, and `more` not listed; `None` for none.
+#[must_use]
+pub fn briefing_heard(patches: &[String], more: usize) -> Option<String> {
+    if patches.is_empty() {
+        return None;
+    }
+    let rest = match more {
+        0 => String::new(),
+        1 => String::from("; and 1 more place"),
+        many => format!("; and {many} more places"),
+    };
+    Some(format!(
+        "Your machines heard gunfire, and nobody knows whose: {}{rest}.",
+        patches.join("; ")
+    ))
 }
 
 /// The recap's line for an enemy beacon its seat was told of later than it was
@@ -3080,6 +3266,106 @@ mod tests {
     use pharmakos_sim::math::quantity::{Ms, Tick};
     use pharmakos_sim::runner::{MatchEndReason, MatchPhase};
     use pharmakos_sim::tables::SeatId;
+
+    /// `C6` is the thirteenth column from the west and the seventh row from the north,
+    /// every square has a name of its own, and a feed line gives its square back.
+    #[test]
+    fn a_square_has_one_name_and_its_line_gives_it_back() {
+        use pharmakos_sim::air::Square;
+        assert_eq!(super::square_name(Square::from_raw(156)), "C6");
+        assert_eq!(super::square_name(Square::from_raw(0)), "0F");
+        assert_eq!(super::square_name(Square::from_raw(255)), "F0");
+        for square in Square::all() {
+            let line = super::gunfire_line(i64::from(square.raw()));
+            assert_eq!(super::gunfire_square(&line), Some(square), "{line}");
+            let late = format!("{line} Reported at 5:10, heard at 3:40.");
+            assert_eq!(super::gunfire_square(&late), Some(square), "{late}");
+        }
+        assert_eq!(super::gunfire_line(156), "Gunfire heard about square C6.");
+        for other in [
+            "",
+            "The machines of seat 0 heard gunfire.",
+            "Gunfire heard about square C6",
+            "Gunfire heard about square c6.",
+            "Gunfire heard about square C66.",
+            "Gunfire heard about square .",
+        ] {
+            assert_eq!(super::gunfire_square(other), None, "{other}");
+        }
+        for value in [-1, 256, i64::MAX] {
+            assert_eq!(super::gunfire_line(value), "Gunfire heard.");
+        }
+    }
+
+    /// The words of what was heard: on time and late, with a square and without one,
+    /// and a patch by its square or by what it spans.
+    #[test]
+    fn what_was_heard_is_told_in_words() {
+        use pharmakos_proto::gp::api::v1::remembered_contact::AgeStep;
+        use pharmakos_sim::air::{Patch, Square, Strength};
+        use pharmakos_sim::math::quantity::Ms;
+        let c6 = Square::from_raw(156);
+        let (at, before) = (Ms::new(310_000), Some(Ms::new(220_000)));
+        assert_eq!(
+            super::recap_heard(Some(c6), Ms::new(130_000), None),
+            "Your machines heard gunfire, first about square C6 at 2:10."
+        );
+        assert_eq!(
+            super::recap_heard(Some(c6), at, before),
+            "Your machines heard gunfire, first about square C6, reported at 5:10 and heard at 3:40."
+        );
+        assert_eq!(
+            super::recap_heard(None, Ms::new(130_000), None),
+            "Your machines heard gunfire, first at 2:10."
+        );
+        assert_eq!(
+            super::recap_held(c6),
+            "Your machines heard gunfire about square C6."
+        );
+        let times = super::ReportTimes {
+            told: at,
+            seen: Ms::new(220_000),
+            several: false,
+        };
+        assert_eq!(
+            super::with_times_heard("Gunfire heard about square C6.", times),
+            "Gunfire heard about square C6. Reported at 5:10, heard at 3:40."
+        );
+
+        let tight = super::heard_patch(
+            &super::heard_place(Patch::only(c6), 6),
+            Strength::Plain,
+            AgeStep::Fresh,
+        );
+        assert_eq!(
+            tight,
+            "about square C6, heard plainly, less than a minute ago"
+        );
+        // Columns 2 to 4 and rows 0 to 5 from the south, which are F to A.
+        let broad = [0x02, 0x33, 0x54]
+            .into_iter()
+            .fold(Patch::EMPTY, |patch, raw| {
+                patch.joined(Patch::only(Square::from_raw(raw)))
+            });
+        let broad = super::heard_patch(
+            &super::heard_place(broad, 2),
+            Strength::Faint,
+            AgeStep::AMinute,
+        );
+        assert_eq!(
+            broad,
+            "somewhere in columns 2 to 4, rows A to F, heard faintly, a minute ago or more"
+        );
+        assert_eq!(super::briefing_heard(&[], 0), None);
+        assert_eq!(
+            super::briefing_heard(&[tight, broad], 3).as_deref(),
+            Some(
+                "Your machines heard gunfire, and nobody knows whose: about square C6, heard \
+                 plainly, less than a minute ago; somewhere in columns 2 to 4, rows A to F, heard \
+                 faintly, a minute ago or more; and 3 more places."
+            )
+        );
+    }
 
     #[test]
     fn every_reason_an_attack_ends_for_has_its_words() {

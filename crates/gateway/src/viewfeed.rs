@@ -395,25 +395,51 @@ struct HeldEntities {
 
 /// What one listing pages once its chunks are sent: its entities and, after
 /// them, the contacts the seat remembers (`GetViewResponse.remembered`; M7's
-/// `sense2-seen`). One list, so one offset pages both and no page is cut from
-/// two readings of the world.
+/// `sense2-seen`) and what it heard (`GetViewResponse.heard`; M8's `ears3`). One
+/// list, so one offset pages them all and no page is cut from two readings of the
+/// world.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct EntityList {
     /// Shared, so a page borrows the list rather than copying it.
     items: std::sync::Arc<[Json]>,
     /// How many of `items`, from the first, are entities.
     entities: usize,
+    /// How many are entities or remembered contacts: what was heard follows.
+    contacts: usize,
+}
+
+/// The rows one page lists, of each kind ([`EntityList::split`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Listed<'a> {
+    /// The entities.
+    pub entities: &'a [Json],
+    /// The remembered contacts.
+    pub remembered: &'a [Json],
+    /// What was heard.
+    pub heard: &'a [Json],
+}
+
+impl Listed<'_> {
+    /// A page that lists nothing.
+    pub const NONE: Listed<'static> = Listed {
+        entities: &[],
+        remembered: &[],
+        heard: &[],
+    };
 }
 
 impl EntityList {
-    /// `entities`, and after them `remembered`.
+    /// `entities`, after them `remembered`, and last `heard`.
     #[must_use]
-    pub fn new(mut entities: Vec<Json>, remembered: Vec<Json>) -> EntityList {
+    pub fn new(mut entities: Vec<Json>, remembered: Vec<Json>, heard: Vec<Json>) -> EntityList {
         let count = entities.len();
         entities.extend(remembered);
+        let contacts = entities.len();
+        entities.extend(heard);
         EntityList {
             items: std::sync::Arc::from(entities),
             entities: count,
+            contacts,
         }
     }
 
@@ -423,12 +449,19 @@ impl EntityList {
         &self.items
     }
 
-    /// The entities and the remembered contacts of the items from `start` up to
-    /// `end`, or `None` when the list holds no such run.
+    /// The items from `start` up to `end`, each kind apart, or `None` when the list
+    /// holds no such run.
     #[must_use]
-    pub fn split(&self, start: usize, end: usize) -> Option<(&[Json], &[Json])> {
+    pub fn split(&self, start: usize, end: usize) -> Option<Listed<'_>> {
         let run = self.items.get(start..end)?;
-        Some(run.split_at(self.entities.saturating_sub(start).min(run.len())))
+        let up_to = |mark: usize| mark.saturating_sub(start).min(run.len());
+        let (contacts, heard) = run.split_at(up_to(self.contacts));
+        let (entities, remembered) = contacts.split_at(up_to(self.entities));
+        Some(Listed {
+            entities,
+            remembered,
+            heard,
+        })
     }
 }
 
@@ -2657,7 +2690,11 @@ mod tests {
             entities: Some(place),
         };
         let list = |n: usize| {
-            super::EntityList::new(vec![Json::Number(n.to_string()); 2], vec![Json::Null; 1])
+            super::EntityList::new(
+                vec![Json::Number(n.to_string()); 2],
+                vec![Json::Null; 1],
+                Vec::new(),
+            )
         };
         let first = feed.hold_entities(viewer, 0, 5, list(0), 1);
         assert_eq!(
@@ -2717,18 +2754,20 @@ mod tests {
                 .map(|name| Json::String((*name).to_owned()))
                 .collect()
         };
-        let list = super::EntityList::new(of(&["a", "b"]), of(&["x", "y"]));
+        let list = super::EntityList::new(of(&["a", "b"]), of(&["x", "y"]), of(&["h"]));
         let page = |start, end| {
             list.split(start, end)
-                .map(|(entities, remembered)| (entities.to_vec(), remembered.to_vec()))
+                .map(|page| [page.entities, page.remembered, page.heard].map(<[Json]>::to_vec))
         };
-        assert_eq!(page(0, 4), Some((of(&["a", "b"]), of(&["x", "y"]))));
-        assert_eq!(page(0, 1), Some((of(&["a"]), of(&[]))));
-        assert_eq!(page(1, 3), Some((of(&["b"]), of(&["x"]))));
-        assert_eq!(page(2, 4), Some((of(&[]), of(&["x", "y"]))));
-        assert_eq!(page(3, 4), Some((of(&[]), of(&["y"]))));
-        assert_eq!(page(4, 4), Some((of(&[]), of(&[]))));
-        assert_eq!(page(2, 5), None);
+        let three = |a: &[&str], b: &[&str], c: &[&str]| Some([of(a), of(b), of(c)]);
+        assert_eq!(page(0, 5), three(&["a", "b"], &["x", "y"], &["h"]));
+        assert_eq!(page(0, 1), three(&["a"], &[], &[]));
+        assert_eq!(page(1, 3), three(&["b"], &["x"], &[]));
+        assert_eq!(page(2, 4), three(&[], &["x", "y"], &[]));
+        assert_eq!(page(3, 5), three(&[], &["y"], &["h"]));
+        assert_eq!(page(4, 5), three(&[], &[], &["h"]));
+        assert_eq!(page(5, 5), three(&[], &[], &[]));
+        assert_eq!(page(2, 6), None);
         assert_eq!(page(3, 2), None);
     }
 
