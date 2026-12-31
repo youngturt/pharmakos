@@ -40,7 +40,10 @@ play back: the rules table is at revision 26 and the save's world has changed.
 
 - **Your machines hear guns they cannot see**, and place them roughly. Two that hear the same gunfire place it
   better than one. Your feed says so once it is narrowed to a few squares, and never whose guns they were: it may
-  be your own raid, out of touch. Nothing acts on it yet, and nothing ever fires on it.
+  be your own raid, out of touch. Nothing ever fires on it.
+- **A Survey Stake's scout goes to look**, once, where gunfire was narrowed to a few squares, unless it knows of a
+  gun on the way, could not be home before the Lull, or your own raid is fighting there. With nothing heard, scouts do
+  what they did.
 
 ### Radio Mast
 

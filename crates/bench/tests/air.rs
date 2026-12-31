@@ -11,12 +11,15 @@
 //! cargo test --release --locked -p pharmakos-bench --test air -- --ignored --nocapture \
 //!     --exact the_air_figures
 //! ```
+//!
+//! `the_scouts_figures` ([`pharmakos_bench::scouting`]) is run the same way.
 
 use pharmakos_bench::air::{
     self, Fought, Listened, MASTS, SHOTS, STAKES, UNITS, coverage_line, listened_line, whole_line,
 };
 use pharmakos_bench::p3::P3_SEEDS;
 use pharmakos_bench::quick::committed_rules;
+use pharmakos_bench::scouting::{self, Ground, scouting_line};
 use pharmakos_bench::voices::{
     self, Burst, Crowd, Cuts, Dealt, Dishes, Field, Lines, Load, Placed, Played, Wall, Way, When,
     blockwise_line, cost_line, played_line,
@@ -59,6 +62,100 @@ fn the_air_figures() {
     }
     let (load, lines) = air::gate_load(&root, P3_SEEDS[0], SEGMENT_MS).expect("the segment");
     println!("{}; {lines} lines over the segment", listened_line(&load));
+}
+
+/// What it costs that scouts go to look: the gate's 27 with few guns known and with
+/// many, and as many as the limits allow; each with all ground explored, with guns that
+/// move and ground to scan, and with nothing left to go to, on each seed. Run by hand as
+/// `the_air_figures` is.
+#[test]
+#[ignore = "sizing figures for M8, run by hand (--release --ignored --exact)"]
+fn the_scouts_figures() {
+    let root = workspace_root();
+    println!();
+    println!(
+        "sizing figures that certify nothing, on {}",
+        std::env::consts::OS
+    );
+    for seed in P3_SEEDS {
+        for (scouts, sentries) in [(9, 0), (9, 28), (200, 0), (200, 28)] {
+            for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
+                let load = scouting::Load {
+                    scouts,
+                    sentries,
+                    ground,
+                };
+                // Hundreds that all explore take most of a second a tick to time.
+                let ticks = if scouts > 9 && ground == Ground::Moving {
+                    60
+                } else {
+                    150
+                };
+                let of = scouting::decisions(&root, seed, load, (ticks, 3)).expect("the match");
+                println!("{seed:#018x}, {}", scouting_line(&of));
+                is_bounded(&of, load);
+            }
+        }
+    }
+}
+
+/// The most nodes the scouts' looking may pop on one decision tick beside one walk: a turn
+/// begins no walk once it did its 500, and prices each whole.
+const POPS_BESIDE_A_WALK: u64 = 500;
+
+/// The most with that walk: none of these maps' takes 20,000.
+const POPS_AT_THE_MOST: u64 = 20_000;
+
+/// The most rows it may read, with `scouts` at each of three Stakes.
+fn rows_at_the_most(scouts: usize) -> u64 {
+    if scouts > 9 { 8_000 } else { 3_000 }
+}
+
+/// `run`, of `load`, is under all of them.
+fn is_bounded(run: &scouting::Scouting, load: scouting::Load) {
+    assert!(run.beside <= POPS_BESIDE_A_WALK, "{run:?}");
+    assert!(run.pops <= POPS_AT_THE_MOST, "{run:?}");
+    assert!(run.rows <= rows_at_the_most(load.scouts), "{run:?}");
+    assert_eq!(run.pops == 0, load.ground == Ground::Spent, "{run:?}");
+}
+
+/// The work of looking on one whole decision tick stays under what is stated, whatever
+/// there is to do: the pops of one scout's turn however many scouts there are, and rows
+/// by the scouts and by what a seat keeps, never by the one times the other.
+#[test]
+fn a_decision_ticks_looking_is_bounded_work() {
+    let root = workspace_root();
+    for scouts in [9, 200] {
+        for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
+            let load = scouting::Load {
+                scouts,
+                sentries: 28,
+                ground,
+            };
+            let run = &scouting::decisions(&root, P3_SEEDS[0], load, (12, 1)).expect("the match");
+            is_bounded(run, load);
+        }
+    }
+}
+
+#[test]
+fn a_short_scouting_run_measures_scouts_that_look() {
+    let root = workspace_root();
+    for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
+        let load = scouting::Load {
+            scouts: 9,
+            sentries: 28,
+            ground,
+        };
+        let run = &scouting::decisions(&root, P3_SEEDS[0], load, (12, 2)).expect("the match");
+        assert_eq!((run.scouts, run.decisions), (27, 12), "{run:?}");
+        assert!(run.guns >= 20 && run.dearest_ns >= run.tenth_ns, "{run:?}");
+        assert!(run.mean_ns > 0 && run.dearest_ns >= run.mean_ns, "{run:?}");
+        assert!(run.rows > 0 && run.programs_ns > 0, "{run:?}");
+        assert!(run.all_pops >= run.pops, "{run:?}");
+        assert!(ground == Ground::Spent || run.legs > 0, "{run:?}");
+        assert!(scouting_line(run).starts_with("27 scouts"));
+    }
 }
 
 /// Every figure is of something, and the ceiling is as heavy as its name says.

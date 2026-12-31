@@ -384,6 +384,10 @@ pub trait Meter: core::fmt::Debug {
     /// counted: what a search's pops are charged as, the change in its
     /// scratch's counters over the call, which can be unreadable.
     fn measured(&self, units: Result<u64, Unmeasured>);
+
+    /// What is counted from here on is done for the scouts that go to look where guns
+    /// were heard (`on`), or no longer is. Of interest to a measurement alone.
+    fn looking(&self, _on: bool) {}
 }
 
 /// Counts nothing: a scan run outside a decision.

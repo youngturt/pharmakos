@@ -102,11 +102,6 @@ impl Scratch {
         self.places.iter().map(|place| place.tag)
     }
 
-    /// Keep the places `holds` says yes to, by tag.
-    pub(crate) fn keep_places(&mut self, mut holds: impl FnMut(u32) -> bool) {
-        self.places.retain(|place| holds(place.tag));
-    }
-
     /// Whether a place named `tag` is on the list.
     pub(crate) fn holds_place(&self, tag: u32) -> bool {
         self.places.iter().any(|place| place.tag == tag)

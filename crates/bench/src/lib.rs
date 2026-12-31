@@ -82,6 +82,7 @@ pub mod kinds;
 pub mod p3;
 pub mod provenance;
 pub mod quick;
+pub mod scouting;
 pub mod sensing;
 pub mod shapes;
 pub mod stats;

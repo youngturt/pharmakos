@@ -30,6 +30,12 @@ use std::path::{Path, PathBuf};
 /// exactly one line.
 const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     (
+        "src/scouting.rs",
+        "i16::try_from(at.clamp(0, long - 1)).map_err(|_| Error::Overflow(\"a column\"))",
+        "the ground to scan is the part of a box about a post that is on the map, which a \
+         clamp to the map's sides is exactly; a post stands on the map, so there is some",
+    ),
+    (
         "src/stats.rs",
         "let count = u128::try_from(sample.len()).ok()?;",
         "a `usize` fits a `u128` on every target Rust builds for, so the `None` is unreachable; \
@@ -46,6 +52,12 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
         "let raise = draw.saturating_sub(power.core_surplus_kw);",
         "the raise is how far the gate's draw passes the shipped surplus, and zero when the \
          surplus already covers it: the floor is the rule",
+    ),
+    (
+        "src/scouting.rs",
+        "let Some(post) = post else {",
+        "ground that takes no Stake is passed over for the next place along; a seat left with \
+         fewer Stakes than `POSTS` is a typed `Error::Layout`",
     ),
     (
         "src/g3/watch.rs",
@@ -297,6 +309,7 @@ fn the_fallback_scan_reads_the_whole_crate() {
             "src/p3.rs",
             "src/provenance.rs",
             "src/quick.rs",
+            "src/scouting.rs",
             "src/sensing.rs",
             "src/shapes.rs",
             "src/stats.rs",
