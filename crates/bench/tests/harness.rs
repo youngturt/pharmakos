@@ -749,6 +749,9 @@ fn the_decision_kinds_read_their_own_ticks() {
         toward.units > 0,
         "a stepping stone's resolve is counted: {toward:?}"
     );
+    // Its leaves read what was heard: more than the bare conditions of the same size.
+    let heard = kinds::measure_kind(Kind::Heard, BENCH_SEED, plan, &tables).expect("heard");
+    assert!(heard.units > condition.units, "{heard:?} {condition:?}");
     // What ran, read back: one run of two hundred ticks.
     assert_eq!((condition.runs, condition.match_ticks), (1, 200));
     let figures = vec![condition, toward];

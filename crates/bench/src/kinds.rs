@@ -28,6 +28,7 @@
 //! | [`Kind::Commit`] | [`Shape::BuildTargets`] at the committed budget at each seat's own core, on the spread layout (below) | those that committed a row and started no step |
 //! | [`Kind::Toward`] | [`Shape::Toward`] at [`TOWARD_STEPS`]: stepping stones, on the spread layout | those that started a step and placed no beacon |
 //! | [`Kind::Deploy`] | the same match | those that placed a beacon and started no step |
+//! | [`Kind::Heard`] | [`Shape::HeardHolds`] at the committed budget, on the gate's whole layout, whose guns fire: `heard_near` leaves, each reading every row the commander's picture heard | every one |
 //!
 //! The **spread layout** is the gate's layout's beacons under the G3′
 //! variant, with none of their units (so nothing on it moves, fights or
@@ -220,11 +221,13 @@ pub enum Kind {
     Toward,
     /// A beacon deployed.
     Deploy,
+    /// What the commander's picture heard, read by `heard_near` leaves (M8's `ears4`).
+    Heard,
 }
 
 impl Kind {
     /// Every kind, in the order the notices print them.
-    pub const ALL: [Kind; 9] = [
+    pub const ALL: [Kind; 10] = [
         Kind::Condition,
         Kind::NearestRanker,
         Kind::Covering,
@@ -234,6 +237,7 @@ impl Kind {
         Kind::Commit,
         Kind::Toward,
         Kind::Deploy,
+        Kind::Heard,
     ];
 
     /// The kind's name, as the notices print it.
@@ -249,6 +253,7 @@ impl Kind {
             Kind::Commit => "commit",
             Kind::Toward => "toward",
             Kind::Deploy => "deploy",
+            Kind::Heard => "gunfire heard",
         }
     }
 
@@ -267,7 +272,11 @@ impl Kind {
     #[must_use]
     pub const fn reads(self, marks: TickMarks) -> bool {
         match self {
-            Kind::Condition | Kind::NearestRanker | Kind::Threat | Kind::SeamUpkeep => true,
+            Kind::Condition
+            | Kind::NearestRanker
+            | Kind::Threat
+            | Kind::SeamUpkeep
+            | Kind::Heard => true,
             Kind::Covering => (marks.started > 0 || marks.failed > 0) && marks.placed == 0,
             // The far kind's first step is the `Move` out, which resolves
             // nothing: a tick that started only that step is not read.
@@ -300,6 +309,8 @@ pub(crate) enum Ground {
     /// The gate layout's beacons with none of their units, each seat's cut to
     /// leave room for its stepping stones.
     Spread,
+    /// The gate layout whole, units and all, so that guns fire.
+    Whole,
 }
 
 /// What one match is: who seals what, at which size, under which table, on
@@ -362,6 +373,11 @@ impl Spec {
                 ground: Ground::Bare,
             },
             Kind::Threat => at_budget(Shape::ThreatHolds),
+            Kind::Heard => Spec {
+                table: Table::Variant,
+                ground: Ground::Whole,
+                ..at_budget(Shape::HeardHolds)
+            },
             Kind::Commit => Spec {
                 shape: Shape::BuildTargets,
                 units: None,
@@ -457,6 +473,7 @@ impl Tables {
 pub(crate) fn layout_of(world: &World, ground: Ground) -> Result<Option<Layout>, Error> {
     let full = match ground {
         Ground::Bare => return Ok(None),
+        Ground::Whole => return layout::layout_at(world, Quarters::FULL).map(Some),
         Ground::Mine | Ground::Spread => layout::layout_at(world, Quarters::FULL)?,
     };
     let beacons: Vec<_> = match ground {
@@ -465,7 +482,7 @@ pub(crate) fn layout_of(world: &World, ground: Ground) -> Result<Option<Layout>,
             .into_iter()
             .filter(|beacon| beacon.mandate == MandateKind::Mine)
             .collect(),
-        Ground::Spread | Ground::Bare => {
+        Ground::Spread | Ground::Bare | Ground::Whole => {
             // A seat's share holds its core and its laid-out beacons; the
             // stones need room of their own.
             let keep = MOST_BEACONS_PER_SEAT

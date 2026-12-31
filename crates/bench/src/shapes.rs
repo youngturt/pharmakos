@@ -72,12 +72,13 @@
 //! leaves, and a seat with one Stake never does, so the match gives each seat
 //! several. Neither is in [`Shape::ALL`], the verifier's curve.
 //!
-//! The decision tick's kinds (`crate::kinds`, item 196) take five more, none
+//! The decision tick's kinds (`crate::kinds`, item 196) take six more, none
 //! in [`Shape::ALL`] either: [`Shape::Idle`], a route of holds that is the
 //! baseline every kind is measured against; [`Shape::ConditionHolds`],
 //! [`Shape::RankerHolds`] and [`Shape::ThreatHolds`], the full-evaluation
 //! handlers over `segment_elapsed`, `nearest` and `safest` leaves with a route
-//! of holds, so the commander stands still and every decision runs the kind;
+//! of holds, so the commander stands still and every decision runs the kind,
+//! and [`Shape::HeardHolds`], the same over `heard_near` leaves (M8's `ears4`);
 //! and [`Shape::Toward`], `place_beacon` steps `toward` the nearest vent the
 //! seat does not cover, each resolved when its step starts and deployed where
 //! the commander walks.
@@ -98,10 +99,11 @@ use pharmakos_proto::gp::v1::move_step::Pace;
 use pharmakos_proto::gp::v1::playbook::Kind;
 use pharmakos_proto::gp::v1::{
     AddBuildTargetRow, All, Any, Area, BeaconHpPct, BeaconRef, BuildSettings, BuildTarget,
-    Condition, Declarative, Fallback, FallbackHold, FeatureRef, Handler, HoldStep, IntCompare,
-    InterfaceRow, InterfaceStep, Location, MandateSettings, Meta, MoveStep, Nearest, OnFail,
-    PlaceBeaconStep, Playbook, Safest, SchemaVersion, SegmentElapsed, Step, Toward, VentPick,
-    beacon_ref, fallback, feature_ref, interface_row, location, mandate_settings, on_fail, step,
+    Condition, Declarative, Fallback, FallbackHold, FeatureRef, Freshness, Handler, HeardNear,
+    HoldStep, IntCompare, InterfaceRow, InterfaceStep, Location, MandateSettings, Meta, MoveStep,
+    MyCommander, NearPlace, Nearest, OnFail, PlaceBeaconStep, Playbook, Safest, SchemaVersion,
+    SegmentElapsed, Step, Toward, VentPick, beacon_ref, fallback, feature_ref, freshness,
+    heard_near, interface_row, location, mandate_settings, near_place, on_fail, step,
 };
 use pharmakos_proto::json;
 use pharmakos_sim::interpreter::{MAX_HANDLERS, MAX_ROUTE_STEPS};
@@ -201,6 +203,10 @@ pub enum Shape {
     /// ranking the seat's beacons through the threat scan. Not in
     /// [`Shape::ALL`].
     ThreatHolds,
+    /// The hearing condition's (M8's `ears4`): the same with `heard_near` leaves, each
+    /// reading every row of what the commander's picture heard. Played where guns
+    /// fire. Not in [`Shape::ALL`].
+    HeardHolds,
     /// `place_beacon` steps each `covering` the nearest vent the seat does not
     /// cover: each resolve ranks the vents by the walk the router serves from
     /// the commander (`targeting.rs`'s `cover_counted`, `Ground::travel`), from
@@ -245,6 +251,7 @@ impl Shape {
             Shape::ConditionHolds => "condition_holds",
             Shape::RankerHolds => "ranker_holds",
             Shape::ThreatHolds => "threat_holds",
+            Shape::HeardHolds => "heard_holds",
             Shape::Covering => "covering",
             Shape::CoveringFar => "covering_far",
             Shape::Toward => "toward",
@@ -315,6 +322,9 @@ impl Shape {
             }
             Shape::ThreatHolds => {
                 handlers(size, Group::FullAny(LeafKind::Safest), Bodies::One).map_err(refuse)?
+            }
+            Shape::HeardHolds => {
+                handlers(size, Group::FullAny(LeafKind::Heard), Bodies::One).map_err(refuse)?
             }
             Shape::Covering => covering(size, None).map_err(refuse)?,
             Shape::CoveringFar => covering(size, Some(core.far)).map_err(refuse)?,
@@ -527,7 +537,13 @@ enum LeafKind {
     Selector,
     /// `beacon_hp_pct` of the `safest` own beacon, below 0 per cent.
     Safest,
+    /// `heard_near` one voxel of the commander, which stands on the middle of no
+    /// square: every row is read, and the first square of each asked after.
+    Heard,
 }
+
+/// A [`LeafKind::Heard`] leaf's window, less its own number: every sound still kept.
+const HEARD_WINDOW_MS: i32 = 60_000;
 
 /// A leaf of [`Group::FullAny`]: never true, and distinct from every other.
 fn never(kind: LeafKind, leaves: &mut Leaves) -> Result<Condition, String> {
@@ -564,6 +580,20 @@ fn never(kind: LeafKind, leaves: &mut Leaves) -> Result<Condition, String> {
                 op: i32::from(Op::Lt),
                 value: 0,
             }),
+        })),
+        LeafKind::Heard => node(Node::HeardNear(HeardNear {
+            near: Some(NearPlace {
+                place: Some(near_place::Place::MyCommander(MyCommander {})),
+            }),
+            radius_voxels: 1,
+            freshness: Some(Freshness {
+                kind: i32::from(freshness::Kind::KnownWithin),
+                known_within_ms: leaves
+                    .next
+                    .checked_add(HEARD_WINDOW_MS)
+                    .ok_or_else(|| "a leaf's window".to_owned())?,
+            }),
+            sound: i32::from(heard_near::Sound::Gunfire),
         })),
     })
 }
