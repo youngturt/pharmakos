@@ -16,14 +16,15 @@
 )]
 
 use pharmakos_sim::air::{Patch, Square};
+use pharmakos_sim::attack::{Aim, AttackSettings, Phase};
 use pharmakos_sim::ears::HeardRow;
 use pharmakos_sim::math::fixed::{Fx, Sq};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 use pharmakos_sim::tables::{
-    BeaconId, DefendSettings, NO_QUARRY, PRIORITY_NORMAL, Pursue, SeatId, StructureKind, UnitId,
-    UnitKind,
+    BeaconId, Common, DefendSettings, NO_QUARRY, PRIORITY_NORMAL, Pursue, SeatId, StructureKind,
+    UnitId, UnitKind,
 };
 use pharmakos_sim::world::{World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
@@ -157,7 +158,7 @@ fn squares_off(world: &World, least: i16, most: i16) -> Vec<Square> {
 fn heard(runner: &Runner, post: BeaconId, noises: &[(u32, Patch)]) -> Runner {
     let mut save = Snapshot::capture(runner.world()).expect("between ticks");
     let tick = save.tick;
-    let rows: Vec<HeardRow> = (1..)
+    let mut rows: Vec<HeardRow> = (1..)
         .zip(noises)
         .map(|(at, (noise, patch))| {
             let source = patch.squares().next().expect("a square").raw();
@@ -167,6 +168,7 @@ fn heard(runner: &Runner, post: BeaconId, noises: &[(u32, Patch)]) -> Runner {
             )
         })
         .collect();
+    rows.sort_unstable_by_key(|row| row.0);
     save.ears.next = 100;
     let row = runner.world().beacons().row_of(post).expect("a Stake");
     let row = u32::try_from(row.index()).expect("a row");
@@ -227,6 +229,19 @@ fn one_on_its_way_by(settings: DefendSettings) -> (Runner, BeaconId, Vec<UnitId>
     (runner, post, guards, there)
 }
 
+/// [`one_on_its_way_by`], to about as far as one goes and out of touch by now.
+fn one_out_of_touch(settings: DefendSettings) -> (Runner, BeaconId, Vec<UnitId>, Square) {
+    let (runner, post, guards) = post_with(settings, 2);
+    for there in squares_off(runner.world(), 38, 48).into_iter().rev() {
+        let mut runner = heard(&runner, post, &[(NOISE, Patch::only(there))]);
+        if sends(&mut runner, &guards) {
+            out_of_touch(&mut runner, guards[0]);
+            return (runner, post, guards, there);
+        }
+    }
+    panic!("nobody goes");
+}
+
 #[test]
 fn a_guard_goes_once_and_comes_home() {
     let (mut runner, post, guards, there) = one_on_its_way();
@@ -266,6 +281,35 @@ fn a_guard_goes_once_and_comes_home() {
     // Another noise is.
     let mut other = heard(&runner, post, &[(NOISE + 1, Patch::only(there))]);
     assert!(sends(&mut other, &guards));
+}
+
+/// One that has looked is out until it is back in touch: its Stake sends no other before.
+#[test]
+fn no_other_goes_until_the_first_is_back() {
+    let (runner, post, guards) = post_with(looking(Pursue::WhileInReach), 3);
+    let squares = squares_off(runner.world(), 38, 48);
+    let noises = [
+        (NOISE, Patch::only(squares[0])),
+        (NOISE + 1, Patch::only(squares[1])),
+    ];
+    let mut runner = heard(&runner, post, &noises);
+    assert!(sends(&mut runner, &guards), "one goes");
+    let mut was_away = false;
+    for _ in 0..2 * A_TRIP {
+        play(&mut runner, 1);
+        let world = runner.world();
+        let is_away = world.unit_stands_at(guards[0]).is_none();
+        if was_away && !is_away {
+            break;
+        }
+        let others = &out(&runner, &guards)[1..];
+        assert_eq!(others, [None, None], "with the first away: {is_away}");
+        was_away |= is_away;
+    }
+    assert!(was_away, "it was out of touch");
+    // Then the other noise has its turn.
+    let next = out(&runner, &guards).iter().any(Option::is_some);
+    assert!(next || sends(&mut runner, &guards), "the next goes");
 }
 
 #[test]
@@ -347,6 +391,162 @@ fn a_quarry_calls_it_back() {
     let row = row_of(told.world(), threat);
     assert!(units.hit_points()[row].is_alive(), "it is still there");
     assert!(!told.world().is_done_with(post, NOISE + 1));
+}
+
+fn a_commander(world: &World) -> UnitId {
+    let units = world.units();
+    let at = (0..units.ids().len())
+        .find(|row| {
+            units.kinds()[*row] == UnitKind::Commander.id() && units.seats()[*row] == OURS.raw()
+        })
+        .expect("a commander");
+    UnitId::new(units.ids()[at])
+}
+
+/// Our commander, put beside the field's middle or as far off as its core.
+fn commander_to(runner: &mut Runner, is_there: bool) {
+    let world = runner.world();
+    let commander = a_commander(world);
+    let ([x, y], core) = (field(world), core_at(world, OURS));
+    let to = if is_there { [x + 8, y] } else { core };
+    put(runner, commander, to);
+}
+
+/// The guard on its way, played until it is out of touch and still far from `there`.
+fn out_of_touch(runner: &mut Runner, guard: UnitId) {
+    for _ in 0..A_TRIP {
+        play(runner, 1);
+        assert!(runner.world().guard_leg(guard).is_some(), "on its way");
+        if runner.world().unit_stands_at(guard).is_none() {
+            return;
+        }
+    }
+    panic!("it never leaves");
+}
+
+/// Its Stake's quarry is no news to a guard out of touch: it goes on, and home after,
+/// and only there does it hear of it.
+#[test]
+fn a_quarry_calls_back_nobody_that_has_not_heard() {
+    let (mut runner, post, guards, there) = one_out_of_touch(looking(Pursue::WhileInReach));
+    let row = runner.world().beacons().row_of_ordinal(THEIRS, 0);
+    let core = BeaconId::new(runner.world().beacons().ids()[row.expect("a core")]);
+    let ([x, y], [tx, ty]) = (field(runner.world()), middle(runner.world(), there));
+    // On the far side of the Stake from where the guard goes.
+    let behind = |at: i32, to: i32| at - ((to - at) * 2).div_euclid(5);
+    let off = [behind(x, tx), behind(y, ty)];
+    let at = on(runner.world(), off);
+    let threat = runner
+        .world_mut()
+        .field_unit(THEIRS, core, UnitKind::Raider, at)
+        .expect("a threat");
+    let hold = |runner: &mut Runner| {
+        for unit in [threat, guards[1]] {
+            let hp = runner.world().rules().unit(UnitKind::Raider).hp;
+            assert!(runner.world_mut().set_unit_hp_directly(unit, hp));
+        }
+        put(runner, threat, off);
+        play(runner, 1);
+    };
+    let (mut looked, mut away) = (false, 0);
+    for _ in 0..A_TRIP {
+        hold(&mut runner);
+        let world = runner.world();
+        if world.guard_is_out_for(guards[0]).is_none() {
+            break;
+        }
+        away += 1;
+        let quarry = world.defend().row_of(post).expect("a Stake").quarry;
+        assert!(away < 6 || quarry != NO_QUARRY, "its Stake has one");
+        let to = world.units().destinations()[row_of(world, guards[0])];
+        let to_it = Sq::between(to, place(world, threat));
+        assert!(to_it > Sq::of_radius(Fx::from_voxels(8)), "not after it");
+        looked |= world.guard_leg(guards[0]).is_none();
+    }
+    assert!(looked && away > 20, "it looked, and came home: {away}");
+    for _ in 0..6 {
+        hold(&mut runner);
+    }
+    assert_eq!(runner.world().unit_stands_at(guards[0]), Some(post));
+}
+
+/// A commander to escort keeps every guard at home, calls one back that is in touch, and
+/// is no news to one that is not.
+#[test]
+fn a_commander_to_escort_comes_first() {
+    let escorts = DefendSettings {
+        escort: true,
+        ..looking(Pursue::WhileInReach)
+    };
+    let (mut runner, post, guards) = post_with(escorts, 2);
+    let there = Patch::only(squares_off(runner.world(), 32, 44)[0]);
+    commander_to(&mut runner, true);
+    play(&mut runner, 6);
+    let mut told = heard(&runner, post, &[(NOISE, there)]);
+    assert!(!sends(&mut told, &guards), "it is there");
+    assert!(!told.world().is_done_with(post, NOISE));
+    commander_to(&mut told, false);
+    assert!(sends(&mut told, &guards), "it is not");
+    let mut near = resumed(&save(&told));
+    commander_to(&mut near, true);
+    play(&mut near, 6);
+    assert_eq!(out(&near, &guards), [None, None], "called back");
+    assert_eq!(near.world().guard_is_out_for(guards[0]), None);
+    let (mut away, _, guards, _) = one_out_of_touch(escorts);
+    commander_to(&mut away, true);
+    play(&mut away, 12);
+    assert!(out(&away, &guards)[0].is_some(), "it has not heard");
+    // Nor does it come home for that, once it has looked: it comes to its own place.
+    while out(&away, &guards)[0].is_some() {
+        play(&mut away, 1);
+    }
+    let mut ticks = 0;
+    loop {
+        commander_to(&mut away, true);
+        play(&mut away, 1);
+        let world = away.world();
+        if world.guard_is_out_for(guards[0]).is_none() {
+            break;
+        }
+        ticks += 1;
+        let commander = world.units().positions()[row_of(world, a_commander(world))];
+        let to = world.units().destinations()[row_of(world, guards[0])];
+        assert_ne!(column(to), column(commander), "after {ticks} ticks");
+    }
+    assert!(ticks > 5, "it is out of touch as it turns: {ticks}");
+}
+
+/// Who is out goes by the Stake that sent it. One that has another home since holds up
+/// nobody there.
+#[test]
+fn one_sent_by_another_stake_holds_nobody_up() {
+    let (runner, post, guards, there) = one_out_of_touch(looking(Pursue::WhileInReach));
+    let mut world = runner.world().clone();
+    let [x, y] = field(&world);
+    let at = on(&world, [x, y + 6]);
+    let other = world
+        .place_beacon_directly(OURS, at, MandateKind::Defend, PRIORITY_NORMAL)
+        .expect("a Stake");
+    assert!(world.set_defend(other, looking(Pursue::WhileInReach), &[]));
+    for _ in 0..2 {
+        let guard = world.field_unit(OURS, other, UnitKind::Raider, at);
+        guard.expect("a guard");
+    }
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+    play(&mut runner, 6);
+    let mut save = save(&heard(&runner, other, &[(NOISE, Patch::only(there))]));
+    let row = row_of(runner.world(), guards[0]);
+    let done = |runner: &Runner| runner.world().is_done_with(other, NOISE);
+    save.unit_home[row] = other.raw();
+    let mut rehomed = resumed(&save);
+    assert_eq!(rehomed.world().guard_is_out_for(guards[0]), Some(post));
+    play(&mut rehomed, 30);
+    assert!(done(&rehomed), "the other Stake asks");
+    // One it sent itself does.
+    save.ears.legs[0].3 = other.raw();
+    let mut its_own = resumed(&save);
+    play(&mut its_own, 30);
+    assert!(!done(&its_own), "one of its own is out");
 }
 
 #[test]
@@ -583,34 +783,191 @@ fn it_walks_under_no_gun_its_stake_knows_of() {
     let there = Patch::only(chosen(runner.world()));
     let mut under = heard(&runner, post, &[(NOISE, there)]);
     assert!(!sends(&mut under, &guards), "the square is under it");
-    // A gun on the way: the walk is priced once, refused, and that noise is done with.
+    assert!(under.world().is_done_with(post, NOISE), "weighed once");
+    // A gun on the way: that is refused once, and the noise is done with.
     let (runner, post, guards) = knows_of_a_gun(|world| {
         let ([ax, ay], [bx, by]) = (field(world), middle(world, chosen(world)));
         [(ax + 2 * bx).div_euclid(3), (ay + 2 * by).div_euclid(3)]
     });
-    let gun = {
-        let structures = runner.world().structures();
-        structures.positions()[structures.positions().len() - 1]
-    };
-    let sentry = runner.world().rules().structure(StructureKind::Sentry);
-    let reach = sentry.and_then(|row| row.weapon).expect("a gun").range();
-    let to = on(
-        runner.world(),
-        middle(runner.world(), chosen(runner.world())),
-    );
     let mut on_the_way = heard(&runner, post, &[(NOISE, there)]);
     assert!(!sends(&mut on_the_way, &guards), "the way is under it");
-    // Where the gun reaches the square itself, that was told with no walk priced.
-    let is_asked = Sq::between(gun, to) > Sq::of_radius(reach);
-    assert_eq!(on_the_way.world().is_done_with(post, NOISE), is_asked);
+    assert!(on_the_way.world().is_done_with(post, NOISE));
     // One out already turns back as the gun is known.
     let mut save = save(&on_the_way);
     let row = u32::try_from(row_of(on_the_way.world(), guards[0])).expect("a row");
     let square = u16::from(chosen(runner.world()).raw());
-    save.ears.legs.push((row, NOISE, square));
+    save.ears.legs.push((row, NOISE, square, post.raw(), false));
     let mut going = resumed(&save);
     play(&mut going, 12);
     assert_eq!(out(&going, &guards), [None, None]);
+}
+
+/// It goes for the noise heard last, to the square of it nearest to itself.
+#[test]
+fn it_goes_for_the_last_heard_and_the_nearest_of_it() {
+    let (runner, post, guards) = post_with(looking(Pursue::WhileInReach), 2);
+    let squares = squares_off(runner.world(), 28, 46);
+    let (near, far) = (squares[0], squares[squares.len() - 1]);
+    let goes = |noises: &[(u32, Patch)]| {
+        let mut told = heard(&runner, post, noises);
+        assert!(sends(&mut told, &guards));
+        out(&told, &guards)[0]
+    };
+    let (one, other) = (Patch::only(near), Patch::only(far));
+    assert_eq!(goes(&[(NOISE, one), (NOISE + 1, other)]), Some(far));
+    assert_eq!(goes(&[(NOISE, other), (NOISE + 1, one)]), Some(near));
+    // The numbers say nothing of it.
+    assert_eq!(goes(&[(NOISE + 1, one), (NOISE, other)]), Some(far));
+    assert_eq!(goes(&[(NOISE, one.joined(other))]), Some(near));
+    // By where the guard stands, and not by the squares' numbers.
+    let last = *squares.iter().max_by_key(|square| square.raw()).unwrap();
+    let world = runner.world();
+    let from = place(world, guards[0]);
+    let off = |square: Square| Sq::between(on(world, middle(world, square)), from);
+    let farther = squares
+        .iter()
+        .find(|square| square.raw() < last.raw() && off(**square) > off(last))
+        .expect("one farther of a lower number");
+    let both = Patch::only(last).joined(Patch::only(*farther));
+    assert_eq!(goes(&[(NOISE, both)]), Some(last));
+}
+
+/// One held up on its way turns back while it can still be home before the Lull.
+#[test]
+fn one_that_is_late_turns_back() {
+    let (mut runner, post, guards) = post_with(looking(Pursue::WhileInReach), 2);
+    let left = |runner: &Runner| 12_000_u32.saturating_sub(runner.world().tick().raw());
+    while left(&runner) > 2_000 {
+        play(&mut runner, 1);
+    }
+    let there = Patch::only(squares_off(runner.world(), 32, 44)[0]);
+    let mut runner = heard(&runner, post, &[(NOISE, there)]);
+    assert!(sends(&mut runner, &guards), "there is time");
+    play(&mut runner, 20);
+    let at = column(place(runner.world(), guards[0]));
+    while out(&runner, &guards)[0].is_some() && left(&runner) > 10 {
+        put(&mut runner, guards[0], at);
+        play(&mut runner, 1);
+    }
+    assert!(left(&runner) > 100, "in time: {}", left(&runner));
+    assert!(left(&runner) < 1_800, "not before: {}", left(&runner));
+    while left(&runner) > 10 {
+        play(&mut runner, 1);
+    }
+    assert!(is_home(&runner, guards[0]), "it is home");
+}
+
+/// What fires on the way of the group's own raid is most likely the raid.
+#[test]
+fn it_does_not_look_at_its_own_raid() {
+    let (runner, post, guards) = post_with(looking(Pursue::WhileInReach), 2);
+    let mut world = runner.world().clone();
+    let [x, y] = field(&world);
+    let raiders = world
+        .place_beacon_directly(
+            OURS,
+            on(&world, [x, y + 6]),
+            MandateKind::Attack,
+            PRIORITY_NORMAL,
+        )
+        .expect("a Stake");
+    assert!(world.lay_cable_directly(OURS, post, raiders), "laid");
+    let squares = squares_off(&world, 32, 44);
+    let aim = squares[0];
+    let [ax, ay] = middle(&world, aim);
+    let side = |at: i32| i16::try_from(at).expect("a voxel");
+    let target = on(&world, [ax, ay])[2].floor_voxels();
+    let settings = AttackSettings {
+        aim: Aim::Voxel([side(ax), side(ay), side(target)]),
+        force_size: Some(1),
+        waves: 1,
+        ..AttackSettings::default()
+    };
+    assert!(world.set_attack(raiders, settings, &[]), "an Attack row");
+    let common = Common {
+        roe: 3,
+        retreat_hp_pct: 0,
+    };
+    world.set_common(raiders, common);
+    let gather = on(&world, [x, y + 6]);
+    let raider = world.field_unit(OURS, raiders, UnitKind::Raider, gather);
+    raider.expect("a raider");
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+    for _ in 0..200 {
+        play(&mut runner, 1);
+        if runner.world().attack().rows()[0].phase == Phase::Launched {
+            break;
+        }
+    }
+    assert_eq!(runner.world().attack().rows()[0].phase, Phase::Launched);
+    let off = squares
+        .iter()
+        .find(|square| {
+            let [bx, by] = middle(runner.world(), **square);
+            (bx - x) * (ax - x) + (by - y) * (ay - y) < -20 * 20
+        })
+        .expect("a square behind");
+    let sent = |square: Square| {
+        // Whichever of the two leads the group holds what it heard.
+        [post, raiders].map(|lead| {
+            let mut told = heard(&runner, lead, &[(NOISE, Patch::only(square))]);
+            let sent = sends(&mut told, &guards);
+            (sent, told.world().is_done_with(post, NOISE))
+        })
+    };
+    assert!(!sent(aim).iter().any(|(sent, _)| *sent), "that is our raid");
+    assert!(sent(aim).iter().any(|(_, done)| *done), "and weighed once");
+    assert!(sent(*off).iter().any(|(sent, _)| *sent), "that is not");
+}
+
+/// A Stake on another writ forgets what it was done with, and one on Defend does not.
+#[test]
+fn another_writ_forgets_what_was_done_with() {
+    let (mut runner, post, ..) = one_on_its_way();
+    play(&mut runner, 1);
+    assert!(runner.world().is_done_with(post, NOISE));
+    runner.world_mut().set_writ(post, MandateKind::Mine);
+    play(&mut runner, 1);
+    let world = runner.world_mut();
+    world.set_writ(post, MandateKind::Defend);
+    assert!(world.set_defend(post, looking(Pursue::WhileInReach), &[]));
+    assert!(!world.is_done_with(post, NOISE));
+}
+
+/// Of a seat's Stakes that could each send one, which goes first turns with the tick.
+#[test]
+fn a_seats_stakes_take_turns() {
+    let (runner, post, _) = post_with(looking(Pursue::WhileInReach), 2);
+    let mut world = runner.world().clone();
+    let [x, y] = field(&world);
+    let at = on(&world, [x, y + 6]);
+    let other = world
+        .place_beacon_directly(OURS, at, MandateKind::Defend, PRIORITY_NORMAL)
+        .expect("a Stake");
+    assert!(world.set_defend(other, looking(Pursue::WhileInReach), &[]));
+    for _ in 0..2 {
+        let guard = world.field_unit(OURS, other, UnitKind::Raider, at);
+        guard.expect("a guard");
+    }
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+    play(&mut runner, 30);
+    let there = Patch::only(squares_off(runner.world(), 32, 40)[0]);
+    let mut first = Vec::new();
+    for _ in 0..4 {
+        // A round of the two seats' turns.
+        play(&mut runner, 10);
+        let mut told = heard(&runner, post, &[(NOISE, there)]);
+        if told.world().beacon_heard(other).is_empty() {
+            told = heard(&told, other, &[(NOISE, there)]);
+        }
+        let done = |told: &Runner| [post, other].map(|of| told.world().is_done_with(of, NOISE));
+        while done(&told) == [false, false] {
+            play(&mut told, 1);
+        }
+        first.push(done(&told));
+    }
+    assert_ne!(first[0], first[1], "{first:?}");
+    assert_eq!(first[..2], first[2..], "round and round");
 }
 
 #[test]
@@ -636,7 +993,13 @@ fn a_guard_out_to_look_round_trips_and_is_hashed() {
     let hash = runner.world().state_hash();
     assert_eq!(back.world().state_hash(), hash);
     assert_eq!(Snapshot::capture(back.world()).expect("a save"), save);
-    let moved: [(&str, Change); 5] = [
+    let moved: [(&str, Change); 7] = [
+        ("which Stake sent it", |s| {
+            s.ears.legs[0].3 = s.beacon_id[0];
+        }),
+        ("whether it is on its way home", |s| {
+            s.ears.legs[0].4 = true;
+        }),
         ("who is out", |s| s.ears.legs.clear()),
         ("where to", |s| s.ears.legs[0].2 ^= 1),
         ("what is done with", |s| s.ears.done.clear()),
@@ -669,7 +1032,19 @@ type Change = fn(&mut Snapshot);
 fn a_restore_refuses_a_guard_out_that_no_run_sends() {
     let (runner, ..) = one_on_its_way();
     let save = save(&runner);
-    let broken: [(&str, &str, Change); 17] = [
+    let broken: [(&str, &str, Change); 20] = [
+        ("one no Stake sent", "ears_legs", |s| {
+            s.ears.legs[0].3 = BeaconId::NONE.raw();
+        }),
+        ("one the other seat sent", "ears_legs", |s| {
+            let theirs = s.beacon_seat.iter().position(|seat| *seat == THEIRS.raw());
+            s.ears.legs[0].3 = s.beacon_id[theirs.expect("their core")];
+        }),
+        ("a scout on its way home", "ears_legs", |s| {
+            let row = usize::try_from(s.ears.legs[0].0).expect("a row");
+            s.unit_kind[row] = UnitKind::Scout.id();
+            s.ears.legs[0].4 = true;
+        }),
         ("one of a Stake that does not look", "ears_legs", |s| {
             s.defend_looks[0] = 0;
         }),

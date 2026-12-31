@@ -411,7 +411,7 @@ pub fn abstract_search(
 /// surcharged costs the multiplier times its price (S2's `atk`), and an edge
 /// over a closed border is none. In a scratch its caller has already held to
 /// [`Scratch::serves`].
-fn abstract_search_with(
+pub(crate) fn abstract_search_with(
     surface: &Surface,
     clusters: &Clusters,
     scratch: &mut Scratch,

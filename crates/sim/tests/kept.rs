@@ -487,8 +487,8 @@ fn a_guard_out_keeps_the_setting_it_left_with() {
         held(&mut out.runner, &[(out.units[0].0, by)], 1, &mut out.feed);
         let world = out.runner.world();
         let unit = out.units[0].0;
-        let row = world.units().row_of(unit).expect("alive").index();
-        let row = u32::try_from(row).expect("a row");
+        let row_of_unit = world.units().row_of(unit).expect("alive").index();
+        let row = u32::try_from(row_of_unit).expect("a row");
         let mut save = Snapshot::capture(world).expect("between ticks");
         let words = pharmakos_sim::air::Patch::only(square).words();
         let (tick, raw) = (save.tick, square.raw());
@@ -499,7 +499,8 @@ fn a_guard_out_keeps_the_setting_it_left_with() {
         save.ears.units.retain(|(at, _, _)| *at != row);
         save.ears.units.push((row, unit.raw(), vec![heard]));
         save.ears.units.sort_unstable_by_key(|(at, _, _)| *at);
-        save.ears.legs = vec![(row, NOISE, u16::from(raw))];
+        let stands = world.units().homes()[row_of_unit];
+        save.ears.legs = vec![(row, NOISE, u16::from(raw), stands.raw(), false)];
         (out, save, by)
     };
     let (mut out, save, by) = told(true);
@@ -514,6 +515,57 @@ fn a_guard_out_keeps_the_setting_it_left_with() {
     let (mut out, save, _) = told(false);
     let refused = out.runner.restore(&save);
     assert!(refused.is_err(), "no run sends it: {refused:?}");
+}
+
+/// Whether guards go to look is a thing of its own (M8's `ears4`): a row that does not
+/// name it leaves it as it is, and one that changes nothing else keeps a guard that is
+/// out on its record, until another says what it left with again.
+#[test]
+fn what_a_row_does_not_say_of_looking_stands() {
+    let now = |out: &Out| {
+        let row = out.runner.world().defend().row_of(out.post);
+        row.expect("a Defend Stake").settings.looks
+    };
+    let told = |rows: &[&str]| {
+        let rows: Vec<String> = rows
+            .iter()
+            .map(|row| settings(&format!("\"defend\":{{{row}}}")))
+            .collect();
+        let dress = |world: &mut World, post| {
+            let settings = DefendSettings {
+                looks: true,
+                ..DefendSettings::default()
+            };
+            assert!(world.set_defend(post, settings, &[]));
+        };
+        Out::with(MandateKind::Defend, &[UnitKind::Raider], &rows, dress)
+    };
+    let (off, on) = ("\"look_at_gunfire\":false", "\"look_at_gunfire\":true");
+    let silent = told(&["\"engagement_radius_pct\":50"]);
+    assert!(now(&silent), "it says nothing of looking");
+    let stood_down = told(&[off]);
+    assert!(!now(&stood_down));
+    assert!(stood_down.key_of(0).is_some(), "out by what it left with");
+    let again = told(&[off, on]);
+    assert!(now(&again));
+    assert_eq!(again.key_of(0), None, "its Stake's again");
+}
+
+/// Two worlds that differ only in whether the guards of a record go to look hash
+/// differently (M8's `ears4`).
+#[test]
+fn whether_a_records_guards_look_is_hashed() {
+    let out = a_guard_told("\"defend\":{\"look_at_gunfire\":true}");
+    let save = Snapshot::capture(out.runner.world()).expect("between ticks");
+    let hash = |save: &Snapshot| {
+        let runner = resumed(save, Some(&out.plan)).expect("it restores");
+        assert_eq!(&Snapshot::capture(runner.world()).expect("a save"), save);
+        runner.world().state_hash()
+    };
+    let mut other = save.clone();
+    assert_eq!(other.kept.guard.len(), 5, "one record's settings");
+    other.kept.guard[4] ^= 1;
+    assert_ne!(hash(&save), hash(&other));
 }
 
 /// Decided (section 3.5): a unit in the field retreats at the threshold it left with.

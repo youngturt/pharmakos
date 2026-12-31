@@ -1287,7 +1287,7 @@ fn whole(v: i32) -> Fx {
 
 /// Whether a gun at `at` could reach a column of the box between `low` and `high`, at
 /// whatever height the ground there is.
-fn may_reach(at: [Fx; 3], reach: Sq, (low, high): ([i32; 2], [i32; 2])) -> bool {
+pub(crate) fn may_reach(at: [Fx; 3], reach: Sq, (low, high): ([i32; 2], [i32; 2])) -> bool {
     let [x, y, z] = at;
     let near = |v: Fx, low: i32, high: i32| {
         let [low, high] = [low, high].map(whole);

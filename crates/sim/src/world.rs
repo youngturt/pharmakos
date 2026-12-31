@@ -881,9 +881,9 @@ pub struct World {
     /// weapon's reach (S2's `dfnd`), sized as above: an armed asset is one
     /// that can fire.
     threat_scratch: Reserved<([Fx; 3], Sq)>,
-    /// Scratch for the guns a guard out to look knows of (M8's `ears4`), each with its
-    /// reach: every look its holder keeps, and every armed enemy it sees now.
-    gun_scratch: Reserved<([Fx; 3], Sq)>,
+    /// What the guards that go to look are asked with, a tick at a time (M8's `ears4`);
+    /// empty between ticks.
+    look_scratch: crate::defend::looks::LookScratch,
     /// What the Survey scouts of a group are about and know, gathered once a decision;
     /// empty between ticks.
     group_scratch: crate::survey::sounds::GroupScratch,
@@ -1795,6 +1795,7 @@ impl World {
             protect_room_of(config.seats).ok_or(MapError::Unsized { queue: "protect" })?;
         let breach_nodes = surface.node_count();
         let sighting_room = sighting_room_of(unit_ceiling, beacon_limit);
+        let borders = clusters.border_count();
         let mut world = World {
             match_seed: config.match_seed,
             tick: Tick::ZERO,
@@ -1815,7 +1816,7 @@ impl World {
                 made,
                 ground_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
             ),
-            ways: Ways::new(clusters.border_count(), unit_ceiling, config.seats),
+            ways: Ways::new(borders, unit_ceiling, config.seats),
             last_reports: last_reports_of(config.seats, unit_ceiling),
             fallen_stakes: fallen_stakes_of(config.seats),
             heard: crate::known::Heard::new(config.seats),
@@ -1893,8 +1894,10 @@ impl World {
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
             threat_scratch: Reserved::with_capacity(armed_rows),
-            gun_scratch: Reserved::with_capacity(
+            look_scratch: crate::defend::looks::LookScratch::with_room(
+                crate::math::index::row(unit_ceiling),
                 crate::math::index::row(sighting_room).saturating_add(armed_rows),
+                borders,
             ),
             group_scratch: crate::survey::sounds::GroupScratch::with_room(
                 ears::ear_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
@@ -2090,15 +2093,15 @@ impl World {
         self.threat_scratch = scratch.into();
     }
 
-    /// The scratch for the guns a guard out to look knows of, empty between uses.
-    pub(crate) fn take_gun_scratch(&mut self) -> Vec<([Fx; 3], Sq)> {
-        core::mem::take(&mut self.gun_scratch).into_inner()
+    /// The scratch the guards that go to look are asked with, empty between ticks.
+    pub(crate) fn take_look_scratch(&mut self) -> crate::defend::looks::LookScratch {
+        core::mem::take(&mut self.look_scratch)
     }
 
-    /// Give the gun scratch back, cleared.
-    pub(crate) fn put_gun_scratch(&mut self, mut scratch: Vec<([Fx; 3], Sq)>) {
+    /// Give it back, cleared.
+    pub(crate) fn put_look_scratch(&mut self, mut scratch: crate::defend::looks::LookScratch) {
         scratch.clear();
-        self.gun_scratch = scratch.into();
+        self.look_scratch = scratch;
     }
 
     /// Every Defend beacon's settings and state (S2's `dfnd`).
@@ -9606,6 +9609,11 @@ impl World {
                 self.unit_limit,
             ),
             self.sightings.per_seat(),
+        );
+        self.look_scratch = crate::defend::looks::LookScratch::with_room(
+            crate::math::index::row(self.unit_limit),
+            crate::math::index::row(self.sightings.per_seat()).saturating_add(armed_rows),
+            self.ways.borders(),
         );
         self.cell_claims = crate::survey::cells::CellClaims::with_room(self.grounds.grid().cells());
         self.deaths = Reserved::with_capacity(armed_rows);
