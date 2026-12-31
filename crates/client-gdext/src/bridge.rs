@@ -872,20 +872,15 @@ impl PharmakosBridge {
         let Answer {
             view,
             view_starts,
+            view_keyframe,
             events,
             error,
             phase_changed,
         } = answer;
-        if view.is_some()
-            && view_starts
-            && let Some(model) = self.view.as_mut()
-        {
-            model.begin_listing();
+        if view.is_some() {
+            self.view_begins(view_starts, view_keyframe);
         }
-        // A keyframe: the ear compares nothing across it. A new Push: its rows are heard once.
-        if view.is_some() && view_starts {
-            let _ = self.panics.guard("sound_rebase", || self.ear.rebase());
-        }
+        // A new Push: its rows are heard once.
         if phase_changed && phase == Phase::Push.name() {
             let _ = self.panics.guard("sound_push", || {
                 self.ear.push_began();
@@ -3017,6 +3012,17 @@ impl PharmakosBridge {
         self.rig
             .as_ref()
             .is_some_and(|rig| rig.phase() == Phase::Push && !rig.skipping())
+    }
+
+    /// A page of the view came, which begins a listing or not, and that a keyframe or not: the ear
+    /// compares nothing across a keyframe.
+    fn view_begins(&mut self, starts: bool, keyframe: bool) {
+        if starts && let Some(model) = self.view.as_mut() {
+            model.begin_listing();
+        }
+        if keyframe {
+            let _ = self.panics.guard("sound_rebase", || self.ear.rebase());
+        }
     }
 
     /// Hands the homecomings among `rows` to the director and the ear, and returns the voxel of

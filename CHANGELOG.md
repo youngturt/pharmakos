@@ -52,6 +52,11 @@ play back: the rules table is at revision 26 and the save's world has changed.
   gun on the way, could not be home before the Lull, or your own raid is fighting there. With nothing heard, scouts do
   what they did.
 
+### Sound
+
+- **Shots, hits and building work are heard again** as a Push plays. A fault had kept every sound that comes
+  from the map itself silent since they were added; only the sounds of the feed's own lines played.
+
 ### Radio Mast
 
 - The Radio Mast, 12 high, and its licence are in the rules, and nothing awards the licence yet.

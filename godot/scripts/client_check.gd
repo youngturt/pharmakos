@@ -355,6 +355,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	await _check_news_arriving(failures)
 	await _check_the_veil(failures)
 	await _check_what_was_heard(failures)
+	await _check_a_live_push_is_heard(failures)
 	await _check_the_pulse(failures)
 	_check_the_route_lines(failures)
 	await _check_playtest_off_costs_nothing(failures)
@@ -4161,6 +4162,89 @@ func _check_what_was_heard(failures: Array[String]) -> void:
 		failures.append("what was heard: a view with none leaves the last one's")
 	vista.queue_free()
 	await get_tree().process_frame
+
+
+## **A live Push is heard** (M8's `ears5`): what the view alone tells, through the rig's own frames and
+## not `view_apply`, since the rig says which page begins the view afresh. A hit, a shot, a structure
+## going up and gunfire that begins are one sound each, in the view that first tells them, however many
+## whole views came before it. A keyframe, asked for after the gateway refused a cursor as stale, plays
+## nothing of what it holds, and the view after it is heard again.
+func _check_a_live_push_is_heard(failures: Array[String]) -> void:
+	var vista: Node3D = VistaScene.instantiate()
+	add_child(vista)
+	vista.configure()
+	vista.set_process(false)
+	var bridge: Node = vista.bridge
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
+		vista.take_view(bridge.view_apply(line))
+	bridge.watch_begin()
+	bridge.watch_opened(0)
+	bridge.watch_opened(1)
+	# Each view: the gun's hit points, whether it fired, the sites going up, and the squares heard now.
+	var push := [
+		[90, false, [], []],
+		[90, false, [], []],
+		[50, false, [], []],
+		[50, true, [], []],
+		[50, false, ["s_1"], []],
+		[50, false, ["s_1"], [17]],
+		[50, false, ["s_1"], [17]],
+		"stale",
+		[10, true, ["s_1", "s_2"], [17, 200]],
+		[5, false, ["s_1", "s_2"], [17, 200]],
+	]
+	var want := [[], [], ["hit"], ["shot"], ["hammer"], ["thud"], [], [], ["hit"]]
+	var got := await _play_views(vista, "push", push)
+	if got != want:
+		failures.append("a live Push: its views are heard as %s, not %s" % [got, want])
+	print("[client-check] a live Push, view by view: %s" % [got])
+	vista.queue_free()
+	await get_tree().process_frame
+
+
+## Answers the rig's calls in `phase`, its views in turn with `views` (`_check_a_live_push_is_heard`),
+## one "stale" being the gateway's refusal of the cursor, and returns the sounds of each view answered.
+func _play_views(vista: Node3D, phase: String, views: Array) -> Array:
+	var bridge: Node = vista.bridge
+	var left := views.duplicate()
+	var played := []
+	for _frame in 6000:
+		for frame in bridge.watch_outbox():
+			var text := String(frame[1])
+			var request: Dictionary = JSON.parse_string(text)
+			var answer := _answer(text, "")
+			var method := String(request["method"])
+			if method == "advance_push":
+				answer = answer.replace("\"result\":{", "\"result\":{\"advanced_ms\":%d," % int(request["params"]["ms"]))
+			elif method == "get_view" and String(bridge.watch_state().get("phase", "")) == phase and not left.is_empty():
+				var next: Variant = left.pop_front()
+				answer = _answer(text, _refusal("STALE_SNAPSHOT", "the cursor is stale")) if next is String else _view_answer(int(request["id"]), next)
+				var view: Dictionary = bridge.watch_receive(int(frame[0]), answer.replace("\"phase\":\"lull\"", "\"phase\":\"%s\"" % phase)).get("view", {})
+				vista.take_view(view)
+				var cues: Array = bridge.sound_cues()
+				if not next is String:
+					played.append(["refused"] if view.is_empty() else cues.map(func(cue: Dictionary) -> String: return cue["sound"]))
+				continue
+			bridge.watch_receive(int(frame[0]), answer.replace("\"phase\":\"lull\"", "\"phase\":\"%s\"" % phase))
+		if left.is_empty():
+			break
+		await get_tree().process_frame
+	return played
+
+
+## A whole view of one gun and some sites, as `_check_a_live_push_is_heard` lists one.
+func _view_answer(id: int, one: Array) -> String:
+	var thing := "{\"id\":\"%s\",\"kind\":\"structure\",\"subtype\":\"sentry\",\"owner\":\"seat.0\",\"at\":{\"x\":%d,\"y\":180,\"z\":30},\"hp\":%d,\"max_hp\":100,\"title\":\"Sentry\",\"look\":{\"shape\":\"tower\",\"x\":2,\"y\":2,\"z\":3}%s}"
+	var things := [thing % ["g_1", 200, one[0], ",\"fired\":true" if one[1] else ""]]
+	for site in one[2]:
+		things.append(thing % [site, 100 + 10 * things.size(), 1, ",\"building\":true"])
+	var heard := []
+	for square: int in one[3]:
+		var bits := PackedByteArray()
+		bits.resize(32)
+		bits[square >> 3] = 1 << (square & 7)
+		heard.append("{\"kind\":\"gunfire\",\"patch\":\"%s\",\"strength\":\"faint\",\"age_step\":\"fresh\",\"now\":true}" % Marshalls.raw_to_base64(bits))
+	return "{\"jsonrpc\":\"2.0\",\"id\":%d,\"result\":{\"next_cursor\":\"c%d\",\"complete\":true,\"entities\":[%s],\"heard\":[%s],\"_status\":{\"phase\":\"lull\",\"phase_remaining_ms\":180000,\"round\":1}}}" % [id, id, ",".join(things), ",".join(heard)]
 
 
 ## **A Sensor Spire's pulse** (M7's `sense4-spire`), through the lobby's own frames, in a Push. The view
