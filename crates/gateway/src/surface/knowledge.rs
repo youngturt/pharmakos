@@ -364,9 +364,10 @@ impl Surface {
     ///   it was seen ([`strings::reported_times`]). What was never told is not
     ///   here, and the recap does not say that something is missing.
     /// * **What it heard** (M8's `ears3`; `docs/design/sensing.md`, section 3.6):
-    ///   one sentence with the first gunfire its feed told it of, or that it holds
-    ///   some too broad to place, and never how much there was
-    ///   ([`super::heard::recap_line`]). Nothing where it was told of none.
+    ///   one sentence with the first gunfire its feed told it of in the round, or
+    ///   where it holds some of the round, or that this is too broad to place, and
+    ///   never how much there was ([`super::heard::recap_line`]). Nothing where it was
+    ///   told of none, or where its fog is lifted, as in the view and the briefing.
     /// * **The tally** (S2's plan, E15): the seat's own kills, shared kills,
     ///   losses and enemy value destroyed for the match so far, as the sim's
     ///   hashed per-seat counters stood when the segment ended
@@ -471,7 +472,9 @@ impl Surface {
             study_recap_lines(facts, seat, &mut prose, &mut unkept);
             tamper_recap_lines(facts, seat, &mut prose, &mut unkept);
             late_report_lines(facts, seat, &mut prose, &mut unkept);
-            if let Some(line) = super::heard::recap_line(self.recap_heard.as_ref(), seat) {
+            if !self.fog.unfogged(seat)
+                && let Some(line) = super::heard::recap_line(self.recap_heard.as_ref(), seat)
+            {
                 prose.push(' ');
                 prose.push_str(&line);
             }

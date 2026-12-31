@@ -660,11 +660,14 @@ the cable's are built in `sense1b3-news`.
     where a row the seat was told shares a square with it and is as narrow, as fresh and as well heard: that is
     taken for the same sound, though it may be another one close by.
   - **In words**, a square is its column from the west and its row from the north, 0 to F: "Gunfire heard about
-    square C6." Told half a second or more after it was heard, the line gives both times. Where the seat was
+    square C6." Told half a second or more after it was heard, the line gives both times, unless they read the
+    same in whole seconds. Where the seat was
     told of two patches with one middle, the line may give the later one's time. The recap has one sentence,
-    with the first place the feed named: of several told at once, the first heard. Where the feed named none
-    and the seat still holds broad gunfire of that round as it closes, the recap says that it heard some too
-    roughly to name a square. It never says how much there was. The next briefing lists what the seat still
+    with the first place the feed named: of several told at once, the first heard. Where the feed named none,
+    as of guns that go on from the round before, the recap goes by what the seat holds as the round closes of
+    the gunfire heard or told in it: the square of a narrow patch, with no time, and of several the first in the
+    view's order; otherwise that it heard some too roughly to name a square. It never says how much there was,
+    and says nothing where the seat's fog is lifted. The next briefing lists what the seat still
     holds, each place once: by its square, or a broad patch by the columns and rows it spans. Nothing says
     that gunfire was missed.
 - **An age is told in steps as well as in milliseconds**: fresh, from a minute, from three minutes, and

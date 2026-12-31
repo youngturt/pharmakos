@@ -1855,6 +1855,17 @@ pub fn recap_heard(square: Option<Square>, told: Ms, heard: Option<Ms>) -> Strin
     }
 }
 
+/// The recap's line where the feed named no square in the round and its seat holds
+/// gunfire of it about `square`, as one that began in the round before gives. It claims
+/// no time.
+#[must_use]
+pub fn recap_held(square: Square) -> String {
+    format!(
+        "Your machines heard gunfire about square {}.",
+        square_name(square)
+    )
+}
+
 /// The recap's line where all the gunfire its seat holds of the round is from patches
 /// too broad for the feed to name a square.
 pub const RECAP_HEARD_BROADLY: &str =
@@ -3306,6 +3317,10 @@ mod tests {
         assert_eq!(
             super::recap_heard(None, Ms::new(130_000), None),
             "Your machines heard gunfire, first at 2:10."
+        );
+        assert_eq!(
+            super::recap_held(c6),
+            "Your machines heard gunfire about square C6."
         );
         let times = super::ReportTimes {
             told: at,

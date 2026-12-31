@@ -427,6 +427,9 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   round, so that it does not follow single shots. What the commander heard itself in the field is
   crossed with the seat's rows before the Push closes, by a reader `ears2` built (`World::seat_heard_with_commander`):
   guns both hear are one row, and the seat's own guns none. What a cut-off Stake handed the commander waits.
+  The recap goes by the feed's first line, and where the feed named no square in the round, by what the seat
+  holds of the round as it closes ("Your machines heard gunfire about square C6."), since a noise that lasts
+  over a Lull is said once.
 
 ### `ears4` — two things a player can write
 

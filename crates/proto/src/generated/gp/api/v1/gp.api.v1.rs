@@ -1055,8 +1055,9 @@ pub struct GetRecapResponse {
     /// where the two read apart in whole seconds, when it was seen. What the seat
     /// was never told is not here, and nothing says that something is missing. From
     /// M8's `ears3` one sentence names where the first gunfire its feed told it of
-    /// was heard, or, where the feed told of none, says that the seat holds some too
-    /// broad to name a square; it never says how much there was.
+    /// was heard, or, where the feed told of none in the round, where the seat holds
+    /// some of the round, or that this is too broad to name a square; it never says how
+    /// much there was. None where the seat's fog is lifted.
     #[prost(string, tag="1")]
     pub prose: ::prost::alloc::string::String,
     /// The Ledger's settlement for the calling seat at this recap (spec section

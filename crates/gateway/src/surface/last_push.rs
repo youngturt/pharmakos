@@ -425,7 +425,7 @@ impl Surface {
         self.recap_heard = match feed {
             Some(feed) => Some(super::heard::RoundHeard {
                 placed: super::heard::first_of_feed(&self.feed),
-                unplaced: super::heard::unplaced(self.host()?.world(), feed.anchor),
+                held: super::heard::held_of_the_round(self.host()?.world(), feed.anchor)?,
             }),
             None => None,
         };

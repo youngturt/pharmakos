@@ -746,7 +746,7 @@ fn gunfire_told_late_says_when_it_was_heard() {
 /// The same world in a surface of its own, with none of what the gateway kept.
 fn resumed_from(surface: &Surface) -> Surface {
     let host: &Host = surface.host().expect("a match");
-    assert_eq!(host.runner().round(), 2);
+    assert!(host.runner().round() >= 2, "a round was played");
     edited_from(surface, PUSH_MS, |_| {})
 }
 
@@ -913,8 +913,8 @@ fn number(row: &Json, key: &str) -> i64 {
     }
 }
 
-/// `get_recap`'s words after a resume from a save of `surface`, which is in round 2's
-/// Lull.
+/// `get_recap`'s words after a resume from a save of `surface`, which is in the Lull
+/// after a round.
 fn resumed_recap(surface: &Surface, boundary: Boundary) -> String {
     let last = surface.last_push(boundary).expect("the last Push");
     let mut resumed = resumed_from(surface);
@@ -1106,4 +1106,217 @@ fn lay(surface: &mut Surface, sites: impl Iterator<Item = [i32; 3]>) {
         }
     }
     assert_eq!(step(surface, 1), 1, "the last land");
+}
+
+/// The recap's words of gunfire, from their first on.
+fn of_gunfire(recap: &str) -> &str {
+    recap
+        .split_once("Your machines heard gunfire")
+        .map_or("", |(_, rest)| rest)
+}
+
+/// Play round 2 whole from round 1's recap.
+fn round_two(surface: &mut Surface) {
+    next_lull(surface);
+    assert!(surface.begin_push().expect("round 2"));
+    to_the_recap(surface);
+}
+
+/// Guns that fire on from one Push into the next are one noise, said once: the second
+/// round's feed has no line of them, and its recap says where they are, as its view and
+/// the next briefing do, and so after a resume. Broad gunfire beside them does not make
+/// the place too rough to name.
+#[test]
+fn guns_that_fire_on_are_in_the_next_rounds_recap() {
+    const FAR: [i32; 2] = [100, 280];
+    for fights in [&[FIELD][..], &[FIELD, FAR]] {
+        let mut surface = pushed(Ears::Posts, (ONE, OTHER), fights, A_WHILE);
+        let token = seat_token(&mut surface, 0);
+        to_the_recap(&mut surface);
+        let told = lines(&mut surface, &token);
+        assert_eq!(told.len(), 1, "{told:?}");
+        let square = text_of(&told[0], "text").replace("Gunfire heard ", "");
+
+        round_two(&mut surface);
+        assert!(lines(&mut surface, &token).is_empty(), "said once");
+        assert_eq!(
+            holds_broad(&surface, 0),
+            fights.len() == 2,
+            "the scene: {fights:?}"
+        );
+        let recap = prose(&mut surface, &token, "get_recap");
+        assert_eq!(of_gunfire(&recap), format!(" {square}"), "{recap}");
+        next_lull(&mut surface);
+        let briefing = prose(&mut surface, &token, "get_briefing");
+        assert!(
+            briefing.contains(square.trim_end_matches('.')),
+            "{briefing}"
+        );
+        assert_eq!(resumed_recap(&surface, Boundary::Lull), recap);
+    }
+}
+
+/// Gunfire of round 1 alone, narrow or broad, is still held in round 2 and is not in its
+/// recap, live or after a resume.
+#[test]
+fn gunfire_of_the_round_before_is_not_in_the_recap() {
+    for ears in [Ears::Posts, Ears::OnePost] {
+        let (mut surface, guns) = scene(ears, (ONE, OTHER), &[FIELD]);
+        let token = seat_token(&mut surface, 0);
+        assert!(surface.begin_push().expect("a hosted match"));
+        step(&mut surface, 200);
+        silence(&mut surface, &guns);
+        to_the_recap(&mut surface);
+        let first = prose(&mut surface, &token, "get_recap");
+        assert_ne!(of_gunfire(&first), "", "{ears:?}: {first}");
+
+        round_two(&mut surface);
+        assert_eq!(heard(&mut surface, &token).len(), 1, "{ears:?}: held still");
+        let recap = prose(&mut surface, &token, "get_recap");
+        assert_eq!(of_gunfire(&recap), "", "{ears:?}: {recap}");
+        next_lull(&mut surface);
+        assert_eq!(resumed_recap(&surface, Boundary::Lull), recap, "{ears:?}");
+    }
+}
+
+/// A seat whose fog is lifted sees who fires, and is told of no gunfire in the view, the
+/// recap or the briefing.
+#[test]
+fn a_seat_whose_fog_is_lifted_is_told_of_no_gunfire() {
+    let mut surface = pushed(Ears::Posts, (ONE, OTHER), &[FIELD], A_WHILE);
+    let token = seat_token(&mut surface, 0);
+    assert_eq!(heard(&mut surface, &token).len(), 1, "the scene");
+    surface.fog().eliminate(ME);
+    assert!(heard(&mut surface, &token).is_empty());
+    to_the_recap(&mut surface);
+    assert!(heard(&mut surface, &token).is_empty());
+    let recap = prose(&mut surface, &token, "get_recap");
+    assert!(!recap.contains("gunfire"), "{recap}");
+    next_lull(&mut surface);
+    let briefing = prose(&mut surface, &token, "get_briefing");
+    assert!(!briefing.contains("gunfire"), "{briefing}");
+    assert_eq!(
+        world_of(&surface).heard_by(Holder::Seat(ME)).len(),
+        1,
+        "it holds some"
+    );
+}
+
+/// The test switch shows what the reader's own machines hold, and never what another
+/// seat's unit or Stake heard.
+#[test]
+fn the_test_switch_shows_nothing_of_another_seats_machines() {
+    let mut out = Vec::new();
+    let mut surface = edited_from(&hosted(3, PUSH_MS, 3), PUSH_MS, |world| {
+        let [x, y] = FIELD;
+        out.push(stake(
+            world,
+            ONE,
+            [x - OFF, y],
+            MandateKind::Survey,
+            HOLD_FIRE,
+        ));
+        let home = core(world, ONE);
+        unit(world, home, UnitKind::Scout, [x, y - OFF]);
+        fight(world, (ONE, OTHER), FIELD);
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    assert!(surface.begin_push().expect("a hosted match"));
+    step(&mut surface, A_WHILE);
+    let mine = switched_on(&mut surface);
+    let world = world_of(&surface);
+    assert!(!world.beacon_heard(out[0]).is_empty(), "their Stake did");
+    let units = world.units();
+    let theirs = (0..units.ids().len()).any(|row| {
+        units.seats()[row] == ONE.raw()
+            && !world.unit_heard(UnitId::new(units.ids()[row])).is_empty()
+    });
+    assert!(theirs, "and their unit");
+    assert!(!somebody_holds_it(&surface), "and none of the reader's");
+    let rows = heard(&mut surface, &mine);
+    assert!(rows.is_empty(), "{rows:?}");
+}
+
+/// Two scouts out of touch hear the same guns, one from nearer: the test switch shows
+/// what both hold, since the seat was told neither.
+#[test]
+fn what_two_machines_hold_is_shown_of_both() {
+    let [x, y] = FIELD;
+    for places in [
+        [[x - 70, y - 10], [x + 30, y - 30]],
+        [[x - 40, y], [x - 80, y]],
+    ] {
+        let mut surface = edited_from(&hosted(3, PUSH_MS, 3), PUSH_MS, |world| {
+            let home = core(world, ME);
+            for at in places {
+                unit(world, home, UnitKind::Scout, at);
+            }
+            fight(world, (ONE, OTHER), FIELD);
+            world.step(&mut Enc::default()).expect("a tick");
+        });
+        assert!(surface.begin_push().expect("a hosted match"));
+        step(&mut surface, A_WHILE);
+        let mine = switched_on(&mut surface);
+        let rows = heard(&mut surface, &mine);
+        assert_eq!(rows.len(), 2, "{places:?}: {rows:?}");
+    }
+}
+
+/// Everything the reader is told through a Push, its recap and the next Lull is the same,
+/// byte for byte, whether guns fired that only a machine out of touch heard, or nobody,
+/// or none did. But for its rank: the guns cost their target some of its score, and a
+/// seat is told in every Lull how its own ranks.
+#[test]
+fn guns_the_seat_was_not_told_of_change_nothing() {
+    for ears in [Ears::CutOff, Ears::Scout, Ears::Nobody] {
+        let told = |roe: u8| {
+            let mut surface = edited_from(&hosted(3, PUSH_MS, 3), PUSH_MS, |world| {
+                set_ears(world, ears);
+                let [x, y] = FIELD;
+                let gun_home = stake(world, ONE, [x - 3, y], MandateKind::Defend, roe);
+                let mark_home = stake(world, OTHER, [x + 6, y], MandateKind::Defend, HOLD_FIRE);
+                unit(world, gun_home, UnitKind::Raider, [x - 1, y]);
+                unit(world, mark_home, UnitKind::Raider, [x + 5, y]);
+                world.step(&mut Enc::default()).expect("a tick");
+            });
+            let token = seat_token(&mut surface, 0);
+            let mut answers = Vec::new();
+            let mut ask = |surface: &mut Surface, when: &str| {
+                for (method, params) in [
+                    ("get_view", "{}"),
+                    ("get_segment_feed", r#"{"detail":"full"}"#),
+                    ("get_briefing", "{}"),
+                    ("get_recap", "{}"),
+                ] {
+                    let answer = call(surface, &token, method, params);
+                    let mut answer = pharmakos_proto::json::write(&answer);
+                    if (when, method) == ("the Lull", "get_briefing") {
+                        for rank in 1..=3 {
+                            answer = answer
+                                .replace(&format!(r#""rank": {rank},"#), "its rank")
+                                .replace(&format!("ranks you {rank} of 3"), "ranks you");
+                        }
+                    }
+                    answers.push((format!("{when}: {method}"), answer));
+                }
+            };
+            assert!(surface.begin_push().expect("a hosted match"));
+            for _ in 0..4 {
+                step(&mut surface, 40);
+                ask(&mut surface, "the Push");
+            }
+            let holds = somebody_holds_it(&surface);
+            to_the_recap(&mut surface);
+            ask(&mut surface, "the recap");
+            next_lull(&mut surface);
+            ask(&mut surface, "the Lull");
+            (answers, holds)
+        };
+        let (fired, held) = (told(FREE_FIRE), told(HOLD_FIRE));
+        assert_eq!(fired.1, ears != Ears::Nobody, "{ears:?}: the scene");
+        assert!(!held.1, "{ears:?}: none fired");
+        for (a, b) in fired.0.iter().zip(&held.0) {
+            assert_eq!(a, b, "{ears:?}");
+        }
+    }
 }

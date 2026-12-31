@@ -587,9 +587,9 @@ pub struct Surface {
     /// The first gunfire each seat was told of in the segment (M8's `ears3`),
     /// gathered as [`Surface::segment_sentry_fire`] is.
     segment_heard: Vec<heard::FirstHeard>,
-    /// The closed segment's, for the recap, with who heard some it could not place:
+    /// The closed segment's, for the recap, with what each seat holds of its gunfire:
     /// beside its record and not in it, since a save holds the feed and the world
-    /// these are read off again ([`heard::first_of_feed`], [`heard::unplaced`]).
+    /// these are read off again ([`heard::first_of_feed`], [`heard::held_of_the_round`]).
     /// `None` where a resume had no feed to read.
     recap_heard: Option<heard::RoundHeard>,
     /// Each guarantor's own name, its ordinal, by its raw asset id: a
@@ -4143,7 +4143,8 @@ impl Surface {
     ///
     /// # Errors
     ///
-    /// As [`heard::times_of`], [`report_times`] and [`Surface::note_heard`].
+    /// As [`heard::times_of`], [`heard::held_of_the_round`], [`report_times`] and
+    /// [`Surface::note_heard`].
     fn times_told(
         &mut self,
         event: &pharmakos_sim::events::Event,
@@ -4154,7 +4155,7 @@ impl Surface {
         match event.kind {
             EventKind::SegmentEnded => {
                 self.recap_heard = Some(heard::RoundHeard {
-                    unplaced: heard::unplaced(self.host()?.world(), self.feed_anchor),
+                    held: heard::held_of_the_round(self.host()?.world(), self.feed_anchor)?,
                     placed: std::mem::take(&mut self.segment_heard),
                 });
             }
