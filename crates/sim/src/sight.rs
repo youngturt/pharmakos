@@ -93,6 +93,7 @@
 //! or a structure's own vision, which [`Sight`] does.
 
 pub mod line;
+pub mod peaks;
 pub mod rows;
 
 use crate::ids::Row;
