@@ -484,8 +484,8 @@ func _run() -> void:
 	var heard := {}
 	var bank: Array = vista.bridge.sound_bank()
 	var names := bank.map(func(entry: Dictionary) -> String: return String(entry["name"]))
-	if bank.size() != 10 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
-		_failures.append("the live client's sound bank is not its ten waves: %s" % [names])
+	if bank.size() != 11 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
+		_failures.append("the live client's sound bank is not its eleven waves: %s" % [names])
 		_finish()
 		return
 	vista.bridge.sound_cues()
@@ -499,6 +499,9 @@ func _run() -> void:
 	vista.bridge.director_switch(false)
 	print("[watch-check] the director through the Push: %d drift(s), %d sight(s); the feed's placed rows by kind: %s" % [shots["drift"], shots["sight"], _placed])
 	print("[watch-check] the sounds heard through the Push, by sound: %s (not played: %s)" % [heard, vista.bridge.sound_unheard()])
+	if not _heard_drawn():
+		_finish()
+		return
 	print("[watch-check] the captions through the Push: %d sent, shown: %s (not shown: %s)" % [_captions_sent, _captions_shown.keys(), vista.bridge.narrator_unshown()])
 	# A caption sent in a Push watched without skipping goes on screen (W4). This Push may
 	# send none, as its seats only walk; the ended-match leg's match ends in its Push, and
@@ -2567,6 +2570,26 @@ func _heard_cues(heard: Dictionary) -> bool:
 	for cue in vista.bridge.sound_cues():
 		var sound := String(cue["sound"])
 		heard[sound] = int(heard.get(sound, 0)) + 1
+	return true
+
+
+## **What the live host says was heard is drawn** (M8's `ears5`): every complete view hands over a look
+## for each of the map's squares, and a square with one has words, "unconfirmed", and one without has
+## none. A Push in which nobody hears a gun has none drawn, and says so here.
+func _heard_drawn() -> bool:
+	var looks: PackedByteArray = vista.heard().looks(false)
+	var extent: Vector3i = vista.bridge.view_extent()
+	var said := 0
+	var wrong := 0
+	for square in looks.size():
+		var column := Vector2i((square & 15) * 2 + 1, (square >> 4) * 2 + 1) * Vector2i(extent.x, extent.z) / 32
+		var words: String = vista.heard().words_at(vista.bridge, column.x, column.y)
+		said += int(words != "")
+		wrong += int((words != "") != (looks[square] != 0) or (words != "" and not words.contains("unconfirmed")))
+	print("[watch-check] heard gunfire as the live views sent it: %d of %d squares washed and said" % [said, looks.size()])
+	if looks.size() != 256 or wrong != 0:
+		_failures.append("the live views' heard gunfire is drawn on %d squares, %d of them not as said" % [looks.size(), wrong])
+		return false
 	return true
 
 

@@ -80,6 +80,7 @@ use crate::editor_view::{
 };
 use crate::engine::{ChunkRenderer, GROUND_LAYER};
 use crate::error::BridgeError;
+use crate::heard;
 use crate::homecoming::Homecomings;
 use crate::pacer::{WallClock, clock_text};
 use crate::panics::PanicCounter;
@@ -1335,14 +1336,15 @@ impl PharmakosBridge {
     }
 
     /// The cues not played, by reason, since the bridge was made: `merged` (the same sound at
-    /// the same voxel already waited) and `dropped` (more waited than the queue holds, the
-    /// oldest gone).
+    /// the same voxel already waited), `dropped` (more waited than the queue holds, the
+    /// oldest gone) and `no_ground` (none is held where it was to be played).
     #[func]
     fn sound_unheard(&self) -> VarDictionary {
         let unheard = self.ear.unheard();
         let mut report = VarDictionary::new();
         report.set(&"merged".to_variant(), &count_of(unheard.merged));
         report.set(&"dropped".to_variant(), &count_of(unheard.dropped));
+        report.set(&"no_ground".to_variant(), &count_of(unheard.no_ground));
         report
     }
 
@@ -2633,6 +2635,35 @@ impl PharmakosBridge {
         report
     }
 
+    /// What the view says was heard over the column `x`, `y` of the map (sim axes; M8's `ears5`),
+    /// for the words under the cursor: `told`, and `unreported` with the test switch on, each only
+    /// where there is one, as its `kind`, `strength` and `step` in the wire's words and whether it is
+    /// `now`. One of each at most, the freshest there: how many there are is said nowhere.
+    #[func]
+    fn view_heard_at(&mut self, x: i64, y: i64) -> VarDictionary {
+        let mut report = VarDictionary::new();
+        let Some(model) = self.view.as_ref() else {
+            return report;
+        };
+        let Some(square) = model.heard_square([x, y]) else {
+            return report;
+        };
+        for (key, unreported) in [("told", false), ("unreported", true)] {
+            let said = self.panics.guard("view_heard_at", || {
+                heard::said_at(model.heard(), square, unreported)
+            });
+            if let Some(Some(row)) = said {
+                let mut words = VarDictionary::new();
+                words.set(&"kind".to_variant(), &row.kind.name().to_variant());
+                words.set(&"strength".to_variant(), &row.strength.name().to_variant());
+                words.set(&"step".to_variant(), &row.step.name().to_variant());
+                words.set(&"now".to_variant(), &row.now.to_variant());
+                report.set(&key.to_variant(), &words.to_variant());
+            }
+        }
+        report
+    }
+
     /// Runs T12's acceptance and returns it as a dictionary.
     ///
     /// The one call `godot/scripts/client_check.gd` makes, and through it the one the CI
@@ -2723,9 +2754,12 @@ impl PharmakosBridge {
                 self.director.view(now, model.entities());
             });
             let hearing = self.hearing();
-            let _ = self
-                .panics
-                .guard("sound_view", || self.ear.view(model.entities(), hearing));
+            let _ = self.panics.guard("sound_view", || {
+                self.ear.view(model.entities(), hearing);
+                let ground = |x, y| model.ground_at(x, y);
+                self.ear
+                    .gunfire(model.heard(), model.columns(), ground, hearing);
+            });
         }
         // The cells seen come on a completing page, and one without them leaves the veil as it is.
         if let Some(cells) = &applied.seen_cells {
@@ -2774,6 +2808,7 @@ impl PharmakosBridge {
                 remembered.push(&remembered_dictionary(contact).to_variant());
             }
             report.set(&"remembered".to_variant(), &remembered.to_variant());
+            report.set(&"heard".to_variant(), &washes_of(&model).to_variant());
             // Every route the editor draws starts where the seat's commander stands.
             if let Some(rig) = self.rig.as_mut() {
                 let seen = model.entities();
@@ -2785,6 +2820,19 @@ impl PharmakosBridge {
         self.view = Some(model);
         Some(report)
     }
+}
+
+/// What the view says was heard as the vista draws it (M8's `ears5`): `told` and `unreported`, each
+/// square's look in the order of the map's squares ([`heard::wash`]), and `layer`, the render layer
+/// the ground is on.
+fn washes_of(model: &ViewModel) -> VarDictionary {
+    let mut washes = VarDictionary::new();
+    for (key, unreported) in [("told", false), ("unreported", true)] {
+        let looks = PackedByteArray::from(heard::wash(model.heard(), unreported).as_slice());
+        washes.set(&key.to_variant(), &looks.to_variant());
+    }
+    washes.set(&"layer".to_variant(), &GROUND_LAYER.to_variant());
+    washes
 }
 
 /// The rig's state as the dictionary `watch_state` returns.

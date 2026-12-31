@@ -677,6 +677,15 @@ const TEXT := {
 	"seen_lull_told": "{name}, last seen {seen} ago, told {told} ago",
 	"remembered_stake": "Stake {name}",
 	"remembered_stake_unnamed": "Stake",
+	# Gunfire the seat heard and cannot see (M8's ears5): how well, by the wire's word for it, and how
+	# long ago, by the wire's step. "now" is the last ten seconds (`sensing.gunfire_silence_ms`).
+	"heard_gunfire": "Gunfire, {strength}, unconfirmed.",
+	"heard_untold": "Unreported: gunfire, {strength}, unconfirmed.",
+	"heard_now": "Heard in the last ten seconds.",
+	"heard_fresh": "Heard less than a minute ago.",
+	"heard_a_minute": "Heard a minute ago or more.",
+	"heard_three_minutes": "Heard three minutes ago or more.",
+	"heard_older": "Heard longer ago.",
 	"hand_work": "{title}: {left}",
 	"holdfast_grade_unkeyed": "Unkeyed",
 	"holdfast_grade_vouched": "Vouched",
@@ -806,6 +815,13 @@ static func seen_words(named: String, row: Dictionary, in_push: bool) -> String:
 	if row.has("told"):
 		key += "_told"
 	return text(key, {"name": named, "seen": row["seen"], "told": row.get("told", "")})
+
+
+## What was heard, in words, `row` as the bridge hands it over (M8's ears5): how well and always
+## unconfirmed, then how long ago; or, `untold`, what one of the seat's machines has not reported.
+static func heard_words(row: Dictionary, untold: bool) -> String:
+	var first := text("heard_untold" if untold else "heard_" + String(row["kind"]), {"strength": row["strength"]})
+	return "%s\n%s" % [first, text("heard_now" if row["now"] else "heard_" + String(row["step"]))]
 
 
 ## A locked word's or value's tooltip (M5's study4b): the gateway's reason, and on its own line

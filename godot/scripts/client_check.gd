@@ -354,6 +354,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	await _check_the_sound(failures)
 	await _check_news_arriving(failures)
 	await _check_the_veil(failures)
+	await _check_what_was_heard(failures)
 	await _check_the_pulse(failures)
 	_check_the_route_lines(failures)
 	await _check_playtest_off_costs_nothing(failures)
@@ -3697,7 +3698,7 @@ func _check_the_logs(failures: Array[String]) -> void:
 
 
 ## **The match's sounds** (the watch pass's W3, decisions-log item 282): the lobby's sound node
-## has a pool for each of the bridge's ten sounds, as many players as its `voices` say, each an
+## has a pool for each of the bridge's eleven sounds, as many players as its `voices` say, each an
 ## `AudioStreamWAV` of the bridge's samples on the SFX bus, and the SFX and Music buses are sent
 ## to Master, with a hard limiter on SFX. Outside a Push nothing is heard: two views through the
 ## bridge with a structure going up make no cue. Its rig answered with a Push footer, a third
@@ -3713,8 +3714,8 @@ func _check_the_sound(failures: Array[String]) -> void:
 	var sound: Node3D = lobby.sound()
 	var bridge: Node = lobby.vista.bridge
 	var bank: Array = bridge.sound_bank()
-	if bank.size() != 10 or sound.sounds().size() != 10:
-		failures.append("the sound bank holds %d sounds and the node plays %d, not 10" % [bank.size(), sound.sounds().size()])
+	if bank.size() != 11 or sound.sounds().size() != 11:
+		failures.append("the sound bank holds %d sounds and the node plays %d, not 11" % [bank.size(), sound.sounds().size()])
 	for entry in bank:
 		var name := String(entry["name"])
 		var players: Array = sound.players(name)
@@ -4045,6 +4046,119 @@ func _check_the_veil(failures: Array[String]) -> void:
 	if veil.visible or vista.veiled_at(core.x, core.y) != 0.0:
 		failures.append("the veil: a new match begins under the last one's")
 	print("[client-check] the veil: clear over the core, whole over ground never seen, %f half a second after it is" % half)
+	vista.queue_free()
+	await get_tree().process_frame
+
+
+## **Heard gunfire** (M8's `ears5`), from the gateway's own pages (`view_heard.jsonl`): every square a
+## patch of the page covers is shaded by the look of the freshest that covers it and no other square
+## is, each whole square of one colour inside its edge's line, so a patch has no mark in it and two of
+## one look are one wash; what the seat was not told is a striped picture of its own. Under the cursor
+## are the words of the freshest patch there, always "unconfirmed" and never a count; none is said off
+## the patches. In a Push a patch that begins to be heard now is one `thud` at the ground in its
+## middle, and one told late, or sent again, is none. A view with none heard takes the wash away, and
+## the wash lies on the ground's layer alone.
+func _check_what_was_heard(failures: Array[String]) -> void:
+	var vista: Node3D = VistaScene.instantiate()
+	add_child(vista)
+	vista.configure()
+	var bridge: Node = vista.bridge
+	# This check moves the frames by hand.
+	vista.set_process(false)
+	bridge.watch_begin()
+	bridge.watch_opened(0)
+	bridge.watch_opened(1)
+	for _frame in 60:
+		for frame in bridge.watch_outbox():
+			bridge.watch_receive(int(frame[0]), _answer(String(frame[1]), "").replace("\"phase\":\"lull\"", "\"phase\":\"push\""))
+		if String(bridge.watch_state().get("phase", "")) == "push":
+			break
+		await get_tree().process_frame
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
+		vista.take_view(bridge.view_apply(line))
+	var heard: Node3D = vista.heard()
+	var told: Decal = heard.get_node("Told")
+	var untold: Decal = heard.get_node("Untold")
+	if told.visible or untold.visible or heard.words_at(bridge, 200, 200) != "":
+		failures.append("what was heard: something is drawn or said before any is sent")
+	var pages := FileAccess.get_file_as_string("res://fixtures/view_heard.jsonl").split("\n", false)
+	# The looks by the wire's own words, as `heard.gd` lists their shares.
+	var look_of := func(row: Dictionary) -> int:
+		return 1 if row.get("now", false) else 2 + ["fresh", "a_minute", "three_minutes", "older"].find(row["age_step"])
+	var thuds := []
+	for line in pages:
+		vista.take_view(bridge.view_apply(line))
+		var rows: Array = JSON.parse_string(line)["heard"]
+		for unreported in [false, true]:
+			var drawn: PackedByteArray = heard.looks(unreported)
+			var astray := 0
+			for square in 256:
+				var want := 0
+				for row in rows:
+					var bits := Marshalls.base64_to_raw(row["patch"])
+					if row.get("unreported", false) == unreported and (bits[square >> 3] >> (square & 7)) & 1 == 1:
+						want = look_of.call(row) if want == 0 else mini(want, look_of.call(row))
+				astray += int(drawn[square] != want)
+			if drawn.size() != 256 or astray != 0:
+				failures.append("what was heard: %d squares are not drawn as sent, unreported %s" % [astray, unreported])
+		thuds.append(bridge.sound_cues().filter(func(cue: Dictionary) -> bool: return cue["sound"] == "thud").map(func(cue: Dictionary) -> Vector3i: return cue["at"]))
+	# The first page has one that begins, the Lull's are all late, and the last page has two, each
+	# played at its own middle; what a scout alone heard is never one.
+	var columns: Array = thuds[2].map(func(at: Vector3i) -> Vector2i: return Vector2i(at.x, at.y))
+	if thuds[0].size() != 1 or thuds[1] != [] or columns != [Vector2i(216, 216), Vector2i(233, 185)]:
+		failures.append("what was heard: the thuds of the three pages are %s" % [thuds])
+	for at in thuds[2]:
+		var ground: Array = bridge.view_ground_line(Vector2i(at.x, at.y), Vector2i(at.x, at.y))
+		if ground.size() != 1 or ground[0] != at:
+			failures.append("what was heard: a thud at %s is not on its ground %s" % [at, ground])
+	vista.take_view(bridge.view_apply(pages[2]))
+	if bridge.sound_cues().any(func(cue: Dictionary) -> bool: return cue["sound"] == "thud"):
+		failures.append("what was heard: gunfire that goes on is heard again")
+	# The pictures: each square one colour inside its edge's line.
+	for one in [[told, heard.WASH_COLOUR, false], [untold, heard.UNTOLD_COLOUR, true]]:
+		var image: Image = heard.picture(heard.looks(one[2]), one[1], one[2])
+		var marked := 0
+		for square in 256:
+			var look: int = heard.looks(one[2])[square]
+			var corner := Vector2i(square & 15, square >> 4) * int(heard.PIXELS)
+			for step in range(heard.EDGE, heard.PIXELS - heard.EDGE):
+				var pixel := image.get_pixelv(corner + Vector2i(step, int(heard.PIXELS) >> 1))
+				var share: float = heard.WASH_SHARE[look]
+				if one[2] and posmod(step + (int(heard.PIXELS) >> 1), heard.STRIPE_EVERY) >= heard.STRIPE:
+					share = 0.0
+				marked += int(absf(pixel.a - share) > 0.003)
+		if marked != 0 or not (one[0] as Decal).visible or image.get_size() != Vector2i.ONE * int(heard.ALONG * heard.PIXELS):
+			failures.append("what was heard: %d pixels of a wash, unreported %s, are not its square's own" % [marked, one[2]])
+		var reach := AABB(one[0].position - one[0].size * 0.5, one[0].size)
+		if not reach.encloses(AABB(Vector3.ZERO, MAP_EXTENT)) or one[0].size.x != MAP_EXTENT.x or one[0].size.z != MAP_EXTENT.z:
+			failures.append("what was heard: the wash covers %s, not the map" % reach)
+		var under := vista.find_children("*", "GeometryInstance3D", true, false).filter(func(node: GeometryInstance3D) -> bool: return (node.layers & one[0].cull_mask) != 0)
+		if one[0].cull_mask == 0 or not under.is_empty():
+			failures.append("what was heard: %d node(s) that are not the ground lie under the wash" % under.size())
+	var said := {
+		Vector2i(216, 216): "Gunfire, faint, unconfirmed.\nHeard in the last ten seconds.",
+		Vector2i(130, 218): "Gunfire, clear, unconfirmed.\nHeard less than a minute ago.",
+		Vector2i(200, 60): "Gunfire, faint, unconfirmed.\nHeard a minute ago or more.",
+		Vector2i(340, 300): "Unreported: gunfire, clear, unconfirmed.\nHeard less than a minute ago.",
+		Vector2i(20, 20): "",
+		Vector2i(-1, 200): "",
+		Vector2i(384, 200): "",
+	}
+	for column in said:
+		var words: String = heard.words_at(bridge, column.x, column.y)
+		if words != said[column]:
+			failures.append("what was heard: over %s is said `%s`, not `%s`" % [column, words, said[column]])
+	heard.say(said[Vector2i(216, 216)], Vector2(5000, 5000))
+	var box: Label = heard.get_node("Over/Words")
+	if heard.said() == "" or box.position != (get_viewport().get_visible_rect().size - box.size).max(Vector2.ZERO) or box.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+		failures.append("what was heard: the words stand at %s, off the screen or under the mouse" % box.get_rect())
+	vista.rig.frame_extent(MAP_EXTENT)
+	heard.point(vista, vista.rig.camera)
+	print("[client-check] heard gunfire: %d squares washed, a thud at %s, `%s` said" % [256 - heard.looks(false).count(0), columns, said[Vector2i(216, 216)].replace("\n", " ")])
+	vista.take_view(bridge.view_apply("{\"next_cursor\":\"c\",\"complete\":true,\"_status\":{\"phase\":\"push\",\"round\":3}}"))
+	heard.point(vista, vista.rig.camera)
+	if told.visible or untold.visible or heard.said() != "" or heard.words_at(bridge, 216, 216) != "":
+		failures.append("what was heard: a view with none leaves the last one's")
 	vista.queue_free()
 	await get_tree().process_frame
 
