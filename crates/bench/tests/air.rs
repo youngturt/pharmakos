@@ -19,9 +19,14 @@ use pharmakos_bench::air::{
 };
 use pharmakos_bench::p3::P3_SEEDS;
 use pharmakos_bench::quick::committed_rules;
-use pharmakos_bench::scouting::{self, Ground, Load, scouting_line};
+use pharmakos_bench::scouting::{self, Ground, scouting_line};
+use pharmakos_bench::voices::{
+    self, Burst, Crowd, Cuts, Dealt, Dishes, Field, Lines, Load, Placed, Played, Wall, Way, When,
+    blockwise_line, cost_line, played_line,
+};
 use pharmakos_bench::workspace_root;
 use pharmakos_sim::runner::MatchSettings;
+use pharmakos_sim::voice::{LINE_WORK, LISTENER_WORK, PAIR_WORK, ROW_WORK, TICK_WORK};
 use pharmakos_sim::world::{World, WorldConfig};
 
 /// The gate's segment.
@@ -75,7 +80,7 @@ fn the_scouts_figures() {
     for seed in P3_SEEDS {
         for (scouts, sentries) in [(9, 0), (9, 28), (200, 0), (200, 28)] {
             for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
-                let load = Load {
+                let load = scouting::Load {
                     scouts,
                     sentries,
                     ground,
@@ -107,7 +112,7 @@ fn rows_at_the_most(scouts: usize) -> u64 {
 }
 
 /// `run`, of `load`, is under all of them.
-fn is_bounded(run: &scouting::Scouting, load: Load) {
+fn is_bounded(run: &scouting::Scouting, load: scouting::Load) {
     assert!(run.beside <= POPS_BESIDE_A_WALK, "{run:?}");
     assert!(run.pops <= POPS_AT_THE_MOST, "{run:?}");
     assert!(run.rows <= rows_at_the_most(load.scouts), "{run:?}");
@@ -122,7 +127,7 @@ fn a_decision_ticks_looking_is_bounded_work() {
     let root = workspace_root();
     for scouts in [9, 200] {
         for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
-            let load = Load {
+            let load = scouting::Load {
                 scouts,
                 sentries: 28,
                 ground,
@@ -137,7 +142,7 @@ fn a_decision_ticks_looking_is_bounded_work() {
 fn a_short_scouting_run_measures_scouts_that_look() {
     let root = workspace_root();
     for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
-        let load = Load {
+        let load = scouting::Load {
             scouts: 9,
             sentries: 28,
             ground,
@@ -223,9 +228,288 @@ fn a_short_air_run_measures_every_figure() {
         covered.one_lines > 0 && covered.one_lines <= 42,
         "{covered:?}"
     );
+    // One Stake against 120 Masts, on lines the same rule asks.
+    assert!(
+        covered.press_ns > 0 && (1..=120).contains(&covered.press_lines),
+        "{covered:?}"
+    );
     assert!(coverage_line(&covered).starts_with("P7 on"));
 
     let (gate, lines) = air::gate_load(&root, seed, 60_000).expect("the segment");
     sound(&gate);
     assert!(lines >= gate.counts.lines);
+}
+
+const DISHES: [Dishes; 3] = [Dishes::None, Dishes::Masts, Dishes::Everyone];
+
+/// The bound, everybody anywhere, and the bound with all of the plan's cuts, by each way
+/// and with each set of dishes.
+fn voice_loads() -> Vec<Load> {
+    let mut loads = Vec::new();
+    for dishes in DISHES {
+        for way in [Way::OneByOne, Way::Together] {
+            let load = |placed, lines, cuts| Load {
+                placed,
+                lines,
+                dishes,
+                cuts,
+                way,
+            };
+            let cut = Cuts {
+                by_square: true,
+                one_ear: true,
+                fewer_murmurs: true,
+            };
+            loads.extend([
+                load(Placed::Far(0), Lines::InFull, Cuts::default()),
+                load(Placed::Far(0), Lines::InFull, cut),
+                load(Placed::Spread, Lines::OnTheGround, Cuts::default()),
+            ]);
+        }
+    }
+    loads
+}
+
+/// The bursts: heavy places for the speakers, by the ground and who is dished. Three have
+/// a wall one column thick beside their lines. None is a worst case, and none need be
+/// (`pharmakos_bench::voices`' `burst`).
+fn heavy_bursts() -> Vec<Burst> {
+    let wall = |from, to| {
+        Field::Walled(Wall {
+            ends: [from, to],
+            high: 6,
+        })
+    };
+    let across = wall((223, 0), (223, 272));
+    let along = wall((88, 223), (383, 223));
+    let west = wall((0, 256), (245, 256));
+    let burst = |seed, field, at, dishes, dealt| Burst {
+        seed,
+        field,
+        at,
+        dishes,
+        dealt,
+        crowd: Crowd::Apart,
+        when: When::Once,
+    };
+    let [first, third, second] = P3_SEEDS;
+    let (ground, all, rank) = (Field::Generated, Dishes::Everyone, Dealt::ByRank);
+    vec![
+        burst(first, across, (219, 40), all, rank),
+        burst(second, along, (330, 219), all, rank),
+        burst(third, west, (25, 260), all, rank),
+        burst(first, across, (219, 40), all, Dealt::MastsTogether),
+        burst(first, across, (219, 40), all, Dealt::DearestTogether),
+        burst(second, along, (330, 219), all, Dealt::DearestTogether),
+        burst(third, west, (25, 260), all, Dealt::DearestTogether),
+        burst(3, ground, (111, 21), all, rank),
+        burst(4, ground, (63, 336), all, rank),
+        burst(3, ground, (111, 21), all, Dealt::DearestTogether),
+        burst(4, ground, (63, 336), all, Dealt::DearestTogether),
+        burst(first, ground, (216, 72), Dishes::Masts, rank),
+        burst(first, ground, (216, 72), Dishes::None, rank),
+        burst(second, ground, (318, 201), all, rank),
+        burst(first, Field::Level, (354, 27), all, rank),
+    ]
+}
+
+/// What a tick of voices will cost: run by hand, as `the_air_figures` is, by its own
+/// name.
+#[test]
+#[ignore = "sizing figures for M8, run by hand (--release --ignored --exact)"]
+fn the_voice_figures() {
+    let root = workspace_root();
+    println!();
+    println!(
+        "sizing figures that certify nothing, on {}",
+        std::env::consts::OS
+    );
+    for seed in P3_SEEDS {
+        let field = Field::Generated;
+        for cost in voices::costs(&root, seed, field, &voice_loads()).expect("the voices") {
+            println!("{seed:#018x}, {}", cost_line(&cost));
+        }
+        println!(
+            "{}",
+            blockwise_line(&voices::blockwise(&root, seed).expect("the blocks"))
+        );
+        let covered = air::coverage(&root, seed).expect("P7");
+        println!("{}", coverage_line(&covered));
+    }
+}
+
+/// What a heavy burst costs its dearest tick, held to its budget, and how long the last to
+/// be asked waits: run by hand, as `the_air_figures` is, by its own name.
+#[test]
+#[ignore = "sizing figures for M8, run by hand (--release --ignored --exact)"]
+fn the_burst_figures() {
+    let loads = heavy_bursts();
+    println!();
+    for load in &loads {
+        for (crowd, when) in [
+            (Crowd::Apart, When::Once),
+            (Crowd::TheSame, When::Once),
+            (Crowd::TheSame, When::AcrossTheBeat),
+        ] {
+            let load = Burst {
+                crowd,
+                when,
+                ..*load
+            };
+            let played = voices::bursts(&workspace_root(), &[load], 9).expect("the burst");
+            for of in &played {
+                println!("{}", played_line(&load, of));
+            }
+        }
+    }
+}
+
+/// On walled ground that asks more than a tick may spend, no seat passes its share by
+/// more than one line and the rooms of one listener, and everybody is asked in the end:
+/// after one burst, and after two that meet where the beat turns.
+#[test]
+fn a_burst_too_heavy_for_a_tick_waits_and_drains() {
+    let loads = heavy_bursts();
+    let load = loads.first().expect("a burst");
+    let twice = Burst {
+        crowd: Crowd::TheSame,
+        when: When::AcrossTheBeat,
+        ..*load
+    };
+    let played = voices::bursts(&workspace_root(), &[*load, twice], 1).expect("the bursts");
+    let [once, across] = played.as_slice() else {
+        panic!("two played: {played:?}");
+    };
+    for (of, bursts) in [(once, 1), (across, 2)] {
+        holds_its_budget(of, bursts);
+    }
+    assert!(across.board > once.board, "{across:?}");
+    assert!(played_line(load, once).contains("against 2000"));
+}
+
+fn holds_its_budget(of: &Played, bursts: usize) {
+    assert!(!of.parts_ns.contains(&0), "{of:?}");
+    assert!(of.most > TICK_WORK, "the budget is spent: {of:?}");
+    // A room of 128 and a list of 482 are the largest.
+    let rooms = 128 + 482;
+    assert!(
+        of.past <= of.line + LINE_WORK + PAIR_WORK + 6 * ROW_WORK + LISTENER_WORK + rooms,
+        "{of:?}"
+    );
+    // 118 calls a seat of 474, and 104 murmurs a seat of the 162 that stay.
+    let asked = bursts * 3 * (118 * 474 + 104 * 162);
+    assert_eq!(of.asked, asked, "{of:?}");
+    let [longest, stays] = of.longest;
+    assert!(longest > 9 && stays <= longest && longest < 300, "{of:?}");
+    let spoken = bursts * 118;
+    assert!(of.quiet > spoken && of.quiet < spoken + 182, "{of:?}");
+}
+
+/// The load is as heavy as its name says: every seat's call and murmur on every tick,
+/// every listener there may be, each hearing every one, and a row made way for each.
+#[test]
+fn a_short_voice_run_measures_every_part() {
+    let load = |placed, lines, dishes| Load {
+        placed,
+        lines,
+        dishes,
+        cuts: Cuts::default(),
+        way: Way::OneByOne,
+    };
+    let together = |load| Load {
+        way: Way::Together,
+        ..load
+    };
+    let far = Placed::Far(0);
+    let loads = [
+        load(far, Lines::InFull, Dishes::None),
+        load(far, Lines::InFull, Dishes::Masts),
+        load(far, Lines::InFull, Dishes::Everyone),
+        load(far, Lines::OnTheGround, Dishes::Masts),
+        load(Placed::Spread, Lines::OnTheGround, Dishes::Masts),
+        Load {
+            cuts: Cuts {
+                by_square: true,
+                one_ear: true,
+                fewer_murmurs: true,
+            },
+            ..load(Placed::Spread, Lines::OnTheGround, Dishes::Masts)
+        },
+        together(load(far, Lines::InFull, Dishes::Masts)),
+        together(load(far, Lines::OnTheGround, Dishes::Masts)),
+        together(load(Placed::Spread, Lines::OnTheGround, Dishes::Masts)),
+        together(load(
+            Placed::Joint(200, 40),
+            Lines::OnTheGround,
+            Dishes::Masts,
+        )),
+    ];
+    let costs = voices::costs(&workspace_root(), P3_SEEDS[0], Field::Generated, &loads)
+        .expect("the voices");
+    let [
+        round,
+        masts,
+        everyone,
+        ground,
+        spread,
+        cut,
+        masts_too,
+        ground_too,
+        spread_too,
+        joint,
+    ] = costs.as_slice()
+    else {
+        panic!("one cost a load: {costs:?}");
+    };
+    // 354 sets and 120 Masts hear the calls, and the Stakes and Masts the murmurs.
+    let pairs = (354 + 120 + 42 + 120) * 30;
+    for cost in &costs {
+        assert!(cost.in_the_table_ns() < cost.whole_ns(), "{cost:?}");
+        assert!(cost.mean_ns <= cost.in_the_table_ns(), "{cost:?}");
+        assert!(cost.guns_ns > 0 && cost_line(cost).contains("against 2000"));
+    }
+    for cost in [round, masts, everyone, ground, spread] {
+        assert_eq!((cost.asked.pairs, cost.listeners), (pairs, 49), "{cost:?}");
+        assert!(!cost.parts_ns.contains(&0), "{cost:?}");
+    }
+    for cost in [round, masts, everyone] {
+        // Nobody is out of reach, and nobody shares a row with another.
+        assert_eq!(cost.asked.rows, pairs, "{cost:?}");
+        assert_eq!(cost.asked.made_way, pairs, "{cost:?}");
+    }
+    // A plain set 192 off along the diagonal is 270 columns away, and a Mast's dish
+    // hears across the whole map, which is 766.
+    assert!(round.asked.columns > 354 * 30 * 250, "{round:?}");
+    assert!(masts.asked.columns > round.asked.columns, "{masts:?}");
+    assert!(everyone.asked.columns > masts.asked.columns, "{everyone:?}");
+    assert!(ground.asked.columns < masts.asked.columns, "{ground:?}");
+    assert!(
+        round.asked.cover_columns > 3 * 162 * 500,
+        "every line of a place nobody hears: {round:?}"
+    );
+    // The other way hears the same, and over whole blocks reads far less, but where no
+    // block may be stepped over.
+    for (one, other) in [
+        (masts, masts_too),
+        (ground, ground_too),
+        (spread, spread_too),
+    ] {
+        let told = |cost: &voices::Cost| (cost.asked.pairs, cost.asked.rows, cost.asked.made_way);
+        assert_eq!(told(one), told(other), "{one:?} {other:?}");
+    }
+    assert!(masts_too.asked.columns > masts.asked.columns);
+    assert!(
+        ground_too.asked.columns * 2 < ground.asked.columns,
+        "{ground_too:?}"
+    );
+    assert!(
+        spread_too.asked.columns * 2 < spread.asked.columns,
+        "{spread_too:?}"
+    );
+    // Placed to ask the most, they ask more than a corner has them ask.
+    assert!(joint.asked.columns > ground_too.asked.columns, "{joint:?}");
+    // What no line and no row costs is the least of it.
+    assert!(joint.no_rows_ns <= joint.lines_given_ns, "{joint:?}");
+    // Cut, fewer are paired; and nothing that was heard goes unheard but the murmurs.
+    assert!(cut.asked.pairs < spread.asked.pairs, "{cut:?}");
 }

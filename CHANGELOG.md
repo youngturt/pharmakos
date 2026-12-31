@@ -21,7 +21,7 @@ section collects what lands, and the next tag's own pull request renames it to t
 ### Saves and replays
 
 A match saved by `0.4.0-m7` or earlier does not load in this build, and its private replay does not
-play back: the rules table is at revision 25 and the save's world has changed.
+play back: the rules table is at revision 26 and the save's world has changed.
 
 ### Orders in the field
 
@@ -47,7 +47,7 @@ play back: the rules table is at revision 25 and the save's world has changed.
 
 ### Radio Mast
 
-- The Radio Mast and its licence are in the rules, and nothing awards the licence yet.
+- The Radio Mast, 12 high, and its licence are in the rules, and nothing awards the licence yet.
 
 ## 0.4.0-m7
 

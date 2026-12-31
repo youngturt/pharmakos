@@ -5934,7 +5934,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
     /// its sphere, or for the resonance spire, and both keep 8. The Sentry's 16
     /// is S4's and sits under its own marker, on its row.
     ///
-    /// PLACEHOLDER: eye and top heights, 3 on a Stake and every gun structure and 1 on every other structure — owner, at S4's stage demo.
+    /// PLACEHOLDER: eye and top heights, 3 on a Stake and every gun structure and 1 on every other structure but the Radio Mast — owner, at S4's stage demo.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Structures {
         /// A placed beacon. Its draw is `power.beacon_base_draw_kw` restated here
@@ -6192,11 +6192,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// licensed building, queued on site as the Spires are. No count limits it,
         /// and it does not grow its beacon's sphere. It carries nothing yet, and
         /// nothing awards its licence. The numbers start at the Resonance Spire's
-        /// own. Unarmed.
+        /// own. Unarmed. Its eye and top stand 12 high, equal as on every kind:
+        /// ground seldom stands between it and what it hears, and seldom hides it
+        /// from a machine within sight range.
         ///
-        /// PLACEHOLDER: the Mast's cost, hit points, draw and sight — owner, at S4's close.
+        /// PLACEHOLDER: the Mast's cost, hit points, draw, sight and height — owner, at S4's close.
         ///
-        /// 120 / 500 / 3; sees 8
+        /// 120 / 500 / 3; sees 8; 12 high
         #[prost(message, optional, tag="23")]
         pub radio_mast: ::core::option::Option<StructureKind>,
         /// How long a Radio Mast takes to go up while its beacon's fabricator works

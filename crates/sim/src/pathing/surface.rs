@@ -29,6 +29,8 @@
 //! the edge relation symmetric: a route and its reverse cost the same, which is
 //! what the repair tests and the reversed-route assertions rest on.
 
+use crate::sight::line::{self, End};
+use crate::sight::peaks::{self, Peaks, Walk};
 use crate::voxels::{CHUNK_EDGE_I32, VoxelStore};
 
 /// A node of the search graph: one voxel column, `x + y * size_x`.
@@ -175,6 +177,20 @@ impl Tops {
     }
 }
 
+/// What each column's top is, read from `top`, and `-1` off the map.
+fn tops_of([size_x, size_y, _]: [i32; 3], top: &[i16]) -> impl Fn(i32, i32) -> i16 {
+    move |x, y| {
+        if x < 0 || y < 0 || x >= size_x || y >= size_y {
+            return -1;
+        }
+        usize::try_from(y.saturating_mul(size_x).saturating_add(x))
+            .ok()
+            .and_then(|index| top.get(index).copied())
+            // E7: cannot miss: the bounds are checked above, and `top` holds one entry a column of the map
+            .unwrap_or(-1)
+    }
+}
+
 /// The surface graph over a chunk store.
 ///
 /// Derived state: a pure function of the store and the cost rows, rebuilt from
@@ -187,6 +203,8 @@ pub struct Surface {
     top: Vec<i16>,
     /// Whether the column can be stood on.
     walk: Vec<bool>,
+    /// The highest top of each block of columns, written with every top.
+    peaks: Peaks,
 }
 
 impl Surface {
@@ -206,6 +224,8 @@ impl Surface {
             costs,
             top: vec![-1; count],
             walk: vec![false; count],
+            // E7: cannot miss: a store's sides are whole chunks, which are whole blocks
+            peaks: Peaks::new(sx, sy).ok()?,
         };
         surface.refresh_all(store);
         Some(surface)
@@ -286,6 +306,50 @@ impl Surface {
             .map_or(i32::MIN, |node| self.top(node).saturating_add(1))
     }
 
+    /// Whether the ground leaves the line from `from` to `to` clear:
+    /// [`line::clear`]'s answer over this ground, always, found by stepping over
+    /// each block of columns the line passes clear above ([`peaks::walk`]).
+    #[must_use]
+    pub fn clear(&self, from: End, to: End) -> bool {
+        self.walk(from, to).clear
+    }
+
+    /// [`Surface::clear`]'s answer, and what was read to find it.
+    #[must_use]
+    pub fn walk(&self, from: End, to: End) -> Walk {
+        let on_map = |end: End| self.node_of(i32::from(end.x), i32::from(end.y)).is_some();
+        if !on_map(from) || !on_map(to) {
+            let read = core::cell::Cell::new(0_u32);
+            let column = |x: i32, y: i32| {
+                read.set(read.get().saturating_add(1));
+                self.surface_at(x, y)
+            };
+            let clear = line::clear(column, from, to);
+            let read = read.get();
+            return Walk { clear, read };
+        }
+        // Every column between two on the map is on it, so its bounds are not asked
+        // again for each.
+        let [size_x, _, _] = self.size;
+        peaks::walk(
+            |x, y| {
+                let index = usize::try_from(y.wrapping_mul(size_x).wrapping_add(x));
+                let top = index.ok().and_then(|index| self.top.get(index));
+                // E7: cannot miss: the column is on the map, and `top` holds one entry a column
+                top.map_or(i32::MIN, |top| i32::from(*top).wrapping_add(1))
+            },
+            |size, x, y| self.peaks.surface_of(size, x, y),
+            from,
+            to,
+        )
+    }
+
+    /// The highest top of each block of columns.
+    #[must_use]
+    pub const fn peaks(&self) -> &Peaks {
+        &self.peaks
+    }
+
     /// Whether a column can be stood on.
     #[must_use]
     pub fn walkable(&self, node: Node) -> bool {
@@ -314,6 +378,8 @@ impl Surface {
             }
             y = y.saturating_add(1);
         }
+        self.peaks
+            .read((0, 0), (sx, sy), tops_of(self.size, &self.top));
     }
 
     /// Recompute the columns a chunk's footprint covers.
@@ -338,6 +404,11 @@ impl Surface {
             }
             dy = dy.saturating_add(1);
         }
+        // Once for the chunk: a fallen top is found by reading its block again, and
+        // a crater lowers many of one.
+        let end = (x0.saturating_add(edge), y0.saturating_add(edge));
+        self.peaks
+            .read((x0, y0), end, tops_of(self.size, &self.top));
     }
 
     /// Recompute one column's top and walkability from the store.
@@ -356,14 +427,18 @@ impl Surface {
     /// ([`crate::pathing::graph`]). `true` when it had another.
     pub(crate) fn set_top(&mut self, node: Node, top: i16) -> bool {
         let index = crate::math::index::row(node);
-        let changed = self.top.get(index).is_some_and(|held| *held != top);
-        if changed {
-            self.write_top(index, i32::from(top));
-        }
-        changed
+        let Some(before) = self.top.get(index).copied().filter(|held| *held != top) else {
+            return false;
+        };
+        self.write_top(index, i32::from(top));
+        let at = self.coord_of(node);
+        self.peaks
+            .moved(at, (before, top), tops_of(self.size, &self.top));
+        true
     }
 
-    /// Write one column's top, and whether it can be stood on.
+    /// Write one column's top, and whether it can be stood on. Its block's highest
+    /// is the caller's to write.
     fn write_top(&mut self, index: usize, top: i32) {
         let [_, _, sz] = self.size;
         let walkable = top >= 0 && top.saturating_add(self.costs.headroom()) < sz;
@@ -504,5 +579,49 @@ impl Surface {
     #[must_use]
     pub fn max_path_cost(&self) -> i64 {
         i64::from(self.node_count()).saturating_mul(i64::from(self.costs.max_step()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::num::NonZeroI32;
+
+    use super::{StepCosts, Surface, tops_of};
+    use crate::sight::peaks::Peaks;
+    use crate::voxels::VoxelStore;
+
+    /// Writes tops one by one, and asks each time that the blocks' highest are as reading
+    /// them all again has them. How often one of them moved, or `None` where the map
+    /// could not be made or a column was not on it.
+    fn moved_by_tops_written_alone() -> Option<u32> {
+        let store = VoxelStore::new([64, 64, 32])?;
+        let costs = StepCosts::new(NonZeroI32::new(10)?, 14, 4, 2);
+        let mut surface = Surface::new(&store, costs)?;
+        let mut draw = 1_u32;
+        let mut below = |limit: u32| {
+            draw = draw.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            i16::try_from((draw >> 8).rem_euclid(limit)).ok()
+        };
+        let mut moved = 0;
+        for _ in 0..20_000 {
+            // A few columns in two blocks, so that the highest of one often moves.
+            let (x, y) = (below(3)? + 6, below(2)? * 40);
+            let node = surface.node_of(i32::from(x), i32::from(y))?;
+            let before = surface.peaks().clone();
+            surface.set_top(node, below(9)? - 1);
+            let mut anew = Peaks::new(64, 64).ok()?;
+            anew.read((0, 0), (64, 64), tops_of(surface.size, &surface.top));
+            assert_eq!(surface.peaks(), &anew);
+            moved += u32::from(before != anew);
+        }
+        Some(moved)
+    }
+
+    /// A top written by itself, up or down, leaves its blocks' highest as reading them
+    /// all again would: what a seat knows of the ground is written this way.
+    #[test]
+    fn a_top_written_alone_keeps_its_blocks_highest() {
+        let moved = moved_by_tops_written_alone();
+        assert!(moved.is_some_and(|moved| moved > 1_000), "{moved:?}");
     }
 }
