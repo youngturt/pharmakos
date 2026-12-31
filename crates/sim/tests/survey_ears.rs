@@ -27,6 +27,7 @@ use pharmakos_sim::survey::{REFRESH_INTERVAL, cell_of};
 use pharmakos_sim::tables::{
     AreaKind, BeaconId, ColumnBox, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
 };
+use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::path::PathBuf;
@@ -69,9 +70,9 @@ fn play(runner: &mut Runner, ticks: u32) {
     }
 }
 
-/// Whoever is to be sent is sent: a decision to ask, and two turns, one to find the
-/// place and one to ask the way to it, of the two seats' each.
-const SENT: u32 = 32;
+/// Whoever is to be sent is sent: a decision to ask, and four turns, two to find the
+/// place and one each for the way home and the way there, of the two seats' each.
+const SENT: u32 = 48;
 
 fn now(runner: &Runner) -> u32 {
     runner.world().tick().raw()
@@ -223,6 +224,13 @@ fn heard(runner: &Runner, who: Who, noises: &[Noise]) -> Runner {
     file.push((row, key, rows));
     file.sort_unstable_by_key(|(at, _, _)| *at);
     resumed(&save)
+}
+
+/// The match gone on with no save between: a copy with all it holds, saved or not.
+fn uncut(runner: &Runner) -> Runner {
+    let mut on = Runner::new(runner.world().clone()).unwrap_or_else(|error| panic!("{error}"));
+    on.clear_events();
+    on
 }
 
 fn resumed(save: &Snapshot) -> Runner {
@@ -1264,14 +1272,14 @@ fn a_square_refused_is_not_asked_again_until_something_changes() {
     let row = u32::try_from(row_of(runner.world(), unit)).expect("a row");
     let refused = searches(&runner);
     let only = vec![there.raw()];
-    let [(of, waits, None, [0, 0, 0, 0], squares, now, since, stamp)] = &refused[..] else {
+    let [(of, waits, None, [0, 0, 0, 0], squares, now, since, stamp, None)] = &refused[..] else {
         panic!("one scout was refused: {refused:?}");
     };
     let got = (*of, *waits, squares, *now, *since);
     assert_eq!(got, (row, false, &only, 1, 0), "and asks no more");
     let stamp = *stamp;
     let mut later = resumed(&Snapshot::capture(runner.world()).expect("between ticks"));
-    // The seat learns of ground twice in this while, and it asks again each time.
+    // The seat learns of ground three times in this while, and it asks again each time.
     let (mut before, mut asks, mut by) = (refused.clone(), 0, vec![stamp]);
     for _ in 0..200 {
         play(&mut later, 1);
@@ -1284,7 +1292,7 @@ fn a_square_refused_is_not_asked_again_until_something_changes() {
         }
         before = now;
     }
-    assert_eq!((asks, by.len()), (2, 3), "of the 40 decisions there are");
+    assert_eq!((asks, by.len()), (3, 4), "of the 40 decisions there are");
     // Refused by other guns or over other ground: it asks again, and hears the same.
     let mut save = Snapshot::capture(runner.world()).expect("between ticks");
     save.ears.searches[0].7 = stamp ^ 2;
@@ -1347,7 +1355,7 @@ fn scouts_ask_the_way_one_at_a_time_and_all_have_their_turn() {
     };
     let mut gone = vec![false; units.len()];
     let mut before = out(&runner);
-    let turns = u32::try_from(SCOUTS).expect("few") * 4;
+    let turns = u32::try_from(SCOUTS).expect("few") * 8;
     for _ in 0..5 * (turns + 3) {
         play(&mut runner, 1);
         let now = out(&runner);
@@ -1403,7 +1411,7 @@ fn a_scout_that_waits_and_several_that_are_out_round_trip() {
         let mut back = resumed(&read);
         let again = Snapshot::capture(back.world()).expect("between ticks");
         assert_eq!(again, save, "saved again as it was");
-        let mut on = resumed(&save);
+        let mut on = uncut(&runner);
         let hash = back.world().state_hash();
         assert_eq!(hash, runner.world().state_hash());
         let mut other = save.clone();
@@ -1475,7 +1483,7 @@ fn a_restore_refuses_a_look_by_a_scout_that_does_not_go() {
 fn a_restore_refuses_refusals_and_turns_no_run_writes() {
     let (runner, ..) = a_way_refused();
     let refused = Snapshot::capture(runner.world()).expect("between ticks");
-    let broken: [(&str, Change); 19] = [
+    let broken: [(&str, Change); 20] = [
         ("a way to ask by one that asks for none", |s| {
             let next = s.ears.searches[0].4.remove(0);
             s.ears.searches[0].2 = Some((next, 0));
@@ -1506,6 +1514,11 @@ fn a_restore_refuses_refusals_and_turns_no_run_writes() {
             s.ears.searches[0].2 = Some((s.ears.groups[0].2[0].1, 5));
             s.ears.searches[0].3 = s.ears.groups[0].2[0].4;
         }),
+        ("a way home from no square", |s| {
+            clear_of_refusals(s);
+            s.ears.searches[0].3 = s.ears.groups[0].2[0].4;
+            s.ears.searches[0].8 = Some(5);
+        }),
         ("a walk that costs less than nothing", |s| {
             clear_of_refusals(s);
             s.ears.searches[0].2 = Some((s.ears.groups[0].2[0].1, -1));
@@ -1516,7 +1529,7 @@ fn a_restore_refuses_refusals_and_turns_no_run_writes() {
         }),
         ("one refused nothing", |s| {
             let row = s.ears.searches[0].0;
-            s.ears.searches = vec![(row, false, None, [0; 4], Vec::new(), 0, 0, 0)];
+            s.ears.searches = vec![(row, false, None, [0; 4], Vec::new(), 0, 0, 0, None)];
         }),
         ("guns that refused nothing", |s| {
             s.ears.searches[0].1 = true;
@@ -1560,7 +1573,7 @@ fn near_words(save: &Snapshot, off: u8) -> [u64; 4] {
 /// The first of them waits, and was refused nothing.
 fn clear_of_refusals(save: &mut Snapshot) {
     let row = save.ears.searches[0].0;
-    save.ears.searches[0] = (row, true, None, [0; 4], Vec::new(), 0, 0, 0);
+    save.ears.searches[0] = (row, true, None, [0; 4], Vec::new(), 0, 0, 0, None);
 }
 
 #[test]
@@ -1706,7 +1719,7 @@ fn a_gun_that_moves_does_not_keep_a_scout_from_an_older_patch() {
 
 /// The squares refused by what the scout of `row` knows still.
 fn refused_in(row: &SearchRow) -> Patch {
-    let (.., squares, now, _, _) = row;
+    let (.., squares, now, _, _, _) = row;
     let last = squares.iter().rev().take(usize::from(*now));
     patch(&last.map(|raw| Square::from_raw(*raw)).collect::<Vec<_>>())
 }
@@ -2091,7 +2104,7 @@ fn a_scout_tells_the_soonest_of_many_in_a_battle() {
     play(&mut runner, 20);
     let squares = near(runner.world());
     let (one, other) = (patch(&squares[30..36]), patch(&squares[44..50]));
-    let mut midway = 0;
+    let (mut midway, mut priced) = (0, false);
     for turn in 0..60 {
         // The seat has every second turn: the freshest is the other at each of its own.
         let (a, b) = if turn % 4 < 2 { (0, 3) } else { (3, 0) };
@@ -2100,30 +2113,115 @@ fn a_scout_tells_the_soonest_of_many_in_a_battle() {
         play(&mut runner, 5);
         if is_out_to(&runner, unit, one.joined(other)) {
             assert!(midway > 1, "over several turns, {midway}");
+            assert!(priced, "the way home in one of its own");
             return;
         }
         let now = searches(&runner);
-        if now.iter().any(|row| row.2.is_some() && row.3 != [0; 4]) {
-            midway += 1;
+        let homeward = now.iter().any(|row| row.8.is_some());
+        if now.iter().any(|row| row.2.is_some() && row.3 != [0; 4]) || homeward {
+            midway += u32::from(!homeward);
+            priced |= homeward;
             let save = Snapshot::capture(runner.world()).expect("between ticks");
             let bytes = save.to_bytes().expect("it is written");
             let mut back = resumed(&Snapshot::from_bytes(&bytes).expect("it is read"));
             assert_eq!(searches(&back), now);
-            for change in [
-                |row: &mut SearchRow| row.2 = row.2.map(|(best, cost)| (best, cost + 1)),
-                |row: &mut SearchRow| row.3 = [0; 4],
-            ] {
+            let changes: [fn(&mut SearchRow); 2] = if homeward {
+                [|row| row.8 = None, |row| row.8 = row.8.map(|back| back + 1)]
+            } else {
+                [
+                    |row| row.2 = row.2.map(|(best, cost)| (best, cost + 1)),
+                    |row| row.3 = [0; 4],
+                ]
+            };
+            for change in changes {
                 let mut save = save.clone();
                 change(&mut save.ears.searches[0]);
                 let hash = resumed(&save).world().state_hash();
                 assert_ne!(hash, runner.world().state_hash(), "it is hashed");
             }
-            let mut on = resumed(&save);
+            let mut on = uncut(&runner);
             for runner in [&mut back, &mut on] {
-                play(runner, 10);
+                play(runner, 40);
             }
             assert_eq!(back.world().state_hash(), on.world().state_hash());
         }
     }
     panic!("it never told: {:?}", searches(&runner));
+}
+
+/// Between two squares of its patch a scout stands still until it had its turns, and the
+/// walks it weighs are all from there.
+#[test]
+fn a_scout_stands_still_while_it_waits_for_the_way_on() {
+    let (runner, post, scouts) = post_with(1);
+    let squares = near(runner.world());
+    let there = patch(&[squares[30], squares[60], squares[61]]);
+    let mut runner = heard(&runner, Who::Group(post), &[(7, there, 20, 0)]);
+    let (mut waited, mut before) = (0, None);
+    for _ in 0..3_000 {
+        play(&mut runner, 1);
+        let save = Snapshot::capture(runner.world()).expect("between ticks");
+        let waits = save.ears.searches.iter().any(|row| row.1);
+        let at = place(runner.world(), scouts[0]);
+        if waits && !save.ears.claims.is_empty() {
+            waited += 1;
+            let still = before.replace(at).is_none_or(|before| before == at);
+            assert!(still, "it moved while it waited");
+            assert_eq!(going(runner.world(), scouts[0]), column(at));
+        } else {
+            before = None;
+        }
+    }
+    assert!(waited > 10, "it had to wait for the way on, {waited}");
+}
+
+/// Dig the ground under `at` a voxel deeper, for the next tick, and make no noise.
+fn dig(runner: &mut Runner, [x, y]: [i32; 2]) {
+    let world = runner.world_mut();
+    let top = world.voxels().top_solid_z(x, y).expect("ground");
+    let edit = VoxelEdit::Set {
+        at: [x, y, top],
+        material: Material::AIR,
+        by: None,
+    };
+    world.request_voxel_edit(edit).expect("room for an edit");
+}
+
+/// Ground that is dug where a scout is going, which nobody of its seat saw, tells it
+/// nothing: where it goes, when it is there and all it does stay as they were.
+#[test]
+fn ground_dug_out_of_sight_turns_no_scout_round() {
+    let path = |dug: bool| {
+        let (runner, post, scouts) = post_with(1);
+        let squares = near(runner.world());
+        let there = patch(&[squares[40], squares[41]]);
+        let mut runner = heard(&runner, Who::Group(post), &[(7, there, 20, 0)]);
+        while !is_out_to(&runner, scouts[0], there) {
+            play(&mut runner, 1);
+        }
+        let to = going(runner.world(), scouts[0]);
+        play(&mut runner, 10);
+        let high = on(runner.world(), to);
+        if dug {
+            dig(&mut runner, to);
+        }
+        let mut path = Vec::new();
+        for _ in 0..1_500 {
+            play(&mut runner, 1);
+            let world = runner.world();
+            let row = row_of(world, scouts[0]);
+            path.push((place(world, scouts[0]), world.units().destinations()[row]));
+        }
+        assert_eq!(on(runner.world(), to) != high, dug, "the ground there");
+        // What it does once it sees the hole is its own affair.
+        let sees = path.iter().position(|(at, _)| {
+            let [x, y] = column(*at);
+            (x - to[0]).pow(2) + (y - to[1]).pow(2) < 30 * 30
+        });
+        path.truncate(sees.expect("it comes near"));
+        path
+    };
+    let (as_it_was, dug) = (path(false), path(true));
+    assert!(as_it_was.len() > 100, "the hole is far off");
+    assert_eq!(dug, as_it_was);
 }

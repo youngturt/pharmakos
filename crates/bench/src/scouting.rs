@@ -4,29 +4,36 @@
 //! What it costs a match that its scouts go to look where guns were heard (M8's
 //! `ears2`; `docs/design/sensing.md`, section 3.6).
 //!
-//! Three seats with their Survey scouts, every column known, every seat's ears full of
-//! tight patches, and the guns each seat knows of spread over the map between them. In
-//! one load every cell is explored too, so that a scout has nothing to do but look; in
-//! the other ([`Load::unsettled`]) the ground about the Stakes is not, and enemy raiders
-//! walk to and fro in sight of them, so that what a scout knows changes all the time.
+//! Three seats with their Survey scouts, every column known, every seat's ears full, and
+//! the guns each seat knows of spread over the map between them. In one load
+//! ([`Ground::Explored`]) every cell is explored and every patch heard is tight, so that a
+//! scout has nothing to do but look; in the next ([`Ground::Moving`]) the ground about the
+//! Stakes is not explored, and enemy raiders walk to and fro in sight of them, so that
+//! what a scout knows changes all the time; in the last ([`Ground::Spent`]) all ground is
+//! explored and nothing heard is left to go to: half of it was looked at and the rest came
+//! from too many squares.
 //!
-//! What is timed is the programs phase of each decision tick, where every seat's scouts
-//! are decided, the fastest of [`RUNS`] over copies of one world; and beside each the same
-//! phase of the same tick where nobody has heard anything. Both are read back from one
-//! save, so that nothing but the hearings tells them apart. What looking adds
-//! is the difference of the two, tick by tick: two maxima may be of two ticks.
+//! What is timed is all that looking adds to a decision tick, by itself
+//! ([`Meter::looking`]): choosing where to look as the scouts are decided, their looking
+//! about them, what they let go at the tick's end, and the hash of all of it. It is
+//! never the difference of two runs: a scout out to look no longer searches for a cell to
+//! scan, and that would hide what looking costs. Each is the fastest of some runs over
+//! copies of one world. Beside it stands the counted work, which is the same on every
+//! machine.
 //!
 //! **These are sizing figures**, as [`crate::air`]'s are: they certify nothing, no gate
 //! and no alarm reads them, and they are run by hand (`tests/air.rs`).
 
+use std::cell::Cell;
 use std::path::Path;
 use std::time::Instant;
 
 use pharmakos_sim::air::{Patch, Square};
 use pharmakos_sim::ears::HeardRow;
+use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::runner::{MatchSettings, Runner};
-use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::seams::{MandateKind, Meter, Unmeasured};
 use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::survey::cell_of;
 use pharmakos_sim::tables::{
@@ -39,11 +46,7 @@ use crate::p3::Draws;
 use crate::quick::committed_rules;
 use crate::stats::micros;
 
-/// How often each decision tick's phase is run again.
-const RUNS: usize = 6;
-
-/// Which of the decision ticks, the dearest first, is told beside the dearest: a tick
-/// or two are dear whatever was heard, as every scout chooses at once.
+/// Which of the decision ticks, the dearest first, is told beside the dearest.
 const AFTER: usize = 9;
 
 /// The seats of a match.
@@ -61,8 +64,19 @@ pub struct Load {
     pub scouts: usize,
     /// The Sentries over the map, at the most.
     pub sentries: usize,
-    /// Whether the guns known move and there is ground never explored.
-    pub unsettled: bool,
+    /// What there is to do.
+    pub ground: Ground,
+}
+
+/// What there is to do for the scouts of a [`Load`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ground {
+    /// Places to look at, and nothing else.
+    Explored,
+    /// Those, cells never explored about the Stakes, and guns that move.
+    Moving,
+    /// Nothing to go to: what was heard was looked at, or came from too many squares.
+    Spent,
 }
 
 /// The enemy raiders in sight of each Stake of a load that is not settled.
@@ -75,82 +89,145 @@ pub struct Scouting {
     pub scouts: usize,
     /// The guns a seat knows of: every Stake and Sentry of the others.
     pub guns: usize,
-    /// [`Load::unsettled`].
-    pub unsettled: bool,
+    /// [`Load::ground`].
+    pub ground: Ground,
     /// The decision ticks timed.
     pub decisions: usize,
     /// The scouts that set out for somewhere, one count for each time.
     pub legs: usize,
     /// What looking adds to the decision tick it adds the most to, in nanoseconds.
-    pub added_dearest_ns: i128,
-    /// The tenth most.
-    pub added_tenth_ns: i128,
-    /// What it adds to the mean one.
-    pub added_mean_ns: i128,
-    /// The dearest decision tick's programs phase, in nanoseconds.
     pub dearest_ns: u128,
-    /// The tenth dearest's.
+    /// The tenth most.
     pub tenth_ns: u128,
-    /// The mean one's.
+    /// What it adds to the mean one.
     pub mean_ns: u128,
+    /// The most the hash of it adds to a tick, in nanoseconds; in the figures above.
+    pub hash_ns: u128,
+    /// The most nodes that looking pops on a decision tick.
+    pub pops: u64,
+    /// The most rows it reads on one.
+    pub rows: u64,
+    /// All it pops, over all of them.
+    pub all_pops: u64,
+    /// The dearest decision tick's whole programs phase, in nanoseconds.
+    pub programs_ns: u128,
 }
 
-/// The programs phase of `decisions` decision ticks of a match on `seed` laid out as
-/// `load` says, with each seat's ears full.
+/// What the scouts' looking takes, by itself.
+#[derive(Debug, Default)]
+struct Looking {
+    since: Cell<Option<Instant>>,
+    ns: Cell<u128>,
+    pops: Cell<u64>,
+    rows: Cell<u64>,
+    lost: Cell<bool>,
+}
+
+impl Looking {
+    fn add(&self, to: &Cell<u64>, more: Option<u64>) {
+        if self.since.get().is_none() {
+            return;
+        }
+        match more.and_then(|more| to.get().checked_add(more)) {
+            Some(sum) => to.set(sum),
+            None => self.lost.set(true),
+        }
+    }
+}
+
+impl Meter for Looking {
+    fn rows(&self, rows: usize) {
+        self.add(&self.rows, u64::try_from(rows).ok());
+    }
+
+    fn measured(&self, units: Result<u64, Unmeasured>) {
+        self.add(&self.pops, units.ok());
+    }
+
+    fn looking(&self, on: bool) {
+        let now = Instant::now();
+        if let Some(since) = self.since.take() {
+            self.ns.set(self.ns.get() + (now - since).as_nanos());
+        }
+        self.since.set(on.then_some(now));
+    }
+}
+
+/// What looking takes of one decision tick, from `world` as its programs phase finds it:
+/// its time, that of its hash alone, its pops and its rows.
+fn looking(world: &World, enc: &mut Enc) -> Result<(u128, u128, u64, u64), Error> {
+    let mut copy = world.clone();
+    let meter = Looking::default();
+    copy.decide_scouts_again(&meter);
+    meter.looking(true);
+    copy.look_about_again(&meter);
+    meter.looking(false);
+    if meter.lost.get() {
+        return Err(Error::Overflow("the work of looking"));
+    }
+    enc.clear();
+    let started = Instant::now();
+    copy.ears().encode_the_looking(enc);
+    let hash = started.elapsed().as_nanos();
+    let (pops, rows) = (meter.pops.get(), meter.rows.get());
+    Ok((meter.ns.get() + hash, hash, pops, rows))
+}
+
+/// What looking adds to `decisions` decision ticks of a match on `seed` laid out as `load`
+/// says, with each seat's ears full; each the fastest of `runs`.
 ///
 /// # Errors
 ///
-/// When the match cannot be built, saved or stepped, or fewer than ten decision ticks
-/// are asked for.
-pub fn decisions(root: &Path, seed: u64, load: Load, decisions: usize) -> Result<Scouting, Error> {
+/// When the match cannot be built, saved or stepped, its work differs from one run to the
+/// next, or fewer than ten decision ticks are asked for.
+pub fn decisions(
+    root: &Path,
+    seed: u64,
+    load: Load,
+    (decisions, runs): (usize, usize),
+) -> Result<Scouting, Error> {
     let Arranged {
         mut runner,
         scouts,
         guns,
         prowlers,
     } = arranged(root, seed, load)?;
-    let (mut hears, mut deaf) = (a_world(root, seed)?, a_world(root, seed)?);
     let world = runner.world_mut();
-    let mut enc = pharmakos_sim::encoding::Enc::with_capacity(1 << 20);
-    let (mut legs, mut costs, mut added) = (0, Vec::<u128>::new(), Vec::<i128>::new());
+    let [mut enc, mut scrap] = [0; 2].map(|_| Enc::with_capacity(1 << 20));
+    let mut costs: Vec<u128> = Vec::new();
+    let (mut legs, mut hash_ns, mut programs_ns) = (0, 0, 0);
+    let (mut most_pops, mut most_rows, mut all_pops) = (0, 0, 0);
     let stepping =
         |error: pharmakos_sim::world::TickError| refused("stepping a match of scouts", &error);
     while costs.len() < decisions {
         prowl(world, &prowlers)?;
-        let save = Snapshot::capture(world)
-            .map_err(|error| refused("saving a match of scouts", &error))?;
         world.begin_tick().map_err(stepping)?;
         for phase in PHASE_ORDER {
             if phase == Phase::Hash {
                 continue;
             }
-            if phase == Phase::Programs && world.is_decision_tick() {
-                up_to_the_programs(&mut hears, &save)?;
-                up_to_the_programs(&mut deaf, &with_nothing_heard(save.clone()))?;
-                let mut best = [u128::MAX; 2];
-                for _ in 0..RUNS {
-                    for (best, world) in best.iter_mut().zip([&hears, &deaf]) {
-                        let mut copy = world.clone();
-                        let started = Instant::now();
-                        let ran = copy.run_phase(phase);
-                        *best = started.elapsed().as_nanos().min(*best);
-                        ran.map_err(stepping)?;
-                    }
-                }
-                let [with, without] = best;
-                costs.push(with);
-                added.push(signed(with)? - signed(without)?);
-                let before = world.units().destinations().to_vec();
+            if phase != Phase::Programs || !world.is_decision_tick() {
                 world.run_phase(phase).map_err(stepping)?;
-                hears.run_phase(phase).map_err(stepping)?;
-                if hears.units().destinations() != world.units().destinations() {
-                    return Err(Error::Layout("a match that plays on otherwise".to_owned()));
-                }
-                let after = world.units().destinations().iter().zip(before);
-                legs += after.filter(|(now, before)| **now != *before).count();
-            } else {
-                world.run_phase(phase).map_err(stepping)?;
+                continue;
             }
+            let (mut best, mut least_hash, pops, rows) = looking(world, &mut scrap)?;
+            for _ in 1..runs {
+                let (ns, hash, again, read) = looking(world, &mut scrap)?;
+                if (again, read) != (pops, rows) {
+                    return Err(Error::Drift("looking again did other work".to_owned()));
+                }
+                (best, least_hash) = (best.min(ns), least_hash.min(hash));
+            }
+            hash_ns = hash_ns.max(least_hash);
+            costs.push(best);
+            (most_pops, most_rows) = (pops.max(most_pops), rows.max(most_rows));
+            all_pops += pops;
+            let before = world.units().destinations().to_vec();
+            let started = Instant::now();
+            world.run_phase(phase).map_err(stepping)?;
+            programs_ns = programs_ns.max(started.elapsed().as_nanos());
+            let after = world.units().destinations().iter().zip(before);
+            legs += after.filter(|(now, before)| **now != *before).count();
         }
         world.end_tick(&mut enc).map_err(stepping)?;
         world.clear_events();
@@ -161,63 +238,24 @@ pub fn decisions(root: &Path, seed: u64, load: Load, decisions: usize) -> Result
         .sum::<u128>()
         .checked_div(count)
         .ok_or(Error::Empty("no decision was timed".to_owned()))?;
-    let added_mean_ns = added
-        .iter()
-        .sum::<i128>()
-        .checked_div(signed(count)?)
-        .ok_or(Error::Empty("no decision was timed".to_owned()))?;
     costs.sort_unstable();
-    added.sort_unstable();
     let short = |n: usize| Error::Empty(format!("no {n} decisions dearer than one timed"));
     let cost = |n: usize| costs.iter().rev().nth(n).copied().ok_or_else(|| short(n));
-    let more = |n: usize| added.iter().rev().nth(n).copied().ok_or_else(|| short(n));
     Ok(Scouting {
         scouts,
         guns,
-        unsettled: load.unsettled,
+        ground: load.ground,
         decisions: costs.len(),
         legs,
-        added_dearest_ns: more(0)?,
-        added_tenth_ns: more(AFTER)?,
-        added_mean_ns,
         dearest_ns: cost(0)?,
         tenth_ns: cost(AFTER)?,
         mean_ns,
+        hash_ns,
+        pops: most_pops,
+        rows: most_rows,
+        all_pops,
+        programs_ns,
     })
-}
-
-/// `save` read into `world`, and its next tick played up to the programs phase.
-fn up_to_the_programs(world: &mut World, save: &Snapshot) -> Result<(), Error> {
-    save.restore_into(world)
-        .map_err(|error| refused("restoring a match of scouts", &error))?;
-    let stepping =
-        |error: pharmakos_sim::world::TickError| refused("stepping a match of scouts", &error);
-    world.begin_tick().map_err(stepping)?;
-    let before = PHASE_ORDER
-        .into_iter()
-        .take_while(|phase| *phase != Phase::Programs);
-    for phase in before {
-        world.run_phase(phase).map_err(stepping)?;
-    }
-    Ok(())
-}
-
-/// `save` with nobody having heard a gun, nobody out to look for one, and nobody refused
-/// a place: what the match costs without it.
-fn with_nothing_heard(mut save: Snapshot) -> Snapshot {
-    let ears = &mut save.ears;
-    for blocks in [&mut ears.groups, &mut ears.units, &mut ears.seats] {
-        blocks.clear();
-    }
-    ears.claims.clear();
-    ears.owing.clear();
-    ears.searches.clear();
-    ears.turns.clear();
-    save
-}
-
-fn signed(ns: u128) -> Result<i128, Error> {
-    i128::try_from(ns).map_err(|_| Error::Overflow("a time"))
 }
 
 /// An enemy raider in sight of a Stake, and the three columns it stands on by turns.
@@ -335,7 +373,7 @@ fn arranged(root: &Path, seed: u64, load: Load) -> Result<Arranged, Error> {
     let raised = guard_the_map(&mut world, &cores, &stakes, load.sentries)?;
     let guns = SEATS.len() * (POSTS + 1) - (POSTS + 1)
         + raised.iter().filter(|seat| **seat != SEATS[0]).count();
-    let prowlers = if load.unsettled {
+    let prowlers = if load.ground == Ground::Moving {
         unsettle(&mut world, &cores, &posts)?
     } else {
         Vec::new()
@@ -358,7 +396,7 @@ fn arranged(root: &Path, seed: u64, load: Load) -> Result<Arranged, Error> {
     }
     let mut save = Snapshot::capture(runner.world())
         .map_err(|error| refused("saving a match of scouts", &error))?;
-    fill_the_ears(&mut save, runner.world(), (seed, &stakes))?;
+    fill_the_ears(&mut save, runner.world(), (seed, &stakes), load.ground)?;
     let world = a_world(root, seed)?;
     runner = Runner::new(world).map_err(|error| refused("opening a match of scouts", &error))?;
     runner
@@ -417,7 +455,7 @@ fn unsettle(
 }
 
 /// Field up to `load.scouts` a seat at its `posts` by turns, and have every seat know all
-/// the ground and, where the load is settled, have explored it. How many were fielded.
+/// the ground and, but where guns move, have explored it. How many were fielded.
 fn field_and_explore(
     world: &mut World,
     posts: &[(SeatId, BeaconId, [i32; 2])],
@@ -444,7 +482,7 @@ fn field_and_explore(
         .collect();
     for seat in SEATS {
         world.know_ground_directly(seat);
-        for cell in cells.iter().filter(|_| !load.unsettled) {
+        for cell in cells.iter().filter(|_| load.ground != Ground::Moving) {
             world.mark_explored_directly(seat, *cell);
         }
     }
@@ -496,12 +534,13 @@ fn guard_the_map(
 }
 
 /// Every seat has heard as many noises as it has room for, each from a patch of one to
-/// six squares side by side, away from every Stake; the freshest of them at sixteen
+/// six squares side by side ([`Ground::Spent`] apart), away from every Stake; the freshest of them at sixteen
 /// different times.
 fn fill_the_ears(
     save: &mut Snapshot,
     world: &World,
     (seed, stakes): (u64, &[[i32; 2]]),
+    ground: Ground,
 ) -> Result<(), Error> {
     let room = world.rules().sensing().seat_ear_room.get();
     let grid = world.rules().squares();
@@ -525,13 +564,21 @@ fn fill_the_ears(
             let first =
                 usize::try_from(draws.below(count)?).map_err(|_| Error::Overflow("a square"))?;
             let many = usize::try_from(draws.below(6)?).map_err(|_| Error::Overflow("a patch"))?;
-            let of_it = squares.iter().skip(first).take(many + 1);
+            let spent = ground == Ground::Spent;
+            // More squares than are a place, for every second one of a load that is spent.
+            let more = if spent && noise % 2 == 1 { 12 } else { 0 };
+            let of_it = squares.iter().cycle().skip(first).take(many + 1 + more);
             let patch = of_it.fold(Patch::EMPTY, |all, one| all.joined(Patch::only(*one)));
             let source = patch.squares().next();
             let source = source.ok_or_else(|| Error::Layout("an empty patch".to_owned()))?;
             let last = save.tick.checked_sub(noise % 16);
             let last = last.ok_or(Error::Overflow("the tick a noise was heard"))?;
-            rows.push(row_of(room * raw + noise, source, patch, last));
+            let mut row = row_of(room * raw + noise, source, patch, last);
+            if spent && noise % 2 == 0 {
+                // LOOKED: all of it.
+                row.10 = row.4;
+            }
+            rows.push(row);
         }
         save.ears.seats.push((raw, raw, rows));
     }
@@ -539,6 +586,8 @@ fn fill_the_ears(
 }
 
 fn row_of(noise: u32, source: Square, patch: Patch, last: u32) -> HeardRow {
+    // Its seat was told of a patch that is a place, once.
+    let is_told = patch.count() <= 6;
     // LOOKED: the last two columns.
     let words = patch.words();
     (
@@ -551,7 +600,7 @@ fn row_of(noise: u32, source: Square, patch: Patch, last: u32) -> HeardRow {
         last,
         last,
         last,
-        true,
+        is_told,
         [0; 4],
         false,
     )
@@ -560,28 +609,26 @@ fn row_of(noise: u32, source: Square, patch: Patch, last: u32) -> HeardRow {
 /// One arrangement in words.
 #[must_use]
 pub fn scouting_line(of: &Scouting) -> String {
-    let more = |ns: i128| {
-        let sign = if ns < 0 { "-" } else { "" };
-        format!("{sign}{}", micros(ns.unsigned_abs()))
-    };
     format!(
         "{} scouts, {} guns known, {}: looking adds {} to one of {} decision ticks, {} to the \
-         tenth and {} to the mean one; the programs phase takes {} on the dearest, {} on the \
-         tenth and {} on the mean one, {} legs begun",
+         tenth and {} to the mean one, {} at the most of it the hash; {} pops and {} rows at \
+         the most, {} pops in all; the whole programs phase takes {} at the most, {} legs begun",
         of.scouts,
         of.guns,
-        if of.unsettled {
-            "and more that move"
-        } else {
-            "all ground explored"
+        match of.ground {
+            Ground::Explored => "all ground explored",
+            Ground::Moving => "and more that move",
+            Ground::Spent => "nothing left to go to",
         },
-        more(of.added_dearest_ns),
-        of.decisions,
-        more(of.added_tenth_ns),
-        more(of.added_mean_ns),
         micros(of.dearest_ns),
+        of.decisions,
         micros(of.tenth_ns),
         micros(of.mean_ns),
+        micros(of.hash_ns),
+        of.pops,
+        of.rows,
+        of.all_pops,
+        micros(of.programs_ns),
         of.legs,
     )
 }

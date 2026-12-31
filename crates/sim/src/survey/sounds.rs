@@ -25,13 +25,17 @@
 //!
 //! The walk to a place and home again is priced only when a scout chooses one, and the
 //! scouts of the match take turns at that ([`World::deal_walks`]): as many as it takes to
-//! tell the soonest of several places ([`WORK_A_TURN`]), and one for the walk to it and
-//! home. A square with no clear
-//! way there and home is refused, and is not asked again while the scout knows of the same
-//! guns and the same ground and stands in the same square ([`Search`]). After that it may
-//! be, but only once the scout has asked for all it never asked for, and the one refused
-//! longest ago first. What the others of a group are about is gathered once a decision
-//! ([`GroupScratch`]).
+//! tell the soonest of several places ([`WORK_A_TURN`]), one for the way home from it, and
+//! one for the way there. So a turn costs that work and the one walk begun before it was
+//! done at the most. A walk itself is priced whole: to give one up part-way would refuse
+//! places a scout can walk to, and to go on with it in a later turn would mean keeping the
+//! route so far in every save, as a route is straightened over its whole length.
+//!
+//! A square with no clear way there and home is refused, and is not asked again while the
+//! scout knows of the same guns and the same ground and stands in the same square
+//! ([`Search`]). After that it may be, but only once the scout has asked for all it never asked for, and the one refused
+//! longest ago first. What the others of a group are about, and what they leave one that is
+//! out to nothing, is gathered once a decision ([`GroupScratch`]).
 //!
 //! # What keeps it no worse a scout
 //!
@@ -44,8 +48,7 @@
 //! group's own raid fights or is on its way to ([`raid_ways`]).
 
 use super::{
-    Known, Pick, REPRICE_DECISIONS, armed_reach, bound_ticks, claimed, each_cell, goes_out,
-    threatened, ticks_left,
+    Known, REPRICE_DECISIONS, armed_reach, bound_ticks, goes_out, has_cell, threatened, ticks_left,
 };
 use crate::air::{Patch, Square};
 use crate::attack::Party;
@@ -76,22 +79,57 @@ pub(super) struct Scout {
 /// A gun, and how far it reaches.
 type Gun = ([Fx; 3], Sq);
 
-/// The middle column of `square`, where a machine on it stands.
-fn middle_of(world: &World, square: Square) -> [Fx; 3] {
+/// The middle column of `square`, where `seat` takes a machine on it to stand
+/// ([`World::told_point`]): a scout goes by the ground its seat was told of, so what was
+/// dug where nobody of its seat saw changes nothing it does.
+fn middle_of(world: &World, seat: SeatId, square: Square) -> [Fx; 3] {
     let (x, y) = world.rules().squares().middle(square);
-    world.standing_point([x, y, 0])
+    world.told_point(seat, [x, y])
 }
 
-/// The Survey scout in unit row `row` has looked at each square it stands in the middle
-/// of, or whose middle its `sensor` sees.
-pub(super) fn look_about(world: &mut World, sensor: &Sensor, row: usize) {
-    let Some(holder) = world.holder_of_unit_row(row) else {
-        return;
-    };
-    let open = world
-        .heard_by(holder)
-        .iter()
-        .fold(Patch::EMPTY, |open, heard| open.joined(heard.unlooked()));
+/// Each Survey scout has looked at each square it stands in the middle of, or whose
+/// middle it sees. What it sees it sees of the true ground, with its own eyes.
+pub(crate) fn look_about<M: crate::seams::Meter + ?Sized>(world: &mut World, meter: &M) {
+    // What each group's and seat's hearings have left to look at, read once: most scouts
+    // stand at a Stake, and one list is kept for all that do.
+    let mut group = world.take_group_scratch();
+    for row in 0..crate::math::index::row(world.units().len()) {
+        let Some((sensor, _)) = world.survey_scout_sensor(row) else {
+            continue;
+        };
+        if !super::seat_alive(world, sensor.seat) {
+            continue;
+        }
+        let Some(holder) = world.holder_of_unit_row(row) else {
+            continue;
+        };
+        let known = group.unlooked.iter().position(|(of, _)| *of == holder);
+        let open = if let Some((_, open)) = known.and_then(|at| group.unlooked.get(at)) {
+            *open
+        } else {
+            let rows = world.heard_by(holder);
+            meter.rows(rows.len());
+            rows.iter()
+                .fold(Patch::EMPTY, |open, heard| open.joined(heard.unlooked()))
+        };
+        meter.rows(1);
+        let seen = seen_of(world, &sensor, open);
+        if !seen.is_empty() {
+            world.looked_at(holder, seen);
+        }
+        let left = open.less(seen);
+        match known.and_then(|at| group.unlooked.get_mut(at)) {
+            Some((_, open)) => *open = left,
+            None if !matches!(holder, Holder::Unit(_)) => group.unlooked.push((holder, left)),
+            None => {}
+        }
+    }
+    group.unlooked.clear();
+    world.put_group_scratch(group);
+}
+
+/// The squares of `open` that `sensor` stands in the middle of, or whose middle it sees.
+fn seen_of(world: &World, sensor: &Sensor, open: Patch) -> Patch {
     // Most squares are far past anything it sees, and there may be many scouts: those
     // are left out by their columns alone, before the ground there is read.
     let reach = world.arrive_radius();
@@ -104,16 +142,14 @@ pub(super) fn look_about(world: &mut World, sensor: &Sensor, row: usize) {
     });
     let [_, _, z] = sensor.centre;
     let seen = near.filter(|square| {
-        let [x, y, _] = middle_of(world, *square);
-        crate::programs::within(sensor.centre, [x, y, z], reach)
-            || sensor.sees_ground(world.land().heights, x.floor_voxels(), y.floor_voxels())
+        let (x, y) = grid.middle(*square);
+        let [px, py, _] = world.standing_point([x, y, 0]);
+        crate::programs::within(sensor.centre, [px, py, z], reach)
+            || sensor.sees_ground(world.land().heights, x, y)
     });
-    let seen = seen.fold(Patch::EMPTY, |seen, square| {
+    seen.fold(Patch::EMPTY, |seen, square| {
         seen.joined(Patch::only(square))
-    });
-    if !seen.is_empty() {
-        world.looked_at(holder, seen);
-    }
+    })
 }
 
 /// The scout in unit row `row` found that it cannot go on to where `noise` came from:
@@ -135,8 +171,14 @@ pub(super) fn give_up(world: &mut World, row: usize, noise: u32) {
 /// Whether `carried`, which a scout knows, says of a square that it was looked at where
 /// the group whose picture is `picture` does not know it. Of another group's hearings,
 /// only what the scout would be handed as it leaves.
-pub(super) fn carries_looks(world: &World, carried: Holder, picture: Holder) -> bool {
+pub(super) fn carries_looks<M: crate::seams::Meter + ?Sized>(
+    world: &World,
+    carried: Holder,
+    picture: Holder,
+    meter: &M,
+) -> bool {
     let rows = world.heard_by(carried);
+    meter.rows(rows.len());
     let room = crate::math::index::row(world.rules().sensing().unit_ear_room.get());
     rows.iter()
         .filter(|heard| !heard.looked.is_empty())
@@ -158,9 +200,21 @@ pub(super) fn carries_looks(world: &World, carried: Holder, picture: Holder) -> 
 pub(super) enum Look {
     /// It goes there, for this noise.
     Go(u32, [Fx; 3]),
-    /// It is out to this noise still, and waits for its turn to ask the way on
-    /// ([`World::deal_walks`]). Until then it does what it would with nothing heard.
+    /// It is out to this noise still, and waits where it stands for its turn to ask the
+    /// way on ([`World::deal_walks`]).
+    Hold(u32),
+    /// It waits likewise, but where it stands it may not stay: it does what it would with
+    /// nothing heard.
     Wait(u32),
+}
+
+impl Look {
+    /// The noise it is out to.
+    pub(super) const fn noise(self) -> u32 {
+        match self {
+            Look::Go(noise, _) | Look::Hold(noise) | Look::Wait(noise) => noise,
+        }
+    }
 }
 
 /// Where `scout` goes to look, and the noise it goes for: on to the square it is on its
@@ -168,7 +222,7 @@ pub(super) enum Look {
 /// the freshest tight patch open to it. `None` where there is none, or none yet.
 ///
 /// On its way it is held to the route it has, and no walk is priced. For a new square
-/// one way there and one home are, in the scout's turn ([`World::deal_walks`]). What it is
+/// one way home and one there are, in turns of the scout's ([`World::deal_walks`]). What it is
 /// refused it remembers ([`crate::ears::Refusals`]), and it lets a noise go once it was
 /// refused every square of it that is open.
 pub(super) fn next_look<M: crate::seams::Meter + ?Sized>(
@@ -195,18 +249,39 @@ pub(super) fn next_look<M: crate::seams::Meter + ?Sized>(
     if group.of != Some(picture) {
         group.gather(world, (scout.seat, picture), meter);
     }
+    // One out to nothing that stands where its group tells it is left what the last such
+    // one was, and most often that is nothing.
+    let is_led = claim.is_none() && holder == picture;
+    if is_led {
+        group.lead(world, holder, meter);
+        if group.leads.is_empty() {
+            world.put_group_scratch(group);
+            if search.waiting {
+                let search = Search {
+                    waiting: false,
+                    weighing: Weighing::NONE,
+                    ..search
+                };
+                world.set_search(scout.row, &search);
+            }
+            return None;
+        }
+    }
     group.know_the_guns(world, holder);
     let mut asked = Asked {
         scout,
         holder,
         threats,
         group: &group,
-        mates: group.mates_of(world, scout, claim, holder == picture),
+        mates: group.mates_of((scout, claim), (is_led, holder == picture), world, meter),
+        is_led,
         search,
         is_its_turn,
+        gave_up: false,
         stamp: None,
     };
     let answer = asked.go_on(world, claim, meter);
+    let gave_up = asked.gave_up;
     let search = Search {
         weighing: if asked.search.waiting {
             asked.search.weighing
@@ -216,24 +291,40 @@ pub(super) fn next_look<M: crate::seams::Meter + ?Sized>(
         ..asked.search
     };
     world.set_search(scout.row, &search);
-    // It may have given a patch up just now.
-    group.learn(world.heard_by(holder));
+    if gave_up {
+        group.learn(world.heard_by(holder));
+    }
     world.put_group_scratch(group);
     answer
 }
 
-/// The scout in unit row `row`, of `party`, is out to another noise than it was, or to
-/// none: those of its group decided after it know.
-pub(super) fn tell_the_others(world: &mut World, row: usize, party: Party) {
+/// The scout in unit row `row`, of `party`, was decided: where it is out to another noise
+/// than it was, or to none, those of its group decided after it know.
+pub(super) fn tell_the_others<M: crate::seams::Meter + ?Sized>(
+    world: &mut World,
+    row: usize,
+    party: Party,
+    meter: &M,
+) {
     let mut group = world.take_group_scratch();
     if group.of.is_some() && group.of == world.picture_of_party(party) {
-        group.leaves(row);
-        if let Some(out) = Out::of(world, row, party) {
-            let at = group
-                .out
-                .partition_point(|of| (of.noise, of.row) < (out.noise, out.row));
-            group.out.insert(at, out);
+        meter.looking(true);
+        meter.rows(group.out.len());
+        let held = group.out.iter().position(|out| out.row == row);
+        let noise = held.and_then(|at| group.out.get(at)).map(|out| out.noise);
+        if noise != world.sound_claimed(row) {
+            if let Some(at) = held {
+                group.out.remove(at);
+            }
+            if let Some(out) = Out::of(world, row, party) {
+                let at = group
+                    .out
+                    .partition_point(|of| (of.noise, of.row) < (out.noise, out.row));
+                group.out.insert(at, out);
+            }
+            group.leads_of = None;
         }
+        meter.looking(false);
     }
     world.put_group_scratch(group);
 }
@@ -278,6 +369,18 @@ pub(crate) struct GroupScratch {
     parties: Reserved<(Party, u32)>,
     /// The holders other than units whose rows are among `looks`.
     told: Reserved<Holder>,
+    /// The holder whose hearings `leads` are of, until a scout is out to another noise or
+    /// is done with a square.
+    leads_of: Option<Holder>,
+    /// Each of that holder's hearings that a scout out to nothing may go to, by its place
+    /// among them, with the squares left to look at ([`GroupScratch::lead`]).
+    leads: Reserved<(usize, Patch)>,
+    /// The squares of every patch one is out to; as old as `leads`.
+    taken: Patch,
+    /// The squares [`loud_ground`] answers with that holder's hearings; as old likewise.
+    loud: Patch,
+    /// The squares each holder other than a unit has left to look at ([`look_about`]).
+    unlooked: Reserved<(Holder, Patch)>,
     /// [`raid_ways`].
     ways: Patch,
     /// The seat's ground as the last tick left it, in one number.
@@ -302,6 +405,10 @@ impl GroupScratch {
             out: Reserved::with_capacity(room(rooms.units)),
             parties: Reserved::with_capacity(room(rooms.units)),
             told: Reserved::with_capacity(room(rooms.beacons).saturating_add(1)),
+            unlooked: Reserved::with_capacity(
+                room(rooms.beacons).saturating_add(room(rooms.seats)),
+            ),
+            leads: Reserved::with_capacity(room(rooms.of_a_seat.max(rooms.of_a_group))),
             guns: Reserved::with_capacity(room(looks)),
             ..GroupScratch::default()
         }
@@ -314,6 +421,10 @@ impl GroupScratch {
         self.out.clear();
         self.parties.clear();
         self.told.clear();
+        self.leads_of = None;
+        self.leads.clear();
+        self.taken = Patch::EMPTY;
+        self.loud = Patch::EMPTY;
         self.ways = Patch::EMPTY;
         self.ground = 0;
         self.armed = None;
@@ -367,8 +478,9 @@ impl GroupScratch {
                 }
                 self.told.push(holder);
             }
-            let looked = world.heard_by(holder).iter();
-            let looked = looked.filter(|heard| !heard.looked.is_empty());
+            let looked = world.heard_by(holder);
+            meter.rows(looked.len());
+            let looked = looked.iter().filter(|heard| !heard.looked.is_empty());
             self.looks
                 .extend(looked.map(|heard| (heard.noise, heard.looked)));
         }
@@ -384,13 +496,54 @@ impl GroupScratch {
         });
     }
 
-    /// The scout in unit row `row` is out to nothing: it is being decided.
-    fn leaves(&mut self, row: usize) {
-        self.out.retain(|out| out.row != row);
+    /// What the group leaves a scout of its that is out to nothing and reads `holder`'s
+    /// hearings, the same for each of them: worked out again only once it changed.
+    fn lead<M: crate::seams::Meter + ?Sized>(&mut self, world: &World, holder: Holder, meter: &M) {
+        if self.leads_of == Some(holder) {
+            return;
+        }
+        let mut leads = core::mem::take(&mut self.leads);
+        leads.clear();
+        let taken = self.out.iter().map(|out| out.patch);
+        self.taken = taken.fold(Patch::EMPTY, Patch::joined);
+        let nobody = Mates {
+            row: usize::MAX,
+            taken: self.taken,
+            yields: false,
+            before: None,
+        };
+        let rows = world.heard_by(holder);
+        meter.rows(rows.len().saturating_add(self.out.len()));
+        for (at, heard) in rows.iter().enumerate() {
+            if self.is_a_place(world, heard) {
+                let left = self.left(world, &nobody, heard);
+                if !left.is_empty() {
+                    leads.push((at, left));
+                }
+            }
+        }
+        self.leads = leads;
+        self.loud = loud_of(world, rows).less(self.ways);
+        self.leads_of = Some(holder);
+    }
+
+    /// Whether a scout may be sent for `heard`: its patch is tight, and off the group's
+    /// own raids.
+    fn is_a_place(&self, world: &World, heard: &Heard) -> bool {
+        heard.patch.count() <= world.rules().sensing().ear_tight_squares.get()
+            && heard.patch.crossed(self.ways).is_empty()
+    }
+
+    /// The squares of `heard` left to look at: not looked at as far as its holder knows,
+    /// and not closed by `mates`.
+    fn left(&self, world: &World, mates: &Mates, heard: &Heard) -> Patch {
+        let closed = self.closed(world, mates, heard);
+        heard.unlooked().less(closed).less(mates.taken)
     }
 
     /// A scout of the group is done with what `rows` say was looked at.
     fn learn(&mut self, rows: &[Heard]) {
+        self.leads_of = None;
         for heard in rows.iter().filter(|heard| !heard.looked.is_empty()) {
             match self
                 .looks
@@ -422,25 +575,32 @@ impl GroupScratch {
     }
 
     /// What the others leave `scout`, which is out to `claim`; `told` where it stands
-    /// where its group tells it so.
+    /// where its group tells it so, and `is_led` where it is out to nothing besides, as
+    /// [`GroupScratch::lead`] found it.
     ///
     /// Of two out to one noise or one square, as two groups that joined may have sent,
     /// the one of the lower row goes on as if the other were not, and the other lets it
     /// go once it is told. A row is used again, so the lower may be either's, the older's
     /// or the younger's: it only has to be one of the two that both agree on.
-    fn mates_of(&self, world: &World, scout: Scout, claim: Option<u32>, told: bool) -> Mates {
+    fn mates_of<M: crate::seams::Meter + ?Sized>(
+        &self,
+        (scout, claim): (Scout, Option<u32>),
+        (is_led, told): (bool, bool),
+        world: &World,
+        meter: &M,
+    ) -> Mates {
         let mut mates = Mates {
-            taken: Patch::EMPTY,
-            another: false,
-            alone: self
-                .parties
-                .iter()
-                .all(|(party, scouts)| *party != scout.party || *scouts <= 1),
+            row: scout.row,
+            taken: self.taken,
             yields: false,
-            before: claim.map(|noise| (scout.row, noise, scout.to)),
+            before: claim.map(|noise| (noise, column_of(scout.to))),
         };
-        for out in &self.out {
-            mates.another |= out.party == scout.party;
+        if is_led {
+            return mates;
+        }
+        mates.taken = Patch::EMPTY;
+        meter.rows(self.out.len());
+        for out in self.out.iter().filter(|out| out.row != scout.row) {
             if mates.gives_way(world, out) {
                 continue;
             }
@@ -459,7 +619,7 @@ impl GroupScratch {
             .iter()
             .skip(from)
             .take_while(|out| out.noise == heard.noise);
-        if to_it.any(|out| !mates.gives_way(world, out)) {
+        if to_it.any(|out| out.row != mates.row && !mates.gives_way(world, out)) {
             return heard.patch;
         }
         self.looks
@@ -474,36 +634,35 @@ impl GroupScratch {
 /// What the other Survey scouts of a scout's group are about.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Mates {
+    /// The scout's own row.
+    row: usize,
     /// The squares of every patch another is out to.
     taken: Patch,
-    /// Whether one that is out to a patch is of the scout's own Stake.
-    another: bool,
-    /// Whether the scout is the only one of its Stake's that goes out.
-    alone: bool,
     /// Whether the scout leaves the noise it is out to to another.
     yields: bool,
-    /// The scout's row, the noise it is out to and the square it was sent to.
-    before: Option<(usize, u32, [Fx; 3])>,
+    /// The noise the scout is out to and the column it was sent to.
+    before: Option<(u32, [i32; 2])>,
 }
 
 impl Mates {
     /// Whether `out` is out to the noise the scout is out to, or to the same square.
     fn meets(&self, world: &World, out: &Out) -> bool {
-        self.before.is_some_and(|(_, noise, to)| {
-            out.noise == noise || world.units().destinations().get(out.row) == Some(&to)
+        self.before.is_some_and(|(noise, to)| {
+            let going = world.units().destinations().get(out.row);
+            out.noise == noise || going.is_some_and(|going| column_of(*going) == to)
         })
     }
 
     /// Whether `out` is the one of the two to let it go.
     fn gives_way(&self, world: &World, out: &Out) -> bool {
-        self.before.is_some_and(|(row, ..)| row < out.row) && self.meets(world, out)
+        self.before.is_some() && self.row < out.row && self.meets(world, out)
     }
 }
 
 /// How far [`Asked::weigh`] came in a turn.
 enum Weighed {
-    /// The soonest, with none of the turn's work done.
-    Soonest(Square),
+    /// The soonest is told, with none of the turn's work done.
+    Soonest(Square, Weighing),
     /// It goes on in the next turn.
     NotYet(Weighing),
     /// There was a way to none of them, and each was refused.
@@ -511,10 +670,11 @@ enum Weighed {
 }
 
 /// How much counted work a scout's turn does telling which of several squares it walks to
-/// soonest before it leaves the next walk to the next turn.
+/// soonest before it leaves the next walk to the next turn. With the one walk begun
+/// before that, which is priced whole, it bounds a turn.
 ///
-/// PLACEHOLDER: 2000 pops of a turn's choice — main session, at hardening, with the tick's budgets.
-const WORK_A_TURN: u64 = 2_000;
+/// PLACEHOLDER: 500 pops of a turn's choice — main session, at hardening, with the tick's budgets.
+const WORK_A_TURN: u64 = 500;
 
 /// A scout asking where to look, and what it knows.
 struct Asked<'a> {
@@ -526,10 +686,14 @@ struct Asked<'a> {
     /// Its group, and the guns it remembers.
     group: &'a GroupScratch,
     mates: Mates,
+    /// Whether what is open to it is what [`GroupScratch::lead`] found.
+    is_led: bool,
     /// What it was refused, and whether it waits for its turn.
     search: Search,
     /// Whether it may ask one way still.
     is_its_turn: bool,
+    /// Whether it is done with a patch it could not go on to.
+    gave_up: bool,
     /// [`Asked::stamp`], once worked out.
     stamp: Option<u64>,
 }
@@ -547,12 +711,14 @@ impl Asked<'_> {
         let kept = claim.and_then(|noise| world.heard_of(self.holder, noise).copied());
         if let Some(heard) = kept.filter(|heard| self.may_go(world, heard)) {
             let to = self.scout.to;
-            let on_its_way = heard
-                .unlooked()
-                .squares()
-                .any(|square| middle_of(world, square) == to);
+            // By the column alone: the ground there may have been told since otherwise.
+            let grid = world.rules().squares();
+            let [x, y] = column_of(to);
+            let mut squares = heard.unlooked().squares();
+            let on_its_way = squares.any(|square| grid.middle(square) == (x, y));
             if on_its_way {
                 if self.goes_under_a_gun(world, meter) {
+                    self.gave_up = true;
                     give_up(world, self.scout.row, heard.noise);
                 } else if !self.is_late(world, to) {
                     return Some(Look::Go(heard.noise, to));
@@ -563,7 +729,7 @@ impl Asked<'_> {
         // One that was refused all that is left of its noise since it last set out for it
         // lets it go, for its mates, and for the other noises.
         let since = self.search.refused.since();
-        let left = kept.map(|heard| self.left(world, &heard));
+        let left = kept.map(|heard| self.group.left(world, &self.mates, &heard));
         if let Some(heard) = kept
             && left.is_some_and(|left| !left.less(since).is_empty())
             && let Some(look) = self.ask(world, Some(heard.noise), meter)
@@ -579,7 +745,9 @@ impl Asked<'_> {
 
     /// Ask the way to an open square of `noise`, the one the scout is out to, or of any:
     /// of what it never asked for, to the soonest of the freshest; where there is none of
-    /// that, to the one it was refused longest ago. Past its turn, or after a refusal, it
+    /// that, to the one it was refused longest ago. It takes a turn, or several, to tell
+    /// that one, then one for the way home from it, and then one for the way there, which
+    /// is so asked by the guns known as it sets out. Past its turn, or after a refusal, it
     /// waits for its next one while any is open.
     fn ask<M: crate::seams::Meter + ?Sized>(
         &mut self,
@@ -593,8 +761,7 @@ impl Asked<'_> {
             open.peek()?;
             if !self.is_its_turn {
                 drop(open);
-                self.search.waiting = true;
-                return noise.map(Look::Wait);
+                return self.wait(world, noise);
             }
             let asked = self.search.refused.all();
             // Of what it never asked for: the freshest hearings' squares.
@@ -610,7 +777,9 @@ impl Asked<'_> {
                 }
                 (new, last) = (new.joined(fresh), heard.last);
             }
-            if !swept {
+            // One that goes on telling squares apart swept them as it began: the ways home
+            // and there are asked by what it knows then.
+            if !swept && self.search.weighing.among(all).is_over() {
                 swept = true;
                 let shut = self.plainly_shut(world, all);
                 if !shut.is_empty() {
@@ -620,30 +789,46 @@ impl Asked<'_> {
             }
             // Those it began to tell apart stand though fresher guns were heard since:
             // a turn does a part of it, and in a battle the freshest are others each time.
-            let may = all.less(asked);
-            let mut weighing = self.search.weighing.among(may);
+            let begun = core::mem::replace(&mut self.search.weighing, Weighing::NONE);
+            let mut weighing = begun.among(all);
             if weighing.is_over() {
+                if noise.is_none() && !begun.is_over() {
+                    // Others took all of it. It begins anew behind its mates, or it could
+                    // keep them from their turns for as long as that goes on.
+                    return self.wait(world, noise);
+                }
                 weighing.left = new;
             }
-            self.search.weighing = Weighing::NONE;
-            let next = if weighing.is_over() {
-                self.search.refused.oldest(all)?
-            } else {
-                match self.weigh(world, weighing, meter) {
-                    Weighed::Soonest(next) => next,
-                    Weighed::NotYet(weighing) => {
-                        self.search.weighing = weighing;
-                        self.search.waiting = true;
-                        return noise.map(Look::Wait);
-                    }
-                    Weighed::NoWay => {
-                        self.is_its_turn = false;
-                        continue;
-                    }
+            if weighing.is_over() {
+                weighing.left = Patch::only(self.search.refused.oldest(all)?);
+            }
+            let (next, told) = match self.weigh(world, weighing, meter) {
+                Weighed::Soonest(next, told) => (next, told),
+                Weighed::NotYet(weighing) => {
+                    self.search.weighing = weighing;
+                    return self.wait(world, noise);
+                }
+                Weighed::NoWay => {
+                    self.is_its_turn = false;
+                    continue;
                 }
             };
-            let to = middle_of(world, next);
-            if !self.is_there_and_back(world, to, meter) {
+            let to = middle_of(world, self.scout.seat, next);
+            let home = world.home_place(self.scout.row);
+            let back = match (told.back, home) {
+                (Some(back), _) => Some(back),
+                (None, None) => Some(0),
+                (None, Some(home)) => {
+                    let back = self.walk(world, (to, home), meter);
+                    if back.is_some() {
+                        self.search.weighing = Weighing { back, ..told };
+                        return self.wait(world, noise);
+                    }
+                    None
+                }
+            };
+            let is_clear = back.is_some_and(|back| self.is_there_and_back(world, to, back, meter));
+            if !is_clear {
                 self.refuse(world, Patch::only(next));
                 self.is_its_turn = false;
                 continue;
@@ -664,6 +849,16 @@ impl Asked<'_> {
         }
     }
 
+    /// The scout waits for its next turn: one out to `noise` where it stands, so that the
+    /// walks it weighs are from there, unless it stands under a gun known of or must start
+    /// home by now.
+    fn wait(&mut self, world: &World, noise: Option<u32>) -> Option<Look> {
+        self.search.waiting = true;
+        let here = self.scout.here;
+        let stays = !self.is_under_a_gun(here) && !self.is_late(world, here);
+        noise.map(if stays { Look::Hold } else { Look::Wait })
+    }
+
     /// [`Asked::open`], of `noise` alone where it is given.
     fn open_of<'w, M: crate::seams::Meter + ?Sized>(
         &'w self,
@@ -677,32 +872,29 @@ impl Asked<'_> {
         })
     }
 
-    /// Whether the scout may go to look for `heard`: the patch is tight and off its own
-    /// group's raids, and the scout was not being hit while it was heard.
+    /// Whether the scout may go to look for `heard`: it is a place to go
+    /// ([`GroupScratch::is_a_place`]), and the scout was not being hit while it was heard.
     fn may_go(&self, world: &World, heard: &Heard) -> bool {
-        heard.patch.count() <= world.rules().sensing().ear_tight_squares.get()
-            && heard.patch.crossed(self.group.ways).is_empty()
-            && !self.was_hit_during(world, heard)
+        self.group.is_a_place(world, heard) && !self.was_hit_during(world, heard)
     }
 
     /// The hearings the scout may go to look for, with the squares of each left to look
-    /// at ([`Asked::left`]) that it was not refused by what it knows still. None with no
-    /// square left.
+    /// at ([`GroupScratch::left`]) that it was not refused by what it knows still. None
+    /// with no square left.
     fn open<'w>(&'w self, world: &'w World) -> impl Iterator<Item = (&'w Heard, Patch)> + 'w {
         let refused = self.search.refused.now();
-        world
-            .heard_by(self.holder)
-            .iter()
-            .filter(|heard| self.may_go(world, heard))
-            .map(move |heard| (heard, self.left(world, heard).less(refused)))
+        let rows = world.heard_by(self.holder);
+        let led = self.is_led.then_some(&self.group.leads);
+        let led = led.into_iter().flatten();
+        let led = led.filter_map(|(at, left)| rows.get(*at).map(|heard| (heard, *left)));
+        let own = (!self.is_led).then_some(rows).into_iter().flatten();
+        let own = own
+            .filter(|heard| self.group.is_a_place(world, heard))
+            .map(|heard| (heard, self.group.left(world, &self.mates, heard)));
+        led.chain(own)
+            .filter(|(heard, _)| !self.was_hit_during(world, heard))
+            .map(move |(heard, left)| (heard, left.less(refused)))
             .filter(|(_, open)| !open.is_empty())
-    }
-
-    /// The squares of `heard` left to look at, whether the scout was refused them or not:
-    /// not looked at as far as it knows, and not closed to it by the others.
-    fn left(&self, world: &World, heard: &Heard) -> Patch {
-        let closed = self.group.closed(world, &self.mates, heard);
-        heard.unlooked().less(closed).less(self.mates.taken)
     }
 
     /// Whether the scout was last hit while `heard` was, or within a round of it. Of
@@ -722,31 +914,23 @@ impl Asked<'_> {
     /// never explored that is the scout's to scan ([`super::nearest_cell`]), and either
     /// another of the Stake's scouts is out to a patch already, or this one is all the
     /// Stake has and has scanned nothing since the last patch it went to.
-    fn is_kept_back<M: crate::seams::Meter + ?Sized>(&self, world: &World, meter: &M) -> bool {
-        meter.rows(1);
-        let its_turn = self.mates.alone && world.owes_a_cell(self.scout.row);
-        if !self.mates.another && !its_turn {
+    fn is_kept_back<M: crate::seams::Meter + ?Sized>(&self, world: &mut World, meter: &M) -> bool {
+        let (row, party) = (self.scout.row, self.scout.party);
+        meter.rows(self.group.out.len());
+        let mut out = self.group.out.iter();
+        let another = out.any(|out| out.row != row && out.party == party);
+        let mut parties = self.group.parties.iter();
+        let its_turn =
+            world.owes_a_cell(row) && parties.all(|(of, scouts)| *of != party || *scouts <= 1);
+        if !another && !its_turn {
             return false;
         }
-        let party = self.scout.party;
         let known = Known {
             seat: self.scout.seat,
-            scout: Some(self.scout.row),
+            scout: Some(row),
         };
-        let mut left = false;
-        each_cell(
-            world,
-            known,
-            party,
-            self.scout.here,
-            Pick::Unexplored,
-            &mut |_, point| {
-                left = left
-                    || !threatened(self.threats, point)
-                        && !claimed(world, party, self.scout.row, point);
-            },
-        );
-        left
+        let who = (row, self.scout.here);
+        has_cell(world, (known, party), who, self.threats, meter)
     }
 
     /// The guns and the ground the scout goes by, and the square it stands in, in one
@@ -790,7 +974,7 @@ impl Asked<'_> {
         let graph = world.graph(self.scout.seat);
         let from = column_of(self.scout.here);
         let shut = squares.squares().filter(|square| {
-            let at = middle_of(world, *square);
+            let at = middle_of(world, self.scout.seat, *square);
             self.is_under_a_gun(at)
                 || self.is_late(world, at)
                 || !graph.is_some_and(|graph| graph.joins(from, column_of(at)))
@@ -805,7 +989,10 @@ impl Asked<'_> {
     /// to them are priced, the nearest in a straight line first, until none left can cost
     /// less than the best, for no walk costs less than the line. One there is no such walk
     /// to is refused. Once it has priced [`WORK_A_TURN`] it stops till its next turn, and
-    /// the way there and home is asked in a turn that priced none.
+    /// the way home and there is asked in turns that priced none.
+    ///
+    /// It is the soonest as each was priced: exactly the soonest for a scout that stands
+    /// still between its turns and hears of no other gun or ground meanwhile.
     fn weigh<M: crate::seams::Meter + ?Sized>(
         &mut self,
         world: &mut World,
@@ -814,7 +1001,7 @@ impl Asked<'_> {
     ) -> Weighed {
         let mut work = 0;
         loop {
-            let Weighing { best, left } = weighing;
+            let Weighing { best, left, .. } = weighing;
             meter.rows(1);
             let next = left
                 .squares()
@@ -823,25 +1010,30 @@ impl Asked<'_> {
                     best.is_none_or(|(best, cost)| (*least, square.raw()) < (cost, best.raw()))
                 })
                 // item 62: the key is the square's own number
-                .min_by_key(|(least, square)| (*least, square.raw()))
-                .map(|(_, square)| square);
+                .min_by_key(|(least, square)| (*least, square.raw()));
             let is_only = best.is_none() && left.count() == 1;
             let found = match (next, best) {
-                (None, Some((best, _))) => Some(best),
+                (None, Some(best)) => Some(best),
                 (None, None) => return Weighed::NoWay,
-                (Some(next), _) => is_only.then_some(next),
+                (Some((least, next)), _) => is_only.then_some((next, least)),
             };
-            if let Some(found) = found.filter(|_| work == 0) {
-                return Weighed::Soonest(found);
+            if let Some((found, cost)) = found.filter(|_| work == 0) {
+                let told = Weighing {
+                    best: Some((found, cost)),
+                    left: Patch::EMPTY,
+                    ..weighing
+                };
+                return Weighed::Soonest(found, told);
             }
+            let next = next.map(|(_, square)| square);
             let Some(next) = next.filter(|_| !is_only && work < WORK_A_TURN) else {
                 if next.is_none() {
                     weighing.left = Patch::EMPTY;
                 }
                 return Weighed::NotYet(weighing);
             };
-            let to = (self.scout.here, middle_of(world, next));
-            let (walk, spent) = self.served(world, to, meter, |at| self.is_under_a_gun(at));
+            let to = (self.scout.here, middle_of(world, self.scout.seat, next));
+            let (walk, spent) = self.served(world, to, meter);
             work = work.saturating_add(spent.max(1));
             weighing.left = left.less(Patch::only(next));
             match walk {
@@ -859,7 +1051,8 @@ impl Asked<'_> {
 
     /// The least a walk from where the scout stands to the middle of `square` may cost.
     fn least_to(&self, world: &World, square: Square) -> i64 {
-        let [from, to] = [self.scout.here, middle_of(world, square)].map(|at| {
+        let middle = middle_of(world, self.scout.seat, square);
+        let [from, to] = [self.scout.here, middle].map(|at| {
             let [x, y] = column_of(at);
             world.surface().node_of(x, y)
         });
@@ -888,32 +1081,42 @@ impl Asked<'_> {
         // E7: rule: a route walked to its end has none of it left
         let left = router.route(unit).get(cursor..).unwrap_or(&[]);
         meter.rows(1);
-        left.iter().any(|node| {
-            let (x, y) = world.surface().coord_of(*node);
-            self.is_under_a_gun(world.standing_point([x, y, 0]))
-        })
+        let columns = || left.iter().map(|node| world.surface().coord_of(*node));
+        // The box about what is left: most guns known of are nowhere near it.
+        let (mut low, mut high) = ([i32::MAX; 2], [i32::MIN; 2]);
+        for (x, y) in columns() {
+            low = [low[0].min(x), low[1].min(y)];
+            high = [high[0].max(x), high[1].max(y)];
+        }
+        let guns = self.threats.iter().chain(&self.group.guns);
+        guns.filter(|(at, reach)| may_reach(*at, *reach, (low, high)))
+            .any(|gun| {
+                let ([gx, gy, _], reach) = *gun;
+                columns().any(|(x, y)| {
+                    // By the column first, which reads no ground.
+                    let [cx, cy] = [x, y].map(whole);
+                    Sq::between([gx, gy, Fx::ZERO], [cx, cy, Fx::ZERO]) <= reach
+                        && threatened(
+                            core::slice::from_ref(gun),
+                            world.told_point(self.scout.seat, [x, y]),
+                        )
+                })
+            })
     }
 
-    /// Whether the scout walks to `to`, and home from there, by ways that pass no gun
-    /// known of, and in time for the Lull, with the slack a list's walk takes
-    /// ([`super::list_leaves_time`]).
+    /// Whether the scout walks to `to` by a way that passes no gun known of, and is home
+    /// from there, `back` ticks later, in time for the Lull, with the slack a list's walk
+    /// takes ([`super::list_leaves_time`]).
     fn is_there_and_back<M: crate::seams::Meter + ?Sized>(
         &self,
         world: &mut World,
         to: [Fx; 3],
+        back: u32,
         meter: &M,
     ) -> bool {
-        let here = self.scout.here;
-        let Some(out) = self.walk(world, (here, to), meter, |at| self.is_under_a_gun(at)) else {
-            return false;
-        };
-        let back = match world.home_place(self.scout.row) {
-            None => Some(0),
-            Some(home) => self.walk(world, (to, home), meter, |at| self.is_under_a_gun(at)),
-        };
-        back.is_some_and(|back| {
-            out.saturating_add(back).saturating_add(slack(world)) < i64::from(ticks_left(world))
-        })
+        let out = self.walk(world, (self.scout.here, to), meter);
+        out.map(|out| i64::from(out).saturating_add(i64::from(back)))
+            .is_some_and(|trip| trip.saturating_add(slack(world)) < i64::from(ticks_left(world)))
     }
 
     /// The ticks of the walk served between two places, at the latest. `None` as
@@ -923,29 +1126,28 @@ impl Asked<'_> {
         world: &mut World,
         ends: ([Fx; 3], [Fx; 3]),
         meter: &M,
-        meets: impl Fn([Fx; 3]) -> bool,
-    ) -> Option<i64> {
+    ) -> Option<u32> {
         let speed = Speed {
             link_ticks: world.link_ticks(),
             ..Speed::of_kind(world.rules(), UnitKind::Scout)
         };
-        let walk = self.served(world, ends, meter, meets).0?;
+        let walk = self.served(world, ends, meter).0?;
         let clear = ServedWalk {
             cost: walk.clear,
             ..walk
         };
         // No speed walks nowhere, and a walk past a tick count is past any Push.
-        ticks_of(clear, speed).ok().flatten().map(i64::from)
+        let ticks = ticks_of(clear, speed).ok().flatten()?;
+        u32::try_from(ticks).ok()
     }
 
     /// The walk served between two places, and the counted work it took to say. `None`
-    /// where there is none, or `meets` says yes to a column of it.
+    /// where there is none, or it passes under a gun known of.
     fn served<M: crate::seams::Meter + ?Sized>(
         &self,
         world: &mut World,
         (from, to): ([Fx; 3], [Fx; 3]),
         meter: &M,
-        meets: impl Fn([Fx; 3]) -> bool,
     ) -> (Option<ServedWalk>, u64) {
         let seat = self.scout.seat;
         world.with_scratch(|world, scratch| {
@@ -959,7 +1161,10 @@ impl Asked<'_> {
             let before = crate::targeting::popped(scratch);
             let walked = walk_that_meets(&graph, scratch, (from, to), |node| {
                 let (x, y) = graph.surface.coord_of(node);
-                meets(world.standing_point([x, y, 0]))
+                let z = graph.surface.standing_z(node);
+                // E7: cannot miss: a column of the map
+                let at = [x, y, z].map(|v| Fx::from_voxels(i16::try_from(v).unwrap_or(0)));
+                self.is_under_a_gun(at)
             });
             let work = crate::targeting::popped_since(before, scratch);
             meter.measured(work);
@@ -985,6 +1190,23 @@ impl Asked<'_> {
             .map_or(0, |home| bound_ticks(world, to, home));
         out.saturating_add(back).saturating_add(slack(world)) >= i64::from(ticks_left(world))
     }
+}
+
+/// The side `v` of a column of the map.
+fn whole(v: i32) -> Fx {
+    // E7: cannot miss: a column of the map, and a box about none is asked for no column
+    Fx::from_voxels(i16::try_from(v).unwrap_or(0))
+}
+
+/// Whether a gun at `at` could reach a column of the box between `low` and `high`, at
+/// whatever height the ground there is.
+fn may_reach(at: [Fx; 3], reach: Sq, (low, high): ([i32; 2], [i32; 2])) -> bool {
+    let [x, y, z] = at;
+    let near = |v: Fx, low: i32, high: i32| {
+        let [low, high] = [low, high].map(whole);
+        v.max(low).min(high)
+    };
+    Sq::between(at, [near(x, low[0], high[0]), near(y, low[1], high[1]), z]) <= reach
 }
 
 /// The slack of a trip there and back.
@@ -1041,7 +1263,7 @@ fn is_beside(at: [i32; 2], (from, to): ([i32; 2], [i32; 2]), reach: i32) -> bool
 /// `scout` knows of nobody having looked at and that are off its group's raids; `None`
 /// where there are none.
 pub(super) fn loud_ground<M: crate::seams::Meter + ?Sized>(
-    world: &World,
+    world: &mut World,
     scout: Scout,
     meter: &M,
 ) -> Option<Patch> {
@@ -1049,19 +1271,31 @@ pub(super) fn loud_ground<M: crate::seams::Meter + ?Sized>(
         return None;
     }
     let holder = world.holder_of_unit_row(scout.row)?;
-    let tight = world.rules().sensing().ear_tight_squares.get();
-    let mut loud = Patch::EMPTY;
-    for heard in world.heard_by(holder) {
-        meter.rows(1);
-        if heard.patch.count() > tight {
-            loud = loud.joined(heard.unlooked());
-        }
-    }
-    if loud.is_empty() {
+    if world.heard_by(holder).is_empty() {
         return None;
     }
     let picture = world.picture_of_party(scout.party)?;
-    Some(loud.less(raid_ways(world, picture))).filter(|loud| !loud.is_empty())
+    let mut group = world.take_group_scratch();
+    if group.of != Some(picture) {
+        group.gather(world, (scout.seat, picture), meter);
+    }
+    let loud = if holder == picture {
+        group.lead(world, holder, meter);
+        group.loud
+    } else {
+        let rows = world.heard_by(holder);
+        meter.rows(rows.len());
+        loud_of(world, rows).less(group.ways)
+    };
+    world.put_group_scratch(group);
+    Some(loud).filter(|loud| !loud.is_empty())
+}
+
+/// The squares left to look at of those of `rows` that are no place to send a scout to.
+fn loud_of(world: &World, rows: &[Heard]) -> Patch {
+    let tight = world.rules().sensing().ear_tight_squares.get();
+    let broad = rows.iter().filter(|heard| heard.patch.count() > tight);
+    broad.fold(Patch::EMPTY, |loud, heard| loud.joined(heard.unlooked()))
 }
 
 #[cfg(test)]
@@ -1070,8 +1304,8 @@ mod tests {
     //! home with what it looked at, and broad patches leave a raid's way out.
 
     use super::{
-        Asked, GroupScratch, Mates, Scout, WORK_A_TURN, Weighed, Weighing, give_up, loud_ground,
-        next_look,
+        Asked, GroupScratch, Look, Mates, Scout, Search, WORK_A_TURN, Weighed, Weighing, give_up,
+        loud_ground, next_look,
     };
     use crate::air::{Patch, Square};
     use crate::attack::{Party, Phase};
@@ -1085,13 +1319,18 @@ mod tests {
     const OURS: SeatId = SeatId::new(0);
 
     fn a_world() -> World {
+        a_world_of(60_000)
+    }
+
+    /// A world whose Push lasts `push_ms`.
+    fn a_world_of(push_ms: i32) -> World {
         let path = crate::default_rules_path().unwrap_or_else(|| panic!("the rules table"));
         World::new(&WorldConfig {
             match_seed: 0x00F1_2E00_C0DE_0001,
             seats: 2,
             rules: RulesTable::load(&path).unwrap_or_else(|error| panic!("{error}")),
             match_settings: MatchSettings {
-                segment_lengths_ms: vec![60_000],
+                segment_lengths_ms: vec![push_ms],
                 round_limit: 1,
                 first_round: None,
             },
@@ -1180,7 +1419,7 @@ mod tests {
                 Some(crate::picture::Holder::Unit(row)),
                 "out of touch"
             );
-            super::super::goes_home(&world, row, Party::Stake(post), there)
+            super::super::goes_home(&world, row, Party::Stake(post), there, &())
         };
         assert!(!goes(Patch::EMPTY), "it has nothing to tell");
         assert!(goes(Patch::only(Square::from_raw(9))));
@@ -1220,13 +1459,20 @@ mod tests {
             here,
             to: here,
         };
-        assert_eq!(loud_ground(&world, scout, &()), Some(all), "no raid is out");
+        assert_eq!(
+            loud_ground(&mut world, scout, &()),
+            Some(all),
+            "no raid is out"
+        );
+        let mut group = world.take_group_scratch();
+        group.clear();
+        world.put_group_scratch(group);
         let aim = world.standing_point([bx, by, 0]);
         if let Some(raid) = world.attack_mut().row_mut(raiders) {
             (raid.phase, raid.believed) = (Phase::Launched, Phase::Launched);
             (raid.aim_at, raid.believed_aim) = (aim, aim);
         }
-        let loud = loud_ground(&world, scout, &()).unwrap_or_else(|| panic!("more ground"));
+        let loud = loud_ground(&mut world, scout, &()).unwrap_or_else(|| panic!("more ground"));
         let squares = [[x, y + 6], [bx, by]].map(|[x, y]| {
             let side = |at: i32| i16::try_from(at).unwrap_or_else(|error| panic!("{error}"));
             let square = world.rules().squares().square_at(side(x), side(y));
@@ -1293,7 +1539,7 @@ mod tests {
     fn what_a_scout_gives_up_its_mates_know_at_once() {
         let (mut world, post, rows, square) = a_post_that_heard(2);
         let row = rows.first().copied().unwrap_or_else(|| panic!("a scout"));
-        let to = super::middle_of(&world, square);
+        let to = super::middle_of(&world, OURS, square);
         let scout = on_its_way(&world, post, row, to);
         let gathered = |world: &mut World| {
             let mut group = world.take_group_scratch();
@@ -1323,16 +1569,152 @@ mod tests {
             threats: &[],
             group,
             mates: Mates {
+                row: scout.row,
                 taken: Patch::EMPTY,
-                another: false,
-                alone: true,
                 yields: false,
                 before: None,
             },
+            is_led: false,
+            gave_up: false,
             search: crate::ears::Search::default(),
             is_its_turn: true,
             stamp: None,
         }
+    }
+
+    /// The world, and a scout of a Stake's on its turn, out to nothing, that began to weigh
+    /// `begun` in a turn before.
+    fn on_its_turn(begun: impl Fn(Square) -> Weighing) -> (World, Scout) {
+        let (mut world, post, rows, square) = a_post_that_heard(1);
+        let row = rows.first().copied().unwrap_or_else(|| panic!("a scout"));
+        let search = Search {
+            waiting: true,
+            weighing: begun(square),
+            ..Search::default()
+        };
+        world.set_search(row, &search);
+        world.give_a_turn(row);
+        let to = world.standing_point([100, 100, 0]);
+        let scout = on_its_way(&world, post, row, to);
+        (world, scout)
+    }
+
+    /// What a scout began to weigh and others have taken since is begun anew behind its
+    /// mates, in a later turn: none can keep the others waiting that way. What it began
+    /// and still may go to it goes on with.
+    #[test]
+    fn a_choice_that_came_to_nothing_costs_the_turn() {
+        let other = Square::from_raw(3);
+        let only = |square: Square| Weighing {
+            left: Patch::only(square),
+            ..Weighing::NONE
+        };
+        for (is_open, begins) in [(false, false), (true, true)] {
+            let (mut world, scout) = on_its_turn(|open| only(if is_open { open } else { other }));
+            let look = next_look(&mut world, scout, None, &[], &());
+            let search = world.search_of(scout.row);
+            assert!(look.is_none() && search.waiting, "{search:?}");
+            assert_eq!(search.weighing.best.is_some(), begins, "{search:?}");
+            assert_eq!(search.weighing.is_over(), !begins, "{search:?}");
+        }
+    }
+
+    /// The box leaves out no gun that reaches a column of it.
+    #[test]
+    fn a_gun_that_reaches_a_column_of_a_box_may_reach_the_box() {
+        let reach = crate::math::fixed::Sq::of_radius(Fx::from_voxels(12));
+        let (low, high) = ([20, 30], [34, 33]);
+        let (mut near, mut far) = (0, 0);
+        for (x, y) in (0..60).flat_map(|x| (0..60).map(move |y| (x, y))) {
+            let gun = [x, y, 9].map(Fx::from_voxels);
+            let reaches = (20..=34)
+                .flat_map(|x| (30..=33).map(move |y| (x, y)))
+                .any(|(x, y)| {
+                    crate::math::fixed::Sq::between(gun, [x, y, 9].map(Fx::from_voxels)) <= reach
+                });
+            assert_eq!(
+                super::may_reach(gun, reach, (low, high)),
+                reaches,
+                "{x} {y}"
+            );
+            near += u32::from(reaches);
+            far += u32::from(!reaches);
+        }
+        assert!(near > 100 && far > 100);
+    }
+
+    /// One that is out and waits for its turn stays where it is, but under a gun known of
+    /// and where it must start home by now.
+    #[test]
+    fn a_scout_waits_where_it_stands_unless_it_may_not() {
+        let (world, post, rows, _) = a_post_that_heard(1);
+        let row = rows.first().copied().unwrap_or_else(|| panic!("a scout"));
+        let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+        let mut waits = |to_the_end: bool, guns: &[super::Gun]| {
+            // Until only the slack of a trip is left.
+            while to_the_end
+                && super::slack(runner.world()) < i64::from(super::ticks_left(runner.world()))
+            {
+                let ran = runner.step().unwrap_or_else(|error| panic!("{error}"));
+                assert!(ran.is_some(), "still in the Push");
+            }
+            let world = runner.world();
+            let scout = on_its_way(world, post, row, world.standing_point([40, 40, 0]));
+            let group = GroupScratch::default();
+            let mut asked = Asked {
+                threats: guns,
+                ..asking(world, scout, &group)
+            };
+            (asked.wait(world, None), asked.wait(world, Some(7)))
+        };
+        let near = crate::math::fixed::Sq::of_radius(Fx::from_voxels(400));
+        assert_eq!(waits(false, &[]), (None, Some(Look::Hold(7))));
+        let gun = ([Fx::from_voxels(60); 3], near);
+        assert_eq!(waits(false, &[gun]), (None, Some(Look::Wait(7))), "a gun");
+        assert_eq!(waits(true, &[]), (None, Some(Look::Wait(7))), "too late");
+    }
+
+    /// The cells gathered at once are those that [`crate::survey::claimed`] says of one
+    /// by one, for each scout of a Stake on ground nobody explored.
+    #[test]
+    fn the_cells_gathered_are_the_cells_claimed() {
+        let mut world = a_world_of(600_000);
+        let ([ax, ay], [bx, by]) = (core(&world, OURS), core(&world, SeatId::new(1)));
+        let [x, y] = [i32::midpoint(ax, bx), i32::midpoint(ay, by)];
+        let post = stake(&mut world, [x, y], MandateKind::Survey);
+        world.set_scouts(post, 0);
+        let here = world.standing_point([x, y, 0]);
+        let rows: Vec<usize> = (0..4).map(|_| scout(&mut world, post, here)).collect();
+        let end = |v: i32| i16::try_from(v).unwrap_or_else(|error| panic!("{error}"));
+        let area =
+            crate::tables::ColumnBox::new([end(x - 40), end(y - 40)], [end(x + 40), end(y + 40)]);
+        let area = area.unwrap_or_else(|| panic!("an area"));
+        let by = world.standing_point([x, y, 0]);
+        let added = world.add_area(post, crate::tables::AreaKind::Probe, by, area);
+        added.unwrap_or_else(|error| panic!("{error:?}"));
+        let party = Party::Stake(post);
+        let mut runner = pushed(world, 20);
+        let (mut held, mut carried) = (0, 0);
+        for _ in 0..120 {
+            for _ in 0..13 {
+                let ran = runner.step().unwrap_or_else(|error| panic!("{error}"));
+                assert!(ran.is_some(), "still in the Push");
+            }
+            let world = runner.world();
+            let mut claims = world.clone().take_cell_claims();
+            for row in &rows {
+                carried += world.explored_by(*row).count();
+                claims.gather(world, (party, *row), &());
+                for area in crate::survey::probe_areas(world, party) {
+                    for (cell, ..) in crate::survey::cells_of(area) {
+                        let is_held = claims.holds(world, cell);
+                        assert_eq!(is_held, crate::survey::claimed(world, party, *row, cell));
+                        held += usize::from(is_held);
+                    }
+                }
+            }
+        }
+        assert!(held > 100 && carried > 2, "{held} {carried}");
     }
 
     /// The square told over several turns is the one whose served walk costs least of
@@ -1352,8 +1734,8 @@ mod tests {
             let squares = squares.fold(Patch::EMPTY, |all, one| all.joined(Patch::only(one)));
             let mut walks = Vec::new();
             for square in squares.squares() {
-                let ends = (scout.here, super::middle_of(&world, square));
-                if let (Some(walk), work) = asked.served(&mut world, ends, &(), |_| false) {
+                let ends = (scout.here, super::middle_of(&world, OURS, square));
+                if let (Some(walk), work) = asked.served(&mut world, ends, &()) {
                     walks.push((walk.clear, square.raw(), work));
                 }
             }
@@ -1362,6 +1744,7 @@ mod tests {
             let mut weighing = Weighing {
                 best: None,
                 left: squares,
+                back: None,
             };
             let mut turns = 1;
             let found = loop {
@@ -1372,7 +1755,7 @@ mod tests {
                 let spent = spent.unwrap_or_else(|_| panic!("counted"));
                 assert!(spent < WORK_A_TURN + dearest, "{spent} in a turn");
                 match told {
-                    Weighed::Soonest(found) => break Some(found.raw()),
+                    Weighed::Soonest(found, _) => break Some(found.raw()),
                     Weighed::NoWay => break None,
                     Weighed::NotYet(next) => weighing = next,
                 }

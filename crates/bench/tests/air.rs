@@ -19,7 +19,7 @@ use pharmakos_bench::air::{
 };
 use pharmakos_bench::p3::P3_SEEDS;
 use pharmakos_bench::quick::committed_rules;
-use pharmakos_bench::scouting::{self, Load, scouting_line};
+use pharmakos_bench::scouting::{self, Ground, Load, scouting_line};
 use pharmakos_bench::workspace_root;
 use pharmakos_sim::runner::MatchSettings;
 use pharmakos_sim::world::{World, WorldConfig};
@@ -60,8 +60,9 @@ fn the_air_figures() {
 }
 
 /// What it costs that scouts go to look: the gate's 27 with few guns known and with
-/// many, and as many as the limits allow; each with all ground explored, and with guns
-/// that move and ground to scan. Run by hand as `the_air_figures` is.
+/// many, and as many as the limits allow; each with all ground explored, with guns that
+/// move and ground to scan, and with nothing left to go to, on each seed. Run by hand as
+/// `the_air_figures` is.
 #[test]
 #[ignore = "sizing figures for M8, run by hand (--release --ignored --exact)"]
 fn the_scouts_figures() {
@@ -71,16 +72,59 @@ fn the_scouts_figures() {
         "sizing figures that certify nothing, on {}",
         std::env::consts::OS
     );
-    for (scouts, sentries, decisions) in [(9, 0, 120), (9, 28, 120), (200, 0, 150), (200, 28, 150)]
-    {
-        for unsettled in [false, true] {
+    for seed in P3_SEEDS {
+        for (scouts, sentries) in [(9, 0), (9, 28), (200, 0), (200, 28)] {
+            for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
+                let load = Load {
+                    scouts,
+                    sentries,
+                    ground,
+                };
+                // Hundreds that all explore take most of a second a tick to time.
+                let ticks = if scouts > 9 && ground == Ground::Moving {
+                    60
+                } else {
+                    150
+                };
+                let of = scouting::decisions(&root, seed, load, (ticks, 3)).expect("the match");
+                println!("{seed:#018x}, {}", scouting_line(&of));
+                is_bounded(&of, load);
+            }
+        }
+    }
+}
+
+/// The most nodes the scouts' looking may pop on one decision tick: a turn begins no walk
+/// once it did its 500, and no walk of these maps' takes as many as the rest.
+const POPS_AT_THE_MOST: u64 = 17_000;
+
+/// The most rows it may read, with `scouts` at each of three Stakes.
+fn rows_at_the_most(scouts: usize) -> u64 {
+    if scouts > 9 { 8_000 } else { 3_000 }
+}
+
+/// `run`, of `load`, is under both.
+fn is_bounded(run: &scouting::Scouting, load: Load) {
+    assert!(run.pops <= POPS_AT_THE_MOST, "{run:?}");
+    assert!(run.rows <= rows_at_the_most(load.scouts), "{run:?}");
+    assert_eq!(run.pops == 0, load.ground == Ground::Spent, "{run:?}");
+}
+
+/// The work of looking on one whole decision tick stays under what is stated, whatever
+/// there is to do: the pops of one scout's turn however many scouts there are, and rows
+/// by the scouts and by what a seat keeps, never by the one times the other.
+#[test]
+fn a_decision_ticks_looking_is_bounded_work() {
+    let root = workspace_root();
+    for scouts in [9, 200] {
+        for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
             let load = Load {
                 scouts,
-                sentries,
-                unsettled,
+                sentries: 28,
+                ground,
             };
-            let of = scouting::decisions(&root, P3_SEEDS[0], load, decisions).expect("the match");
-            println!("{}", scouting_line(&of));
+            let run = &scouting::decisions(&root, P3_SEEDS[0], load, (12, 1)).expect("the match");
+            is_bounded(run, load);
         }
     }
 }
@@ -88,18 +132,19 @@ fn the_scouts_figures() {
 #[test]
 fn a_short_scouting_run_measures_scouts_that_look() {
     let root = workspace_root();
-    for unsettled in [false, true] {
+    for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
         let load = Load {
             scouts: 9,
             sentries: 28,
-            unsettled,
+            ground,
         };
-        let run = &scouting::decisions(&root, P3_SEEDS[0], load, 12).expect("the match");
+        let run = &scouting::decisions(&root, P3_SEEDS[0], load, (12, 2)).expect("the match");
         assert_eq!((run.scouts, run.decisions), (27, 12), "{run:?}");
-        assert!(run.guns >= 20 && run.dearest_ns >= run.mean_ns, "{run:?}");
-        assert!(run.mean_ns > 0 && run.legs > 0, "{run:?}");
-        assert!(run.added_dearest_ns >= run.added_tenth_ns, "{run:?}");
-        assert!(run.added_dearest_ns >= run.added_mean_ns, "{run:?}");
+        assert!(run.guns >= 20 && run.dearest_ns >= run.tenth_ns, "{run:?}");
+        assert!(run.mean_ns > 0 && run.dearest_ns >= run.mean_ns, "{run:?}");
+        assert!(run.rows > 0 && run.programs_ns > 0, "{run:?}");
+        assert!(run.all_pops >= run.pops, "{run:?}");
+        assert!(ground == Ground::Spent || run.legs > 0, "{run:?}");
         assert!(scouting_line(run).starts_with("27 scouts"));
     }
 }

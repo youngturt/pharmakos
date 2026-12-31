@@ -181,7 +181,10 @@
 //!
 //! With nothing to scan and nothing due, the scout idles at its beacon.
 
+pub(crate) mod cells;
 pub(crate) mod sounds;
+
+use core::ops::ControlFlow;
 
 use crate::air::Patch;
 use crate::attack::Party;
@@ -277,9 +280,9 @@ pub(crate) fn record_sightings(world: &mut World) {
         };
         if seat_alive(world, sensor.seat) {
             explore(world, &sensor, party, row);
-            sounds::look_about(world, &sensor, row);
         }
     }
+    sounds::look_about(world, &());
     // One walk over every sensor, each look written to the sensor's holder
     // (`docs/design/sensing.md`, section 3.1; [`World::holder_at_walk`]).
     let mut found = core::mem::take(world.sight_rows_mut());
@@ -770,6 +773,7 @@ pub(crate) fn report_surveyed(
     let mut left = false;
     each_cell(world, known, party, here, Pick::Unexplored, &mut |_, _| {
         left = true;
+        ControlFlow::Break(())
     });
     let home = match party {
         Party::Kept(key) => world.kept().record(key).map(|kept| kept.sender),
@@ -976,22 +980,19 @@ fn nearest_cell<M: crate::seams::Meter + ?Sized>(
             {
                 scratch.add_place(&graph, start, node, (u64::from(cell), cell));
             }
+            ControlFlow::Continue(())
         });
-        let point = |cell: u32| {
-            scan_column(world, party, cell).map(|[x, y]| world.standing_point([x, y, 0]))
-        };
-        let open = |cell: &u32| point(*cell).is_some_and(|at| !claimed(world, party, row, at));
         // Whether a cell is claimed reads the seat's scouts, so it is asked of
         // the first cell alone, and of them all only where that one is: a
         // second search is the most this takes.
         let mut first = take_soonest(&graph, scratch, start);
-        if first.is_some_and(|cell| !open(&cell)) {
-            scratch.keep_places(|cell| open(&cell));
+        if first.is_some_and(|cell| claimed(world, party, row, cell)) {
+            scratch.keep_places(|cell| !claimed(world, party, row, cell));
             first = take_soonest(&graph, scratch, start);
         }
-        let to = first.and_then(point);
+        let to = first.and_then(|cell| scan_column(world, party, cell));
         meter.measured(crate::targeting::popped_since(before, scratch));
-        to
+        to.map(|at| world.told_point(seat, at))
     })
 }
 
@@ -1003,14 +1004,15 @@ fn threatened(threats: &[([Fx; 3], Sq)], point: [Fx; 3]) -> bool {
 }
 
 /// Each cell of `party`'s probe areas that `pick` admits for `known` and a
-/// scout at `here` can reach, with the point it would scan from, to `each`.
+/// scout at `here` can reach, with the point it would scan from, to `each`, until it
+/// breaks off. A point's height is the one the seat's own ground has there.
 fn each_cell(
     world: &World,
     known: Known,
     party: Party,
     here: [Fx; 3],
     pick: Pick,
-    each: &mut dyn FnMut(u32, [Fx; 3]),
+    each: &mut dyn FnMut(u32, [Fx; 3]) -> ControlFlow<()>,
 ) {
     let now = world.tick().raw();
     let surface = world.surface();
@@ -1040,7 +1042,9 @@ fn each_cell(
             if !walk.connected(start, node) {
                 continue;
             }
-            each(cell, world.standing_point([x, y, 0]));
+            if each(cell, world.told_point(known.seat, [x, y])).is_break() {
+                return;
+            }
         }
     }
 }
@@ -1067,10 +1071,10 @@ fn scan_walk(
         return None;
     }
     let [x, y] = scan_column(world, party, cell)?;
-    let point = world.standing_point([x, y, 0]);
-    if point != to {
+    if column_of(to) != [x, y] {
         return None;
     }
+    let point = world.told_point(known.seat, [x, y]);
     let now = world.tick().raw();
     let wanted = world
         .explored_as_known(known.seat, known.scout, cell)
@@ -1105,7 +1109,11 @@ fn looked_from_afar(
     cell: u32,
 ) {
     world.scanned_a_cell(row);
-    if world.mark_explored(row, party, cell) {
+    let told = world.mark_explored(row, party, cell);
+    let mut claims = world.take_cell_claims();
+    claims.clear();
+    world.put_cell_claims(claims);
+    if told {
         let scout = world.units().ids().get(row).copied().map(UnitId::new);
         report_surveyed(world, (seat, party), here, (None, scout));
     }
@@ -1115,22 +1123,27 @@ fn looked_from_afar(
 /// ascending seat id: [`crate::programs::run_all`] calls it before the units'
 /// programs run, so a seat's scouts are decided together ([`decide_seat`]).
 /// A Survey scout's own program then does nothing ([`is_survey_scout`]).
-pub(crate) fn decide_scouts(world: &mut World) {
+pub(crate) fn decide_scouts<M: crate::seams::Meter + ?Sized>(world: &mut World, meter: &M) {
     if !world.is_decision_tick() {
         return;
     }
+    meter.looking(true);
     world.deal_walks();
+    meter.looking(false);
     for index in 0..crate::math::index::row(world.seats().len()) {
         let seat = world.seats().seats().get(index).copied().map(SeatId::new);
         let alive = world.seats().is_alive(index);
         if let Some(seat) = seat.filter(|_| alive) {
             // The Programs phase, outside any seat's decision: the scouts'
             // work is no decision's, so it is counted nowhere, as Attack's
-            // breach search is not (decisions-log item 175 (4)).
-            decide_seat(world, seat, Members::Survey, &());
+            // breach search is not (decisions-log item 175 (4)): `meter` is
+            // `()`, but where the work itself is measured.
+            decide_seat(world, seat, Members::Survey, meter);
         }
     }
+    meter.looking(true);
     world.end_the_turns();
+    meter.looking(false);
 }
 
 /// Run one decision of a scout that is neither standing a picket nor a
@@ -2336,6 +2349,9 @@ fn decide_picture<M: crate::seams::Meter + ?Sized>(
     note_listed(world, seat, &lists);
     depart_or_scan(world, seat, members, &lists, &threats, meter);
     world.put_threat_scratch(threats);
+    let mut claims = world.take_cell_claims();
+    claims.clear();
+    world.put_cell_claims(claims);
 }
 
 /// `seat`'s [`LIST_ROOM`] most due sightings into `lists`, in rank order:
@@ -2931,14 +2947,12 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         // below if it is still what it does.
         let claim = world.sound_claimed(row);
         world.claim_sound(row, None);
-        if claim.is_some() {
-            sounds::tell_the_others(world, row, party);
-        }
         if shut && let Some(noise) = claim {
             sounds::give_up(world, row, noise);
         }
         let homeward = world.home_place(row) == Some(to) && world.carries_ground(row);
         if shut || homeward {
+            sounds::tell_the_others(world, row, party, meter);
             crate::programs::idle_at_home(world, unit);
             continue;
         }
@@ -2946,22 +2960,29 @@ fn depart_or_scan<M: crate::seams::Meter + ?Sized>(
         // section 3.2): a scout out from its Stake with news its Stake's
         // group would plan by, or one whose walk home only just fits before
         // the Lull, goes home to tell it.
-        if goes_home(world, row, party, here) {
+        if goes_home(world, row, party, here, meter) {
+            sounds::tell_the_others(world, row, party, meter);
             crate::programs::idle_at_home(world, unit);
             continue;
         }
-        let target = if leaves {
-            head
+        let look = if leaves {
+            None
         } else {
+            meter.looking(true);
             let look = sounds::next_look(world, scout, claim, threats, meter);
-            if let Some(sounds::Look::Go(noise, _) | sounds::Look::Wait(noise)) = look {
-                world.claim_sound(row, Some(noise));
-                sounds::tell_the_others(world, row, party);
-            }
-            match look {
-                Some(sounds::Look::Go(_, to)) => Some(to),
-                Some(sounds::Look::Wait(_)) | None => scan_on(world, scout, threats, meter),
-            }
+            meter.looking(false);
+            look
+        };
+        if let Some(noise) = look.map(sounds::Look::noise) {
+            world.claim_sound(row, Some(noise));
+        }
+        sounds::tell_the_others(world, row, party, meter);
+        let target = match look {
+            _ if leaves => head,
+            Some(sounds::Look::Go(_, to)) => Some(to),
+            // It parks where it stands.
+            Some(sounds::Look::Hold(_)) => Some(here),
+            Some(sounds::Look::Wait(_)) | None => scan_on(world, scout, threats, meter),
         };
         match target {
             // Arrived (on the map, whatever the heights): park, so the end of
@@ -3001,14 +3022,17 @@ fn scan_on<M: crate::seams::Meter + ?Sized>(
     if let Some(cell) = nearest_cell(world, who, here, unexplored, threats, meter) {
         return Some(cell);
     }
-    if let Some(loud) = sounds::loud_ground(world, scout, meter) {
+    meter.looking(true);
+    let loud = sounds::loud_ground(world, scout, meter);
+    meter.looking(false);
+    if let Some(loud) = loud {
         let known = Known {
             seat,
             scout: Some(row),
         };
-        if let Some((_, point)) = scan_walk(world, known, party, here, to)
+        if let Some((cell, point)) = scan_walk(world, known, party, here, to)
             && !threatened(threats, point)
-            && !claimed(world, party, row, point)
+            && !claimed(world, party, row, cell)
         {
             return Some(point);
         }
@@ -3033,7 +3057,13 @@ fn scan_on<M: crate::seams::Meter + ?Sized>(
 /// carries nothing its group does not know already, the looks it was handed
 /// as it left among them, has nothing to tell and scans on. That it looked where guns
 /// were heard is news of the second kind ([`sounds::carries_looks`]).
-fn goes_home(world: &World, row: usize, party: Party, here: [Fx; 3]) -> bool {
+fn goes_home<M: crate::seams::Meter + ?Sized>(
+    world: &World,
+    row: usize,
+    party: Party,
+    here: [Fx; 3],
+    meter: &M,
+) -> bool {
     let Some(picture) = world.picture_of_party(party) else {
         return false;
     };
@@ -3051,8 +3081,13 @@ fn goes_home(world: &World, row: usize, party: Party, here: [Fx; 3]) -> bool {
     if news && news_to_plan_by(world, row, carried, picture) {
         return true;
     }
-    if !news && !sounds::carries_looks(world, carried, picture) {
-        return false;
+    if !news {
+        meter.looking(true);
+        let looks = sounds::carries_looks(world, carried, picture, meter);
+        meter.looking(false);
+        if !looks {
+            return false;
+        }
     }
     let Some(stake) = world.home_place(row) else {
         return false;
@@ -3246,7 +3281,7 @@ fn list_leaves_time<M: crate::seams::Meter + ?Sized>(
 }
 
 /// Whether the member in `row` has an unexplored cell to scan.
-fn has_scan(world: &World, seat: SeatId, row: usize, threats: &[([Fx; 3], Sq)]) -> bool {
+fn has_scan(world: &mut World, seat: SeatId, row: usize, threats: &[([Fx; 3], Sq)]) -> bool {
     let units = world.units();
     let (Some(party), Some(here)) = (world.party_of(row), units.positions().get(row).copied())
     else {
@@ -3256,17 +3291,39 @@ fn has_scan(world: &World, seat: SeatId, row: usize, threats: &[([Fx; 3], Sq)]) 
         seat,
         scout: Some(row),
     };
-    let mut open = false;
-    each_cell(
-        world,
-        known,
-        party,
-        here,
-        Pick::Unexplored,
-        &mut |_, point| {
-            open = open || (!threatened(threats, point) && !claimed(world, party, row, point));
-        },
-    );
+    has_cell(world, (known, party), (row, here), threats, &())
+}
+
+/// Whether a cell never explored is left for the scout in unit row `row`, of `party` and
+/// standing at `here`: one it can reach, under none of `threats` and claimed by no other
+/// ([`claimed`]).
+fn has_cell<M: crate::seams::Meter + ?Sized>(
+    world: &mut World,
+    (known, party): (Known, Party),
+    (row, here): (usize, [Fx; 3]),
+    threats: &[([Fx; 3], Sq)],
+    meter: &M,
+) -> bool {
+    let mut claims = world.take_cell_claims();
+    let (mut open, mut gathered) = (false, false);
+    let mut is_open = |cell: u32, point: [Fx; 3]| {
+        meter.rows(1);
+        if threatened(threats, point) {
+            return ControlFlow::Continue(());
+        }
+        if !gathered {
+            gathered = true;
+            claims.gather(world, (party, row), meter);
+        }
+        if claims.holds(world, cell) {
+            return ControlFlow::Continue(());
+        }
+        open = true;
+        ControlFlow::Break(())
+    };
+    let pick = Pick::Unexplored;
+    each_cell(world, known, party, here, pick, &mut is_open);
+    world.put_cell_claims(claims);
     open
 }
 
@@ -3332,16 +3389,21 @@ fn pricing_decision(world: &World) -> bool {
         .is_some_and(|phase| phase == 0)
 }
 
-/// Whether another scout of `party` has the cell scanned from `point` for its
+/// Whether another scout of `party` has the cell `cell` for its
 /// own, so that the scout in `row` leaves it alone: one in a row below `row`
 /// that is walking there, or any that has scanned it and is still to tell it.
 /// The second keeps a Stake's scouts sharing the work: each would scan again
 /// what the other had scanned until one was home (M7's `sense1c-ground`). A
 /// scout that dies on the way claims nothing, and the cell is open again.
-fn claimed(world: &World, party: Party, row: usize, point: [Fx; 3]) -> bool {
-    if cell_of(column_of(point)).is_some_and(|cell| world.carried_by_another(party, row, cell)) {
+///
+/// Of many cells it is asked of [`cells::CellClaims`].
+fn claimed(world: &World, party: Party, row: usize, cell: u32) -> bool {
+    if world.carried_by_another(party, row, cell) {
         return true;
     }
+    let Some(point) = scan_column(world, party, cell) else {
+        return false;
+    };
     let units = world.units();
     units
         .kinds()
@@ -3350,7 +3412,9 @@ fn claimed(world: &World, party: Party, row: usize, point: [Fx; 3]) -> bool {
         .take(row)
         .enumerate()
         .any(|(other, (kind, going))| {
-            *kind == UnitKind::Scout.id() && *going == point && world.is_of_party(other, party)
+            *kind == UnitKind::Scout.id()
+                && column_of(*going) == point
+                && world.is_of_party(other, party)
         })
 }
 

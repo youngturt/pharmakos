@@ -111,6 +111,20 @@ impl World {
         heard.map_err(|NoisesSpent| super::TickError::NoisesSpent)
     }
 
+    /// Decide the Survey scouts as the programs phase does, the work reported to `meter`,
+    /// which hears what of it is done for where guns were heard
+    /// ([`crate::seams::Meter::looking`]). For a measurement, on a copy of the world.
+    pub fn decide_scouts_again<M: crate::seams::Meter + ?Sized>(&mut self, meter: &M) {
+        crate::survey::decide_scouts(self, meter);
+    }
+
+    /// Have the Survey scouts look about as the programs phase does, and let go what they
+    /// hold at the tick's end. For a measurement, on a copy of the world.
+    pub fn look_about_again<M: crate::seams::Meter + ?Sized>(&mut self, meter: &M) {
+        crate::survey::sounds::look_about(self, meter);
+        self.let_claims_go();
+    }
+
     /// Put the tick's shots on the board, a square each, and on the list of each
     /// gun's holder.
     fn sound_the_shots(&mut self) -> Result<(), NoisesSpent> {
@@ -697,6 +711,12 @@ impl World {
         }
     }
 
+    /// It is the turn of the scout in unit row `row`.
+    #[cfg(test)]
+    pub(crate) fn give_a_turn(&mut self, row: usize) {
+        self.ears.granted.push(row);
+    }
+
     /// Whether it is the turn of the scout in unit row `row` to ask the way, which it
     /// takes.
     pub(crate) fn takes_its_turn(&mut self, row: usize) -> bool {
@@ -736,8 +756,12 @@ impl World {
             if self.ears.owes_a_cell(row) && !crate::survey::goes_out(self, row) {
                 self.ears.set_owing(row, false);
             }
+            let claim = self.ears.claim_of(row);
+            if claim.is_none() && !self.ears.is_searching(row) {
+                continue;
+            }
             let holder = self.holder_of_unit_row(row);
-            if let Some(noise) = self.ears.claim_of(row) {
+            if let Some(noise) = claim {
                 let holds = crate::survey::goes_out(self, row)
                     && holder.is_some_and(|holder| self.heard_of(holder, noise).is_some());
                 if !holds {
@@ -761,7 +785,9 @@ impl World {
             Search::default()
         } else {
             let mut search = self.ears.search_of(row);
-            search.weighing = search.weighing.among(crate::ears::squares_of(rows));
+            if !search.weighing.is_over() {
+                search.weighing = search.weighing.among(crate::ears::squares_of(rows));
+            }
             if self.ears.claim_of(row).is_none() {
                 search.refused.begin_anew();
             }
@@ -1190,6 +1216,7 @@ mod tests {
             weighing: crate::ears::Weighing {
                 best: None,
                 left: the_nth(&squares, 3),
+                back: None,
             },
             ..crate::ears::Search::default()
         };

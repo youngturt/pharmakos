@@ -884,6 +884,9 @@ pub struct World {
     /// What the Survey scouts of a group are about and know, gathered once a decision;
     /// empty between ticks.
     group_scratch: crate::survey::sounds::GroupScratch,
+    /// Which cells a Stake's scouts leave one another, gathered as a decision asks for
+    /// them; empty between decisions.
+    cell_claims: crate::survey::cells::CellClaims,
     /// Scratch for a `toward` step's candidate sites (S3's `pred`), empty
     /// between uses and reserved for every column of the map, the most one
     /// search lists (each site is one column, once).
@@ -1891,6 +1894,7 @@ impl World {
                 ears::ear_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
                 sighting_room,
             ),
+            cell_claims: crate::survey::cells::CellClaims::with_room(grid.cells()),
             stone_scratch: Reserved::with_capacity(crate::math::index::row(breach_nodes)),
             breach_scratch: crate::attack::BreachScratch::new(breach_nodes),
             fired_charges: Reserved::with_capacity(crate::math::index::row(beacon_limit)),
@@ -2043,6 +2047,28 @@ impl World {
     /// Give the scratch of a group's scouts back.
     pub(crate) fn put_group_scratch(&mut self, scratch: crate::survey::sounds::GroupScratch) {
         self.group_scratch = scratch;
+    }
+
+    /// The scratch for the cells a Stake's scouts leave one another, taken and given back
+    /// as the group's is.
+    pub(crate) fn take_cell_claims(&mut self) -> crate::survey::cells::CellClaims {
+        core::mem::take(&mut self.cell_claims)
+    }
+
+    /// Give it back.
+    pub(crate) fn put_cell_claims(&mut self, claims: crate::survey::cells::CellClaims) {
+        self.cell_claims = claims;
+    }
+
+    /// Where `seat` takes a machine on the column `[x, y]` to stand: at the height its
+    /// own ground has there, which is the true one only as far as it was told.
+    pub(crate) fn told_point(&self, seat: SeatId, [x, y]: [i32; 2]) -> [Fx; 3] {
+        let z = self.graph(seat).and_then(|graph| {
+            let node = graph.surface.node_of(x, y)?;
+            Some(graph.surface.standing_z(node))
+        });
+        // E7: cannot miss: every seat has its own ground, and every column asked for is on the map
+        [x, y, z.unwrap_or(0)].map(|v| Fx::from_voxels(i16::try_from(v).unwrap_or(0)))
     }
 
     /// `seat`'s ground as the last tick left it, in one number.
@@ -9551,6 +9577,7 @@ impl World {
             ),
             self.sightings.per_seat(),
         );
+        self.cell_claims = crate::survey::cells::CellClaims::with_room(self.grounds.grid().cells());
         self.deaths = Reserved::with_capacity(armed_rows);
         self.fire_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
         self.splash_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
