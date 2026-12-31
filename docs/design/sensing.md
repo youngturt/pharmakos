@@ -322,7 +322,7 @@ it left with, until it hears.
   look, and before a scan; the freshest first, then the soonest walk; outside its probe areas too. A broader one
   sends nobody, and only says which of the ground due a scan is scanned first. The scout goes by what it knows
   itself: its Stake's group's hearings while it stands at one, and its own once it is out. Nothing else goes to
-  look, and nothing fires on a hearing.
+  look but a guard that is told to, below, and nothing fires on a hearing.
 - **It looks once.** A square is done with once a scout stands on its middle or sees that ground, however
   long the guns go on; a new noise is a new reason to go. What was looked at is part of the hearing, and moves as it does.
   A scout that on its way finds a gun over the route it holds, or no way on, is done with the whole of that hearing.
@@ -357,6 +357,18 @@ it left with, until it hears.
   nothing off. It reads what the commander heard itself, and at a Stake what that Stake's group did, as the other
   conditions of what is known do. "Heard just now" is a last shot under a second ago, two rounds of listening, since a machine hears once a round and what
   it hears may be a round old. A voice cannot be asked after until there are voices, and the Ledger says so (`E0032`).
+- **A guard goes to look, if its Stake is told to send one** (`look_at_gunfire` of a Defend Stake; M8's `ears4`;
+  decided, the owner can veto). It is off unless written. One guard, the one of the lowest id that stands at its Stake
+  unhurt, walks to the middle of the nearest square of a hearing of at most `sensing.ear_tight_squares`, the freshest
+  first, and comes home once it has seen that ground. It goes only while its Stake has no quarry and no commander to
+  escort, and while another unhurt guard stays in the sphere; a quarry calls it back at once, and it turns back where it is hurt.
+  How far is `pursue`'s to say: never past the engagement radius, or the sphere's edge, or
+  `defend.look_past_sphere_voxels` past it. Its whole way there and home lies within that, passes no gun its group
+  knows of, and leaves time to be home before the Lull. It fires as any guard does, at what it sees inside the engagement zone.
+- **Once for that Stake** (decided). A Stake is done with a noise as it sends a guard, and as it finds that it cannot, whoever
+  heard it: no two guards take turns at one, and no walk is priced twice for it. It lists the last 32 such noises, and
+  takes every older one for done with too. One Stake of the match asks on a decision tick; the seats take turns by the tick
+  alone. A guard out when its Stake is told to send none goes on, as it goes by the orders it left with (3.5).
 - **What a commander was handed is marked** (`ears2`; decided). A hearing any part of which a group out of touch
   with its seat handed a unit as it left stays marked while the unit holds it, however much the unit hears itself
   after. What the seat's own Stakes hand over the seat was told already, and is not marked. So the seat's player is told
@@ -383,7 +395,7 @@ it left with, until it hears.
 | A unit fleeing, following, or choosing whom to chase | its party's eyes |
 | Attack: whether to launch, at what, by which way, and whether that way is closed | its Stake's group's picture and ground, as the force leaves (built in `sense1b`, item 357, and the ground in `sense1c-raid`) |
 | Attack in the field: the weak point, lost, gone, retarget, whether the way is closed and where to breach | the party's eyes and the ground it has learnt, then what it left with (built for the weak point, lost, gone and arrival in `sense1a`, and for the way, an unseen quarry and a retarget in `sense1c-raid`; a Stake a member of the force has found gone is left out, and told to its group when the force comes home: items 354 (3) and 357) |
-| Defend: a warning, sending guards, a picket | its Stake's group's picture; once out, the party's eyes (built in `sense1a`: "once out" is past the sphere, where a quarry is chosen and kept only by what a guard or picket sees; item 354 (4)) |
+| Defend: a warning, sending guards, one of them to look at gunfire, a picket | its Stake's group's picture; once out, the party's eyes (built in `sense1a`: "once out" is past the sphere, where a quarry is chosen and kept only by what a guard or picket sees; item 354 (4)) |
 | Survey: which contacts and which ground to look at again, and where guns were heard | its Stake's group's picture as it leaves; once out, what it carries, the cells it has covered included (built in `sense1b`, item 357; what was heard in M8's `ears2`, 3.6) |
 | Build and Mine crews: whom they flee | in their Stake's ground, its group's picture; away from it, their own eyes; seam safety, the group's picture |
 | A playbook's conditions, guards, `most_threatened`, `SAFEST`, `AVOID_KNOWN_THREATS` | in a Push: what the commander sees, and what it was last told at a Stake (ruled, question 2; item 351) |

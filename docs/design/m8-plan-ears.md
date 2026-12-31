@@ -500,6 +500,11 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   `Location`, and any other predicate that names it is refused (`E0423`). `VOICE` is a value of `Sound`, so a file that says it decodes, and is
   refused by name (`E0032`); the editor never offers it. "Now" is a last shot under two rounds ago, not one: a holder
   listens once a round to what the round before held, so one round would miss half of what it hears. Distance is on the map.
+- **Built, the setting** (**decided** where it differs): `look_at_gunfire`, which can be written false. The guard's leg is kept
+  by its unit row, with its noise's number, and not one for each Defend row, so a guard on orders its Stake has changed
+  since has one too. "Done" is kept for each Stake, by the noise's number, 32 of them. A walk is refused for good for that noise.
+  Every column of the way, not the square alone, lies within the distance. One Stake of the match asks a tick, by the seats'
+  turns, beside the scouts' one. The leg is looked at again on each decision tick, by the guns known then.
 
 ### `ears5` — `crates/client-gdext` and `godot/`: heard, and seen to be rough
 

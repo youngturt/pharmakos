@@ -21,7 +21,7 @@ section collects what lands, and the next tag's own pull request renames it to t
 ### Saves and replays
 
 A match saved by `0.4.0-m7` or earlier does not load in this build, and its private replay does not
-play back: the rules table is at revision 26 and the save's world has changed.
+play back: the rules table is at revision 27 and the save's world has changed.
 
 ### Orders in the field
 
@@ -50,6 +50,9 @@ play back: the rules table is at revision 26 and the save's world has changed.
   what they did.
 - **A rule can wait on gunfire**: "gunfire heard within 48 voxels of your commander, heard in the last 30 s", or of a
   Stake of yours or a place. It is true only when the whole of a hearing lies inside, so a rough one sets nothing off.
+- **A Defend Stake can send a guard to look at gunfire** ("Look at gunfire", off unless you write it). One unhurt guard
+  goes, once for each noise placed to a few squares, and comes home, while another stays and there is no threat to
+  chase. How far is the Stake's `pursue`: the engagement radius, the sphere, or 24 voxels past it.
 
 ### Radio Mast
 
