@@ -1321,3 +1321,121 @@ fn guns_the_seat_was_not_told_of_change_nothing() {
         }
     }
 }
+
+/// The pages of `token`'s view that list entities or what was heard, as served but with
+/// their chunks left out, one a line.
+fn served(surface: &mut Surface, token: &Token) -> String {
+    let mut out = String::new();
+    for page in view_pages(surface, token, "") {
+        let Json::Object(fields) = page else {
+            panic!("a page is an object");
+        };
+        if !fields.iter().any(|(key, _)| key == "entities") {
+            continue;
+        }
+        let kept = Json::Object(
+            fields
+                .into_iter()
+                .filter(|(key, _)| key != "chunks")
+                .collect(),
+        );
+        out.extend(
+            pharmakos_proto::json::write(&kept)
+                .lines()
+                .map(str::trim_start),
+        );
+        out.push('\n');
+    }
+    out
+}
+
+/// The view of gunfire the client's decoder and its picture are made from (M8's `ears5`),
+/// through the byte copy `godot/fixtures/view_heard.jsonl`, with the test switch on: in a
+/// Push, a fight that stopped, others that go on, one of them in a broad patch, and one that a
+/// scout alone hears; the next Lull's, with nothing of a "now" and nothing unreported; and
+/// early in the next Push, new fights over what was heard a minute ago or more.
+#[test]
+fn the_view_heard_golden() {
+    let [x, y] = FIELD;
+    let far = [x + 120, y + 100];
+    let mut stopped = Vec::new();
+    let mut surface = edited_from(&hosted(3, LONG_PUSH_MS, 3), LONG_PUSH_MS, |world| {
+        set_ears(world, Ears::Posts);
+        let home = core(world, ME);
+        unit(world, home, UnitKind::Scout, [x + 80, y + 100]);
+        for at in [FIELD, APART, [x, y - 130], far] {
+            let guns = fight(world, (ONE, OTHER), at);
+            if at == FIELD {
+                stopped.extend(guns);
+            }
+            // More to fire at, so that it goes on for half a minute.
+            let mark = [at[0] + 6, at[1] + 3];
+            stake(world, OTHER, mark, MandateKind::Defend, HOLD_FIRE);
+        }
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    let mut out = String::new();
+    // How many rows the view holds, and of them those heard now, unreported, and a minute old.
+    let mut told = |surface: &mut Surface| {
+        let mine = switched_on(surface);
+        out.push_str(&served(surface, &mine));
+        let rows = heard(surface, &mine);
+        let of = |key, value: &Json| {
+            rows.iter()
+                .filter(|row| row.get(key) == Some(value))
+                .count()
+        };
+        let yes = Json::Bool(true);
+        let old = Json::String(String::from("a_minute"));
+        [
+            rows.len(),
+            of("now", &yes),
+            of("unreported", &yes),
+            of("age_step", &old),
+        ]
+    };
+    assert!(surface.begin_push().expect("a hosted match"));
+    step(&mut surface, A_WHILE);
+    silence(&mut surface, &stopped);
+    step(&mut surface, 520);
+    assert_eq!(told(&mut surface), [4, 2, 1, 0]);
+
+    to_the_recap(&mut surface);
+    next_lull(&mut surface);
+    assert_eq!(told(&mut surface), [3, 0, 0, 2]);
+
+    let mut surface = edited_from(&surface, LONG_PUSH_MS, |world| {
+        for at in [[x + 26, y + 26], [x + 60, y - 30], far] {
+            fight(world, (ONE, OTHER), at);
+        }
+        world.step(&mut Enc::default()).expect("a tick");
+    });
+    assert!(surface.begin_push().expect("the next Push"));
+    step(&mut surface, A_WHILE);
+    assert_eq!(told(&mut surface), [5, 2, 1, 1]);
+    assert_eq!(out.lines().count(), 3, "one completing page in each phase");
+    held_to_golden("view_heard", &out);
+}
+
+/// Writes `out` as the fresh keyframe golden `case` and holds it to the committed one, byte
+/// for byte.
+fn held_to_golden(case: &str, out: &str) {
+    let of = |root: std::path::PathBuf| root.join("golden").join("gateway").join(case);
+    let fresh = of(support::target_dir());
+    std::fs::create_dir_all(&fresh).expect("the fresh output's folder");
+    std::fs::write(fresh.join("actual.keyframe.jsonl"), out).expect("the fresh output");
+    let committed = of(support::workspace_root().join("tests")).join("expected.keyframe.jsonl");
+    let expected = std::fs::read_to_string(&committed).unwrap_or_else(|_| {
+        panic!(
+            "no committed golden at {}: a new case is committed by copying the fresh output \
+             beside it, byte for byte, once it is right",
+            committed.display()
+        )
+    });
+    assert_eq!(
+        expected,
+        out,
+        "the golden at {} moved; the pull request has to say which input moved it",
+        committed.display()
+    );
+}
