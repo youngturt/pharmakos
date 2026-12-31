@@ -45,6 +45,9 @@ play back: the rules table is at revision 26 and the save's world has changed.
   the briefing lists the places you still hold. In a
   Push you are told at once what your commander hears in the field too. A place gets narrower only as more
   machines hear the guns. Nothing ever fires on it.
+- **The map shades where guns were heard**, whole squares in blue, fainter the longer ago it was. Point at the
+  shade and it says how well they were heard, always as unconfirmed, and how long ago. In a Push you hear a dull
+  thud from that way as it begins.
 - **A Survey Stake's scout goes to look**, once, where gunfire was narrowed to a few squares, unless it knows of a
   gun on the way, could not be home before the Lull, or your own raid is fighting there. With nothing heard, scouts do
   what they did.
