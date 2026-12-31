@@ -1179,10 +1179,11 @@ fn gunfire_of_the_round_before_is_not_in_the_recap() {
     }
 }
 
-/// A seat whose fog is lifted sees who fires, and is told of no gunfire in the view, the
-/// recap or the briefing.
+/// A seat whose fog is lifted sees who fires, and is told of no gunfire in the view or
+/// the briefing. The recap still says what its machines heard: a match lifts the fog as
+/// it ends, and its last recap is of the round before that.
 #[test]
-fn a_seat_whose_fog_is_lifted_is_told_of_no_gunfire() {
+fn lifted_fog_leaves_gunfire_to_the_recap_alone() {
     let mut surface = pushed(Ears::Posts, (ONE, OTHER), &[FIELD], A_WHILE);
     let token = seat_token(&mut surface, 0);
     assert_eq!(heard(&mut surface, &token).len(), 1, "the scene");
@@ -1191,7 +1192,7 @@ fn a_seat_whose_fog_is_lifted_is_told_of_no_gunfire() {
     to_the_recap(&mut surface);
     assert!(heard(&mut surface, &token).is_empty());
     let recap = prose(&mut surface, &token, "get_recap");
-    assert!(!recap.contains("gunfire"), "{recap}");
+    assert!(recap.contains("Your machines heard gunfire"), "{recap}");
     next_lull(&mut surface);
     let briefing = prose(&mut surface, &token, "get_briefing");
     assert!(!briefing.contains("gunfire"), "{briefing}");

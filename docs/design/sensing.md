@@ -666,8 +666,8 @@ the cable's are built in `sense1b3-news`.
     with the first place the feed named: of several told at once, the first heard. Where the feed named none,
     as of guns that go on from the round before, the recap goes by what the seat holds as the round closes of
     the gunfire heard or told in it: the square of a narrow patch, with no time, and of several the first in the
-    view's order; otherwise that it heard some too roughly to name a square. It never says how much there was,
-    and says nothing where the seat's fog is lifted. The next briefing lists what the seat still
+    view's order; otherwise that it heard some too roughly to name a square. It never says how much there was.
+    The next briefing lists what the seat still
     holds, each place once: by its square, or a broad patch by the columns and rows it spans. Nothing says
     that gunfire was missed.
 - **An age is told in steps as well as in milliseconds**: fresh, from a minute, from three minutes, and

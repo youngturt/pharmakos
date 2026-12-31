@@ -1057,7 +1057,7 @@ pub struct GetRecapResponse {
     /// M8's `ears3` one sentence names where the first gunfire its feed told it of
     /// was heard, or, where the feed told of none in the round, where the seat holds
     /// some of the round, or that this is too broad to name a square; it never says how
-    /// much there was. None where the seat's fog is lifted.
+    /// much there was.
     #[prost(string, tag="1")]
     pub prose: ::prost::alloc::string::String,
     /// The Ledger's settlement for the calling seat at this recap (spec section
