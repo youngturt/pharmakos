@@ -454,7 +454,14 @@ use serde::{Deserialize, Serialize};
 /// which noise ([`crate::ears::EarsFile::legs`]) and the noises each Stake is done with
 /// ([`crate::ears::EarsFile::done`]). A version-41 file is refused rather than read, by the
 /// same rule.
-pub const SNAPSHOT_VERSION: u32 = 42;
+///
+/// **Version 43 is which Stakes are on the air** (M8's `voice1`;
+/// `docs/design/sensing.md`, section 3.7). It adds each Stake's key and page, each unit's
+/// copy of a page, the last two calls of each set, and the tick each Stake and each unit
+/// was last in touch with home ([`crate::on_the_air::OnTheAirFile`]). The ticks are in
+/// every save, though the hash holds them only once a key was pressed. A version-42 file
+/// is refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 43;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -702,7 +709,7 @@ fn kept_tick(kept: u8, bit: u8, at: u32, now: u32) -> Result<Option<u32>, ()> {
 
 /// Whether the table whose rows last held `ids` has given `id`: its row holds
 /// that generation or a later one.
-fn given(ids: &[u32], id: u32) -> bool {
+pub(crate) fn given(ids: &[u32], id: u32) -> bool {
     let Ok((row, generation)) = crate::ids::unpack(id) else {
         return false;
     };
@@ -1583,6 +1590,8 @@ pub struct Snapshot {
     pub kept: crate::kept::KeptColumns,
     /// What the machines heard of guns firing (M8's `ears1`).
     pub ears: crate::ears::EarsFile,
+    /// The keys, the sets and the last touches (M8's `voice1`).
+    pub on_the_air: crate::on_the_air::OnTheAirFile,
     /// S3's `lic` (version 15): each Ledger licence's seat, per row, ascending
     /// by seat then licence ([`crate::licence::LicenceTable`]).
     pub licence_seat: Vec<u8>,
@@ -1933,6 +1942,7 @@ impl Default for Snapshot {
             forces: crate::attack::ForceColumns::default(),
             kept: crate::kept::KeptColumns::default(),
             ears: crate::ears::EarsFile::default(),
+            on_the_air: crate::on_the_air::OnTheAirFile::default(),
             licence_seat: Vec::new(),
             licence_kind: Vec::new(),
             licence_round: Vec::new(),
@@ -2766,6 +2776,7 @@ impl Snapshot {
             forces: crate::attack::ForceColumns::of(world.attack()),
             kept: crate::kept::KeptColumns::of(world.kept()),
             ears: crate::ears::EarsFile::of(world.ears()),
+            on_the_air: crate::on_the_air::OnTheAirFile::of(world.on_the_air()),
             licence_seat: world.licences().rows().iter().map(|row| row.seat).collect(),
             licence_kind: world
                 .licences()
@@ -3391,6 +3402,17 @@ impl Snapshot {
             )
             .map_err(|refused| SnapshotError::OutOfRange(refused.0))?;
         self.check_claims(&pictures, &ears, (&beacons, &kept, &defend))?;
+        let on_the_air = self
+            .on_the_air
+            .restore(
+                (world.beacon_limit(), world.unit_limit()),
+                crate::on_the_air::AirHolders {
+                    beacons: &beacons,
+                    units: &units,
+                    tick: Tick::new(self.tick),
+                },
+            )
+            .map_err(|refused| SnapshotError::OutOfRange(refused.0))?;
         let grounds = self.restore_grounds(world, seat_count, made)?;
         let ways = self.restore_ways(world, seat_count, &units)?;
         let last_reports = self.restore_last_reports(world, seat_count, &units)?;
@@ -3425,6 +3447,7 @@ impl Snapshot {
             pulses,
             kept,
             ears,
+            on_the_air,
             credit,
             shells,
             defend,

@@ -303,6 +303,7 @@ impl World {
         match self.beacons.pressed_mut().get_mut(row.index()) {
             Some(slot) if crate::holdfast::Pressed::is_known(press.applied(*slot)) => {
                 *slot = press.applied(*slot);
+                self.hold_the_key_to_the_roll(row.index());
                 true
             }
             _ => false,
@@ -416,6 +417,7 @@ impl World {
             .get_mut(index)
             .ok_or(StepFailure::BeaconGone)?;
         *slot = press.applied(*slot);
+        self.hold_the_key_to_the_roll(index);
         let (kind, value) = match press {
             Press::Vouch => (EventKind::StakeVouched, i64::from(VouchedBy::Press.id())),
             Press::Commission => (EventKind::StakeCommissioned, 0),

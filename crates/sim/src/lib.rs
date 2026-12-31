@@ -103,6 +103,7 @@ pub mod marks;
 pub mod math;
 pub mod mining;
 pub mod news;
+pub mod on_the_air;
 pub mod pathing;
 pub mod picture;
 pub mod power;
