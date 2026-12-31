@@ -947,6 +947,11 @@ pub struct Answer {
     /// that did not complete ([`crate::view::ViewModel::begin_listing`]). Scheduling: the rig
     /// knows which cursor it asked with, and the cursor itself is opaque.
     pub view_starts: bool,
+    /// Whether that page begins a keyframe, being asked with no cursor: at the start, after a
+    /// reconnect or a refused cursor, and wherever the view starts over. What the client held
+    /// before it is no view to compare with ([`crate::sound::Ear::rebase`]); a listing that
+    /// begins from a cursor goes on from the last.
+    pub view_keyframe: bool,
     /// New event-list rows from `get_segment_feed`, in the feed's order.
     pub events: Vec<EventRow>,
     /// The gateway's refusal, as `CODE: message`, when the call was refused.
@@ -965,6 +970,15 @@ struct Due {
     view: bool,
     /// A `get_segment_feed` from the cursor, because the match moved.
     feed: bool,
+}
+
+/// How the bridge fared with the last view.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LastView {
+    /// It read a whole one, or none came yet.
+    Read,
+    /// It could not read a page of it.
+    Unread,
 }
 
 /// The reads the seat connection owes the panel, beside the view and the feed.
@@ -1138,6 +1152,8 @@ pub struct Rig {
     zero_refusal: Option<(&'static str, String)>,
     /// How many `get_view` pages this client refused after the gateway served them.
     view_refusals: u32,
+    /// Whether the last view was one the bridge could not read ([`Rig::view_unread`]).
+    last_view: LastView,
     /// After a refused page: the wall time before which no keyframe is asked again.
     keyframe_not_before_us: u64,
     /// Seat calls left before the gateway's clock next moves.
@@ -1223,6 +1239,7 @@ impl Rig {
             zero_refusals: 0,
             zero_refusal: None,
             view_refusals: 0,
+            last_view: LastView::Read,
             keyframe_not_before_us: 0,
             seat_calls_left: SEAT_CALLS_PER_REFILL,
             clock_reports: ClockReports::Unsent,
@@ -1824,6 +1841,27 @@ impl Rig {
         Ok(answer)
     }
 
+    /// Takes in one page of the view: where its listing stands, and the cursor of the next.
+    fn take_view(&mut self, result: &Json, answer: &mut Answer) -> Result<(), BridgeError> {
+        let complete = matches!(result.get("complete"), Some(Json::Bool(true)));
+        let next = proto3_text(result, "next_cursor")?.to_owned();
+        // A page asked with the cursor the last unfinished page handed back
+        // continues that listing; any other page begins one (S3's `outcap`).
+        answer.view_starts = self.view_paging.as_deref() != Some(self.view_asking.as_str());
+        answer.view_keyframe = self.view_asking.is_empty();
+        // A page from before the view started over is drawn, and the keyframe still owed.
+        let outdated = self.outdated_view.take().is_some();
+        if complete {
+            self.due.keyframe = outdated;
+            self.view_paging = None;
+            self.view_cursor = next;
+        } else {
+            self.view_paging = (!outdated).then_some(next);
+        }
+        answer.view = Some(result.clone());
+        Ok(())
+    }
+
     /// Routes one successful answer by what its call was for.
     fn settle(
         &mut self,
@@ -1833,23 +1871,7 @@ impl Rig {
         answer: &mut Answer,
     ) -> Result<(), BridgeError> {
         match purpose {
-            Purpose::View => {
-                let complete = matches!(result.get("complete"), Some(Json::Bool(true)));
-                let next = proto3_text(result, "next_cursor")?.to_owned();
-                // A page asked with the cursor the last unfinished page handed back
-                // continues that listing; any other page begins one (S3's `outcap`).
-                answer.view_starts = self.view_paging.as_deref() != Some(self.view_asking.as_str());
-                // A page from before the view started over is drawn, and the keyframe still owed.
-                let outdated = self.outdated_view.take().is_some();
-                if complete {
-                    self.due.keyframe = outdated;
-                    self.view_paging = None;
-                    self.view_cursor = next;
-                } else {
-                    self.view_paging = (!outdated).then_some(next);
-                }
-                answer.view = Some(result.clone());
-            }
+            Purpose::View => self.take_view(result, answer)?,
             Purpose::Feed => {
                 let (body, _) = split_footer(result);
                 let feed: GetSegmentFeedResponse = json::decode_json(&enums::canonical(
@@ -2038,6 +2060,24 @@ impl Rig {
         self.due.keyframe = true;
         self.view_paging = None;
         self.keyframe_not_before_us = self.timing.now_us().saturating_add(KEEPALIVE_US);
+    }
+
+    /// The bridge could not read a page of the view ([`Rig::view_refused`]): the map stands still,
+    /// and the lobby says so until a whole view is read ([`Rig::view_read`]).
+    pub fn view_unread(&mut self) {
+        self.last_view = LastView::Unread;
+        self.view_refused();
+    }
+
+    /// The bridge read a whole view.
+    pub const fn view_read(&mut self) {
+        self.last_view = LastView::Read;
+    }
+
+    /// Whether the last view was one the bridge could not read, for the lobby's line.
+    #[must_use]
+    pub fn is_view_unread(&self) -> bool {
+        self.last_view == LastView::Unread
     }
 
     /// Settles a call on `link`, for `purpose`, that did not complete, whatever stopped it
@@ -3454,6 +3494,7 @@ mod tests {
             .receive(SEAT, &page(id_of(&first), "half", false))
             .expect("reads");
         assert!(got.view_starts, "the first page of a listing");
+        assert!(!got.view_keyframe, "asked from a cursor");
         let second = view_frame(&mut rig, 2);
         assert!(second.text.contains("half"), "{}", second.text);
         let got = rig
@@ -3463,12 +3504,25 @@ mod tests {
             !got.view_starts,
             "a page asked with the unfinished page's cursor"
         );
+        assert!(!got.view_keyframe);
         rig.due.view = true;
         let third = view_frame(&mut rig, KEEPALIVE_US.saturating_mul(2));
         let got = rig
             .receive(SEAT, &page(id_of(&third), "next", true))
             .expect("reads");
         assert!(got.view_starts, "the first page after a completing one");
+        assert!(!got.view_keyframe, "it goes on from the last view");
+        rig.due.keyframe = true;
+        let fourth = view_frame(&mut rig, KEEPALIVE_US.saturating_mul(3));
+        let got = rig
+            .receive(SEAT, &page(id_of(&fourth), "half", false))
+            .expect("reads");
+        assert!(got.view_starts && got.view_keyframe, "asked with no cursor");
+        let fifth = view_frame(&mut rig, KEEPALIVE_US.saturating_mul(4));
+        let got = rig
+            .receive(SEAT, &page(id_of(&fifth), "end", true))
+            .expect("reads");
+        assert!(!got.view_starts && !got.view_keyframe, "its second page");
     }
 
     #[test]
@@ -3594,7 +3648,9 @@ mod tests {
             ),
         )
         .expect("reads");
-        rig.view_refused();
+        assert!(!rig.is_view_unread());
+        rig.view_unread();
+        assert!(rig.is_view_unread(), "said until one is read");
         assert_eq!(rig.view_refusals(), 1);
         assert!(!rig.view_settled());
         assert!(

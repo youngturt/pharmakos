@@ -532,6 +532,21 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   age step. **Bumps:** none. **Contract PR:** yes, for `xtask` and `client-pieces.md`. **Package:** yes. **PLACEHOLDERs:** the wash and the thud's level — owner,
   at S4's stage demo. **Asks:** none.
 - **Risk:** many overlapping patches look like fog. They share one wash, so overlap does not darken.
+- **Built** (**decided** where it differs): in files of its own, `crates/client-gdext/src/heard.rs` and
+  `godot/scripts/heard.gd`; no word needed `variant.rs`, and there is no `strings.rs` in the client. One
+  picture of the whole map and not one for each age step: a square takes the look of the freshest patch
+  over it, with a line along the edge where the look changes. What was not told, which only the test switch
+  sends, is a second picture, in white stripes. The decoder also refuses a "now" outside a Push, an
+  unreported row with no switch on, and one patch twice; the cap is 144 told rows, the seat's room and its
+  commander's, and 16,000 unreported. The words are of one patch, the freshest under the cursor and the
+  better heard of two alike, with its age: "Gunfire, faint, unconfirmed. Heard in the last ten seconds." The
+  line along a wash's edge does not fade, so the oldest is seen on bright ground. The thud is for a patch
+  that was not heard "now" in the view before, and not for one that only narrowed, or that shifted as the
+  commander walked; nor is there one in a Push's first view, which still marks the last Push's gunfire as
+  "now", since no time passes in a Lull. What is told within ten seconds of being heard thuds, whoever
+  brought it. A held listing is read by the phase it began in. The lane also mended the ear itself, which
+  had played nothing the view alone tells in a hosted match since it was built. The shot is drawn from the
+  gateway's own pages.
 
 ## 4. The riskiest lane
 

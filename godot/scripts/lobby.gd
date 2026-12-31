@@ -566,6 +566,9 @@ func status_line(state: Dictionary) -> String:
 	# The map view's answer was too big to read: it is held until the next phase (fix pass 5).
 	if state.get("view_held", false):
 		parts.append(Strings.text("lobby_view_held"))
+	# This client could not read the map's last update, so the map stands still until it reads one.
+	if state.get("view_unread", false):
+		parts.append(Strings.text("lobby_view_unread"))
 	return "  ".join(parts)
 
 

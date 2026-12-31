@@ -247,6 +247,18 @@ pub const BANK: &[Recipe] = &[
             noise(6_000, 0, 200, 500, 200),
         ],
     },
+    // Gunfire heard far off (M8's `ears5`): a dull thud with no crack to it, and its rumble.
+    // PLACEHOLDER: the thud's sound and level — OWNER, at S4's stage demo.
+    Recipe {
+        name: "thud",
+        peak: 340,
+        seed: 0x5107_000b,
+        voices: &[
+            tone(Source::Sine, 96, 48, 0, 14, 260, 1_000),
+            tone(Source::Sine, 61, 38, 30, 30, 520, 500),
+            noise(1_800, 0, 20, 480, 900),
+        ],
+    },
 ];
 
 /// Why a recipe made no wave. The bank's own recipes make none of them (`tests`); the bridge
@@ -495,7 +507,7 @@ mod tests {
             .expect("a window")
     }
 
-    const PINNED: [(&str, u64); 10] = [
+    const PINNED: [(&str, u64); 11] = [
         ("shot", 0x1072_1ac3_6dbe_dda7),
         ("hit", 0x1b11_ceb3_07bc_fbb2),
         ("blast", 0xd61f_6450_6ba0_ce17),
@@ -506,6 +518,7 @@ mod tests {
         ("zap", 0x90be_7ceb_59b2_eb91),
         ("knock", 0xe789_9072_fc9f_25f9),
         ("swell", 0xea8f_210b_d704_66d9),
+        ("thud", 0x6673_87b8_d523_fda0),
     ];
 
     /// Each sound's bytes, pinned: the waves are whole-number arithmetic, so they are the same
@@ -554,7 +567,7 @@ mod tests {
             }
         }
         assert!(recipe("none").is_none());
-        assert_eq!(BANK.len(), 10);
+        assert_eq!(BANK.len(), 11);
     }
 
     /// A kill is louder than a blast, a blast than a shot, and a shot than a hit.

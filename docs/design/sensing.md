@@ -698,6 +698,11 @@ the cable's are built in `sense1b3-news`.
     tell one gun from another. So the mark does not say that a gun fires at this moment.
   - **A patch narrows only as more machines hear the guns.** Once they stop, nothing narrows it but a report
     of what was heard already.
+  - **On the map** (built in `ears5`; decided, the owner can veto) it is a wash over the patch's squares,
+    whole and with no mark in it, fainter the older it is. Patches that overlap share one wash, so a dark spot
+    never seems to point at a gun. Under the cursor are the words of the freshest patch there, always
+    "unconfirmed" and never a number. One dull thud sounds from the middle of a patch as it begins to be heard
+    in a Push, and none for what was last heard over ten seconds before, or for the last Push's.
   - **With the test switch on**, what a machine out of touch heard is sent, marked unreported. It is left out
     where a row the seat was told shares a square with it and is as narrow, as fresh and as well heard: that is
     taken for the same sound, though it may be another one close by.
