@@ -20,6 +20,7 @@
 //! | A fixed site beside a vent the seat already covers, with a Fix that swaps in the description | `W0706` | **S1**, here |
 //! | A handler an earlier one wins every time both are true | `W0702` | **S3**, here (task `vfy5`) |
 //! | A reference to an enemy beacon resting on a sighting older than the reach window, an Attack target aside | `W0703` | **S2** (task `vfy2`); retired by S3's `vfy6`, since an enemy handle outside an Attack target is refused (`E0421`) and an Attack target's freshness is `E0418`'s and, past the window for a Stake, `W0720`'s |
+//! | A `heard_near` whose window is longer than a sound is kept (`sensing.ear_memory_ms`), with a Fix that writes how long it is | `W0725` | M8's `ears4`, here |
 //! | Selector previews — "if this resolved now, it would pick…" | `I0002` | **S3** |
 //!
 //! A lint is **advice**, never a refusal: everything this stage can raise is a
@@ -92,13 +93,13 @@ use pharmakos_proto::gp::v1::feature_ref::{self, Coverage, Rank};
 use pharmakos_proto::gp::v1::int_compare::Op;
 use pharmakos_proto::gp::v1::{
     BuildTarget, Condition, Handler, IntCompare, Location, MandateSettings, Playbook, Step, Voxel,
-    condition, location, mandate_settings, step,
+    condition, freshness, location, mandate_settings, step,
 };
 use pharmakos_proto::json::Json;
 
 use crate::limits::{CONDITION_MAX_DEPTH, CONDITION_MAX_NODES, Limits};
 use crate::pointer;
-use crate::report::{Builder, Diag, patch_replace};
+use crate::report::{Builder, Diag, number, patch_replace};
 use crate::resolve::Symbols;
 use crate::scope::{FeatureKind, KnownFeature, Scope};
 use crate::strings;
@@ -562,6 +563,33 @@ struct Written {
 }
 
 impl Visit for Lints<'_> {
+    /// `W0725` (M8's `ears4`): a window longer than a sound is kept reads as if it were
+    /// that long, and the file does not say so.
+    fn condition(&mut self, at: &str, node: &Condition) {
+        let Some(condition::Node::HeardNear(predicate)) = node.node.as_ref() else {
+            return;
+        };
+        let Some(window) = predicate.freshness.as_ref() else {
+            return;
+        };
+        let kept = self.limits.ear_memory_ms();
+        if window.kind != i32::from(freshness::Kind::KnownWithin) || window.known_within_ms <= kept
+        {
+            return;
+        }
+        let here = pointer::join(at, &["heard_near", "freshness", "known_within_ms"]);
+        self.out.emit(
+            Diag::new("W0725", here.clone())
+                .arg("found", window.known_within_ms)
+                .arg("max", kept)
+                .fix(
+                    strings::FIX_HEARD_AS_LONG_AS_KEPT,
+                    patch_replace(&here, &number(kept)),
+                    Applicability::MachineApplicable,
+                ),
+        );
+    }
+
     fn entry(&mut self, _at: &str, _entry: &Step, list: List, index: usize) {
         self.current = Some((list, index));
         self.columns.clear();

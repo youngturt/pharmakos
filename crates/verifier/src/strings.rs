@@ -395,11 +395,10 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0210",
-        message: "`known_within_ms` is {found} ms, and a freshness of VISIBLE_NOW reads no \
-                  window; only KNOWN_WITHIN reads one.",
-        beginner: "\"Visible now\" asks about what your side sees or hears this moment, so it \
-                   takes no time window. Leave the window out, or ask about what was seen or \
-                   heard within it.",
+        message: "`known_within_ms` is {found} ms, and a freshness of VISIBLE_NOW ({now}) reads \
+                  no window; only KNOWN_WITHIN reads one.",
+        beginner: "What is so this moment takes no time window. Leave the window out, or ask \
+                   about what was seen or heard within it.",
     },
     // --- E03xx: control flow -------------------------------------------------
     Text {
@@ -1142,6 +1141,15 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    scout or your commander to look first: what a unit sees for itself is \
                    confirmed.",
     },
+    // M8's `ears4`: a window longer than a sound is kept.
+    Text {
+        code: "W0725",
+        message: "`known_within_ms` is {found} ms, and a sound is kept for {max} ms after it was \
+                  last heard (`sensing.ear_memory_ms` in the rules table): this asks about the \
+                  last {max} ms and no farther back.",
+        beginner: "Your side forgets gunfire some time after the last shot, so a longer window \
+                   finds nothing more.",
+    },
     // --- I...: information ---------------------------------------------------
     Text {
         code: "I0001",
@@ -1863,6 +1871,12 @@ pub const FIX_ADD_WINDOW: &str = concat!(
 );
 /// E0210's Fix.
 pub const FIX_DROP_WINDOW: &str = "Leave the window out";
+/// `E0210`'s `{now}`: what `VISIBLE_NOW` asks of something seen.
+pub const NOW_IN_SIGHT: &str = "\"visible now\"";
+/// `E0210`'s `{now}`: what `VISIBLE_NOW` asks of a sound (`heard_near`).
+pub const NOW_HEARD: &str = "\"heard just now\"";
+/// `W0725`'s Fix.
+pub const FIX_HEARD_AS_LONG_AS_KEPT: &str = "Ask as far back as a sound is kept";
 /// [`FIX_VISIBLE_NOW`] for a sound (`heard_near`).
 pub const FIX_HEARD_NOW: &str = "Ask about what was heard just now";
 /// [`FIX_KNOWN_WITHIN`] for a sound.

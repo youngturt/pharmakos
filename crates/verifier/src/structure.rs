@@ -2217,14 +2217,16 @@ const FIX_WINDOW_MS: i32 = strings::fix_window_seconds!() * 1_000;
 /// `E0109`, as every other duration's; and a window under `VISIBLE_NOW`, which
 /// reads none, is `E0210` rather than silently dropped.
 fn freshness(window: Option<&Freshness>, at: &str, predicate: &str, out: &mut Builder) {
-    let (now, within, add) = if predicate == HEARD_NEAR {
+    let (said, now, within, add) = if predicate == HEARD_NEAR {
         (
+            strings::NOW_HEARD,
             strings::FIX_HEARD_NOW,
             strings::FIX_HEARD_WITHIN,
             strings::FIX_ADD_HEARD_WINDOW,
         )
     } else {
         (
+            strings::NOW_IN_SIGHT,
             strings::FIX_VISIBLE_NOW,
             strings::FIX_KNOWN_WITHIN,
             strings::FIX_ADD_WINDOW,
@@ -2269,6 +2271,7 @@ fn freshness(window: Option<&Freshness>, at: &str, predicate: &str, out: &mut Bu
                 out.emit(
                     Diag::new("E0210", here.clone())
                         .arg("found", window.known_within_ms)
+                        .arg("now", said)
                         .fix(
                             strings::FIX_DROP_WINDOW,
                             patch_remove(&here),

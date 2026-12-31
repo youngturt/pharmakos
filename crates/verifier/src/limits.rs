@@ -124,6 +124,7 @@ pub struct Limits {
     max_fires_max: u32,
     notebook_max_chars: u32,
     reach_memory_ms: i32,
+    ear_memory_ms: i32,
     decision_tick_ms: i32,
     map_size: [i32; 3],
     beacon_sphere_radius_voxels: i32,
@@ -253,12 +254,18 @@ impl Limits {
             .as_ref()
             .ok_or(RulesGap::MissingBlock("beacon.core_weapon"))?;
 
+        let hearing = message
+            .sensing
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("sensing"))?;
+
         Ok(Limits {
             size_budget_units: verifier.size_budget_units,
             handler_cooldown_min_ms: verifier.handler_cooldown_min_ms,
             max_fires_max: verifier.max_fires_max,
             notebook_max_chars: verifier.notebook_max_chars,
             reach_memory_ms: verifier.reach_memory_ms,
+            ear_memory_ms: signed("sensing.ear_memory_ms", hearing.ear_memory_ms)?,
             decision_tick_ms: matched.decision_tick_ms,
             map_size: [
                 signed("map.size_x", map.size_x)?,
@@ -356,6 +363,14 @@ impl Limits {
     #[must_use]
     pub const fn reach_memory_ms(&self) -> i32 {
         self.reach_memory_ms
+    }
+
+    /// How long a sound is kept after it was last heard, in game milliseconds
+    /// (`sensing.ear_memory_ms`; M8's `ears4`): a `heard_near` whose window is longer
+    /// is told of no more than this (`W0725`).
+    #[must_use]
+    pub const fn ear_memory_ms(&self) -> i32 {
+        self.ear_memory_ms
     }
 
     /// How often the interpreter takes a decision, in game milliseconds

@@ -3356,7 +3356,11 @@ fn heard_words(window: Option<&Freshness>, here: &str) -> Text {
     if kind == freshness::Kind::VisibleNow {
         return said;
     }
-    cat!(said, " ", window_chip(*window, here))
+    // Shorter than what is heard just now, it counts as that (the sim's `heard_near`).
+    let just_heard = Ms::from_ticks(pharmakos_sim::ears::JUST_HEARD_TICKS);
+    let is_short = window.known_within_ms > 0 && Ms::new(window.known_within_ms) < just_heard;
+    let counts = if is_short { s::HEARD_COUNTS } else { "" };
+    cat!(said, " ", window_chip(*window, here), counts)
 }
 
 /// A `KNOWN_WITHIN`'s window. The verifier refuses one of 0 (`E0209`) and a negative
@@ -3879,6 +3883,16 @@ mod tests {
     fn prose_with(text: &str, rules: &RulesTable) -> String {
         let canonical = canonicalise_text(text).expect("a playbook");
         render_plan(&canonical.playbook, &context(), rules).expect("the rules table is complete")
+    }
+
+    /// The words for a window too short name the sim's own second.
+    #[test]
+    fn a_short_window_counts_as_what_is_heard_just_now() {
+        let just_heard = Ms::from_ticks(pharmakos_sim::ears::JUST_HEARD_TICKS);
+        assert_eq!(
+            s::HEARD_COUNTS,
+            format!(" (which counts as {})", duration(just_heard))
+        );
     }
 
     #[test]

@@ -3,3 +3,5 @@
 /declarative/handlers/0	/declarative/handlers/0/body/0/skip_if	EMPTY	-	ADD	7	step 1, skip if
 /declarative/handlers/1	/declarative/handlers/1/when	LEAF	heard_near	REPLACE	11	when
 /declarative/handlers/1	/declarative/handlers/1/body/0/skip_if	EMPTY	-	ADD	11	step 1, skip if
+/declarative/handlers/2	/declarative/handlers/2/when	LEAF	heard_near	REPLACE	15	when
+/declarative/handlers/2	/declarative/handlers/2/body/0/skip_if	EMPTY	-	ADD	15	step 1, skip if

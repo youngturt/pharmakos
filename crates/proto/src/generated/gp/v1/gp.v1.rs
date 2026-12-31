@@ -2467,6 +2467,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.AnyStructure".into() }
 /// It reads what the commander knows, as the other predicates of this family do: what
 /// it heard itself while it is out, and what its Stake's group heard while it stands
 /// at one. It says nothing of who made the sound, which nobody knows.
+///
+/// It is of guns that are not in view. A shot from a square where the commander has a
+/// look of this round at an armed enemy is accounted for by that look and not heard, so
+/// it leaves this false: EnemyUnitsNear asks after what is seen.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct HeardNear {
     #[prost(message, optional, tag="1")]
@@ -2479,7 +2483,9 @@ pub struct HeardNear {
     /// Required, as EnemyUnitsNear.freshness is. The age is that of the last time it
     /// was heard. VISIBLE_NOW is heard less than two rounds of listening ago, one
     /// second: everybody listens once a round, half a second, so a single shot is
-    /// heard up to a round late.
+    /// heard up to a round late. A shorter window counts as that second. A sound is
+    /// kept for the rules table's `sensing.ear_memory_ms` after it was last heard, so a
+    /// longer window asks no farther back, and the verifier says so (W0725).
     #[prost(message, optional, tag="3")]
     pub freshness: ::core::option::Option<Freshness>,
     /// What was heard. Required.
