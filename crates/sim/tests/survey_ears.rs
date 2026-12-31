@@ -18,7 +18,7 @@
 
 use pharmakos_sim::air::{Patch, Square};
 use pharmakos_sim::attack::{Aim, AttackSettings, Phase};
-use pharmakos_sim::ears::{Heard, HeardRow, ROUND_TICKS, SearchRow};
+use pharmakos_sim::ears::{Heard, HeardRow, ROUND_TICKS, SearchRow, WayHomeRow};
 use pharmakos_sim::math::fixed::{Fx, Sq};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
@@ -1483,7 +1483,7 @@ fn a_restore_refuses_a_look_by_a_scout_that_does_not_go() {
 fn a_restore_refuses_refusals_and_turns_no_run_writes() {
     let (runner, ..) = a_way_refused();
     let refused = Snapshot::capture(runner.world()).expect("between ticks");
-    let broken: [(&str, Change); 20] = [
+    let broken: [(&str, Change); 23] = [
         ("a way to ask by one that asks for none", |s| {
             let next = s.ears.searches[0].4.remove(0);
             s.ears.searches[0].2 = Some((next, 0));
@@ -1517,7 +1517,16 @@ fn a_restore_refuses_refusals_and_turns_no_run_writes() {
         ("a way home from no square", |s| {
             clear_of_refusals(s);
             s.ears.searches[0].3 = s.ears.groups[0].2[0].4;
-            s.ears.searches[0].8 = Some(5);
+            s.ears.searches[0].8 = Some(A_WAY_HOME);
+        }),
+        ("a way home by nothing", |s| {
+            has_a_way_home(s, (5, [40, 40, 60, 60], 0, false));
+        }),
+        ("a way home inside out", |s| {
+            has_a_way_home(s, (5, [60, 40, 40, 60], 9, false));
+        }),
+        ("a way home off the map", |s| {
+            has_a_way_home(s, (5, [40, -1, 60, 60], 9, false));
         }),
         ("a walk that costs less than nothing", |s| {
             clear_of_refusals(s);
@@ -1574,6 +1583,47 @@ fn near_words(save: &Snapshot, off: u8) -> [u64; 4] {
 fn clear_of_refusals(save: &mut Snapshot) {
     let row = save.ears.searches[0].0;
     save.ears.searches[0] = (row, true, None, [0; 4], Vec::new(), 0, 0, 0, None);
+}
+
+const A_WAY_HOME: WayHomeRow = (5, [40, 40, 60, 60], 9, false);
+
+/// The first of them has told the soonest and waits to ask the way there, and `back` is
+/// its way home.
+fn has_a_way_home(save: &mut Snapshot, back: WayHomeRow) {
+    clear_of_refusals(save);
+    save.ears.searches[0].2 = Some((save.ears.groups[0].2[0].1, 5));
+    save.ears.searches[0].8 = Some(back);
+}
+
+/// A way home once priced is saved and hashed, every part of it.
+#[test]
+fn a_way_home_is_saved_and_hashed() {
+    let (runner, ..) = a_way_refused();
+    let save = Snapshot::capture(runner.world()).expect("between ticks");
+    let with = |back: WayHomeRow| {
+        let mut save = save.clone();
+        has_a_way_home(&mut save, back);
+        let bytes = save.to_bytes().expect("it is written");
+        let read = Snapshot::from_bytes(&bytes).expect("it is read");
+        let world = resumed(&read);
+        let again = Snapshot::capture(world.world()).expect("between ticks");
+        assert_eq!(again.ears, save.ears, "saved again as it was");
+        world.world().state_hash()
+    };
+    let hashes: std::collections::BTreeSet<u64> = [
+        A_WAY_HOME,
+        (6, [40, 40, 60, 60], 9, false),
+        (5, [41, 40, 60, 60], 9, false),
+        (5, [40, 41, 60, 60], 9, false),
+        (5, [40, 40, 61, 60], 9, false),
+        (5, [40, 40, 60, 61], 9, false),
+        (5, [40, 40, 60, 60], 8, false),
+        (5, [40, 40, 60, 60], 9, true),
+    ]
+    .into_iter()
+    .map(with)
+    .collect();
+    assert_eq!(hashes.len(), 8);
 }
 
 #[test]
@@ -2126,7 +2176,10 @@ fn a_scout_tells_the_soonest_of_many_in_a_battle() {
             let mut back = resumed(&Snapshot::from_bytes(&bytes).expect("it is read"));
             assert_eq!(searches(&back), now);
             let changes: [fn(&mut SearchRow); 2] = if homeward {
-                [|row| row.8 = None, |row| row.8 = row.8.map(|back| back + 1)]
+                [
+                    |row| row.8 = None,
+                    |row| row.8 = row.8.map(|back| (back.0 + 1, back.1, back.2, back.3)),
+                ]
             } else {
                 [
                     |row| row.2 = row.2.map(|(best, cost)| (best, cost + 1)),
@@ -2191,7 +2244,7 @@ fn dig(runner: &mut Runner, [x, y]: [i32; 2]) {
 /// nothing: where it goes, when it is there and all it does stay as they were.
 #[test]
 fn ground_dug_out_of_sight_turns_no_scout_round() {
-    let path = |dug: bool| {
+    a_hole_tells_it_nothing(|| {
         let (runner, post, scouts) = post_with(1);
         let squares = near(runner.world());
         let there = patch(&[squares[40], squares[41]]);
@@ -2199,7 +2252,38 @@ fn ground_dug_out_of_sight_turns_no_scout_round() {
         while !is_out_to(&runner, scouts[0], there) {
             play(&mut runner, 1);
         }
-        let to = going(runner.world(), scouts[0]);
+        (runner, scouts[0])
+    });
+}
+
+/// And so where it walks to a cell to scan.
+#[test]
+fn ground_dug_out_of_sight_changes_no_walk_to_a_cell() {
+    a_hole_tells_it_nothing(|| {
+        let mut world = world(LONG);
+        let at = field(&world);
+        let post = stake(&mut world, OURS, at, MandateKind::Survey);
+        probe(
+            &mut world,
+            post,
+            [at[0] + 70, at[1]],
+            [at[0] + 78, at[1] + 8],
+        );
+        let unit = scout(&mut world, post);
+        let mut runner = pushing(world);
+        while going(runner.world(), unit)[0] < at[0] + 60 {
+            play(&mut runner, 1);
+        }
+        (runner, unit)
+    });
+}
+
+/// Of a match as `sets_out` leaves it, the scout walking to a place far off: the walk is
+/// the same whether the ground there is dug or not, until the scout comes near.
+fn a_hole_tells_it_nothing(sets_out: impl Fn() -> (Runner, UnitId)) {
+    let path = |dug: bool| {
+        let (mut runner, unit) = sets_out();
+        let to = going(runner.world(), unit);
         play(&mut runner, 10);
         let high = on(runner.world(), to);
         if dug {
@@ -2209,8 +2293,8 @@ fn ground_dug_out_of_sight_turns_no_scout_round() {
         for _ in 0..1_500 {
             play(&mut runner, 1);
             let world = runner.world();
-            let row = row_of(world, scouts[0]);
-            path.push((place(world, scouts[0]), world.units().destinations()[row]));
+            let row = row_of(world, unit);
+            path.push((place(world, unit), world.units().destinations()[row]));
         }
         assert_eq!(on(runner.world(), to) != high, dug, "the ground there");
         // What it does once it sees the hole is its own affair.

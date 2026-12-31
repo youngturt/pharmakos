@@ -12,8 +12,8 @@ use crate::reserved::Reserved;
 use crate::targeting::column_of;
 use crate::world::World;
 
-/// Scratch, empty between decisions. Its two columns are as long as the map has cells,
-/// by the cell's number.
+/// Scratch, empty between decisions: nothing gathered, and nothing in its two columns, which
+/// are as long as the map has cells, by the cell's number.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub(crate) struct CellClaims {
     /// Whose `carried` is, once gathered.
@@ -40,7 +40,10 @@ impl CellClaims {
 
     /// Forget what was gathered: a scout explored a cell, or the decision is over.
     pub(crate) fn clear(&mut self) {
-        self.of = None;
+        if self.of.take().is_some() {
+            self.carried.fill(0);
+            self.closed.fill(false);
+        }
     }
 
     /// Gather the cells the scout in unit row `row`, of `party`, leaves alone.

@@ -3469,6 +3469,66 @@ mod tests {
 
     const SEED: u64 = 0x00F1_2E00_C0DE_0001;
 
+    /// The cell a scout scans next, and the one it walks to, stand at the height the
+    /// scout's seat was told of, and a gun reaches them there or not, though the ground
+    /// was dug deep since where nobody saw it.
+    #[test]
+    fn a_cell_to_scan_stands_on_the_ground_its_seat_was_told_of() {
+        use super::{Known, Party, Pick, nearest_cell, scan_walk};
+        let mut runner = arranged(1, 0);
+        let scout = UnitKind::Scout.id();
+        let units = runner.world().units();
+        let row = units.kinds().iter().position(|kind| *kind == scout);
+        let row = row.unwrap_or_else(|| panic!("a scout"));
+        let found = units.homes().get(row).zip(units.positions().get(row));
+        let (stake, here) = found.map_or_else(|| panic!("a row"), |(of, at)| (*of, *at));
+        let (seat, party) = (SeatId::new(0), Party::Stake(stake));
+        let next = |runner: &mut Runner, guns: &[([Fx; 3], Sq)]| {
+            let pick = (Pick::Unexplored, None);
+            nearest_cell(
+                runner.world_mut(),
+                ((seat, party), row),
+                here,
+                pick,
+                guns,
+                &(),
+            )
+        };
+        let to = next(&mut runner, &[]).unwrap_or_else(|| panic!("a cell"));
+        let [x, y, z] = to.map(|v| i16::try_from(v.floor_voxels()).unwrap_or(0));
+        for z in z - 10..=z {
+            let edit = crate::voxels::VoxelEdit::Set {
+                at: [i32::from(x), i32::from(y), i32::from(z)],
+                material: crate::voxels::Material::AIR,
+                by: None,
+            };
+            let dug = runner.world_mut().request_voxel_edit(edit);
+            dug.unwrap_or_else(|error| panic!("{error:?}"));
+        }
+        for _ in 0..3 {
+            let ran = runner.step().unwrap_or_else(|error| panic!("{error}"));
+            assert!(ran.is_some(), "still in the Push");
+        }
+        // It reaches the place as told of, and not the bottom of the hole.
+        let gun = (
+            [Fx::from_voxels(x + 8), to[1], to[2]],
+            Sq::of_radius(Fx::from_voxels(8)),
+        );
+        let hole = runner
+            .world()
+            .standing_point([i32::from(x), i32::from(y), 0]);
+        assert!(Sq::between(gun.0, hole) > gun.1, "dug deep: {hole:?}");
+        assert_eq!(next(&mut runner, &[]), Some(to), "the height told of");
+        let past_the_gun = next(&mut runner, &[gun]);
+        assert!(past_the_gun.is_some_and(|at| at != to), "{past_the_gun:?}");
+        let known = Known {
+            seat,
+            scout: Some(row),
+        };
+        let walks = scan_walk(runner.world(), known, party, here, hole);
+        assert_eq!(walks.map(|(_, at)| at), Some(to), "the cell it walks to");
+    }
+
     /// A confirmed look at a unit of seat 1's, told as it was seen.
     fn unit_look(asset: u32, tick: u32) -> Look {
         Look {

@@ -27,15 +27,19 @@
 //! scouts of the match take turns at that ([`World::deal_walks`]): as many as it takes to
 //! tell the soonest of several places ([`WORK_A_TURN`]), one for the way home from it, and
 //! one for the way there. So a turn costs that work and the one walk begun before it was
-//! done at the most. A walk itself is priced whole: to give one up part-way would refuse
-//! places a scout can walk to, and to go on with it in a later turn would mean keeping the
-//! route so far in every save, as a route is straightened over its whole length.
+//! done at the most. The way home is asked before the last turn, so where home, the ground
+//! or a gun that may reach it is another by then, it is asked once more ([`WayHome`]); if
+//! that comes to nothing too, the square is refused. A walk itself is priced whole: to give
+//! one up part-way would refuse places a scout can walk to, and to go on with it in a later
+//! turn would mean keeping the route so far in every save, as a route is straightened over
+//! its whole length.
 //!
 //! A square with no clear way there and home is refused, and is not asked again while the
 //! scout knows of the same guns and the same ground and stands in the same square
-//! ([`Search`]). After that it may be, but only once the scout has asked for all it never asked for, and the one refused
-//! longest ago first. What the others of a group are about, and what they leave one that is
-//! out to nothing, is gathered once a decision ([`GroupScratch`]).
+//! ([`Search`]). After that it may be, but only once the scout has asked for all it never
+//! asked for, and the one refused longest ago first. What the others of a group are about,
+//! and what they leave one that is out to nothing, is gathered once a decision
+//! ([`GroupScratch`]).
 //!
 //! # What keeps it no worse a scout
 //!
@@ -52,14 +56,14 @@ use super::{
 };
 use crate::air::{Patch, Square};
 use crate::attack::Party;
-use crate::ears::{Heard, ROUND_TICKS, Search, Weighing};
+use crate::ears::{Heard, ROUND_TICKS, Search, WayHome, Weighing};
 use crate::math::fixed::{Fx, Sq};
 use crate::pathing::Speed;
 use crate::pathing::estimate::{ServedWalk, WalkError, ticks_of, walk_that_meets};
 use crate::picture::Holder;
 use crate::reserved::Reserved;
 use crate::sight::Sensor;
-use crate::tables::{NEVER_ATTACKED, SeatId, UnitKind};
+use crate::tables::{ColumnBox, NEVER_ATTACKED, SeatId, UnitKind};
 use crate::targeting::column_of;
 use crate::world::World;
 
@@ -747,7 +751,10 @@ impl Asked<'_> {
     /// of what it never asked for, to the soonest of the freshest; where there is none of
     /// that, to the one it was refused longest ago. It takes a turn, or several, to tell
     /// that one, then one for the way home from it, and then one for the way there, which
-    /// is so asked by the guns known as it sets out. Past its turn, or after a refusal, it
+    /// is so asked by the guns known as it sets out. The way home holds while what it was
+    /// asked by stands: if that changed, it is asked in one turn more, and if it changed
+    /// again the square is refused, so nobody sets out by an old answer and nobody asks
+    /// without end. Past its turn, or after a refusal, it
     /// waits for its next one while any is open.
     fn ask<M: crate::seams::Meter + ?Sized>(
         &mut self,
@@ -815,13 +822,24 @@ impl Asked<'_> {
             };
             let to = middle_of(world, self.scout.seat, next);
             let home = world.home_place(self.scout.row);
-            let back = match (told.back, home) {
-                (Some(back), _) => Some(back),
-                (None, None) => Some(0),
-                (None, Some(home)) => {
-                    let back = self.walk(world, (to, home), meter);
-                    if back.is_some() {
-                        self.search.weighing = Weighing { back, ..told };
+            let back = match (home, told.back) {
+                (None, _) => Some(0),
+                (Some(home), Some(back)) if back.by == self.home_by(home, back.columns) => {
+                    Some(back.ticks)
+                }
+                (Some(_), Some(back)) if back.is_second => None,
+                (Some(home), before) => {
+                    if let Some((ticks, columns)) = self.walk(world, (to, home), meter) {
+                        let back = WayHome {
+                            ticks,
+                            columns,
+                            by: self.home_by(home, columns),
+                            is_second: before.is_some(),
+                        };
+                        self.search.weighing = Weighing {
+                            back: Some(back),
+                            ..told
+                        };
                         return self.wait(world, noise);
                     }
                     None
@@ -951,6 +969,35 @@ impl Asked<'_> {
         })
     }
 
+    /// What a way to `home` that lies within `columns` is priced by ([`WayHome::by`]): a gun
+    /// that reaches none of them cannot be over it. A gun counts for where it stands,
+    /// seen or remembered.
+    fn home_by(&self, home: [Fx; 3], columns: ColumnBox) -> u64 {
+        let ends = (columns.min_column(), columns.max_column());
+        let ends = (ends.0.map(i32::from), ends.1.map(i32::from));
+        let remembered = self.group.guns.iter();
+        let remembered = remembered.filter(|gun| !self.threats.contains(gun));
+        let mut guns = 0_u64;
+        for (at, reach) in self.threats.iter().chain(remembered) {
+            if may_reach(*at, *reach, ends) {
+                let mut gun = crate::encoding::StreamingDigest::new();
+                for side in at {
+                    gun.update(&side.raw().to_le_bytes());
+                }
+                gun.update(&reach.raw().to_le_bytes());
+                // A sum: the same guns in any order are the same guns.
+                guns = guns.wrapping_add(gun.finish());
+            }
+        }
+        let mut all = crate::encoding::StreamingDigest::new();
+        for side in home {
+            all.update(&side.raw().to_le_bytes());
+        }
+        all.update(&self.group.ground.to_le_bytes());
+        all.update(&guns.to_le_bytes());
+        all.finish().max(1)
+    }
+
     /// What was refused by other guns, over other ground or from elsewhere may be asked
     /// for again, after what never was.
     fn age_the_refusals(&mut self, world: &World) {
@@ -1038,7 +1085,7 @@ impl Asked<'_> {
             weighing.left = left.less(Patch::only(next));
             match walk {
                 None => self.refuse(world, Patch::only(next)),
-                Some(walk) => {
+                Some((walk, _)) => {
                     let sooner = best
                         .is_none_or(|(best, cost)| (walk.clear, next.raw()) < (cost, best.raw()));
                     if sooner {
@@ -1115,40 +1162,40 @@ impl Asked<'_> {
         meter: &M,
     ) -> bool {
         let out = self.walk(world, (self.scout.here, to), meter);
-        out.map(|out| i64::from(out).saturating_add(i64::from(back)))
+        out.map(|(out, _)| i64::from(out).saturating_add(i64::from(back)))
             .is_some_and(|trip| trip.saturating_add(slack(world)) < i64::from(ticks_left(world)))
     }
 
-    /// The ticks of the walk served between two places, at the latest. `None` as
-    /// [`Asked::served`] has it.
+    /// The ticks of the walk served between two places, at the latest, and the columns it
+    /// lies in. `None` as [`Asked::served`] has it.
     fn walk<M: crate::seams::Meter + ?Sized>(
         &self,
         world: &mut World,
         ends: ([Fx; 3], [Fx; 3]),
         meter: &M,
-    ) -> Option<u32> {
+    ) -> Option<(u32, ColumnBox)> {
         let speed = Speed {
             link_ticks: world.link_ticks(),
             ..Speed::of_kind(world.rules(), UnitKind::Scout)
         };
-        let walk = self.served(world, ends, meter).0?;
+        let (walk, columns) = self.served(world, ends, meter).0?;
         let clear = ServedWalk {
             cost: walk.clear,
             ..walk
         };
         // No speed walks nowhere, and a walk past a tick count is past any Push.
         let ticks = ticks_of(clear, speed).ok().flatten()?;
-        u32::try_from(ticks).ok()
+        Some((u32::try_from(ticks).ok()?, columns))
     }
 
-    /// The walk served between two places, and the counted work it took to say. `None`
+    /// The walk served between two places with the columns it lies in, and the counted work it took to say. `None`
     /// where there is none, or it passes under a gun known of.
     fn served<M: crate::seams::Meter + ?Sized>(
         &self,
         world: &mut World,
         (from, to): ([Fx; 3], [Fx; 3]),
         meter: &M,
-    ) -> (Option<ServedWalk>, u64) {
+    ) -> (Option<(ServedWalk, ColumnBox)>, u64) {
         let seat = self.scout.seat;
         world.with_scratch(|world, scratch| {
             let nodes = [from, to].map(|at| {
@@ -1159,17 +1206,25 @@ impl Asked<'_> {
                 return (None, 0);
             };
             let before = crate::targeting::popped(scratch);
-            let walked = walk_that_meets(&graph, scratch, (from, to), |node| {
+            let stands = |node| {
                 let (x, y) = graph.surface.coord_of(node);
                 let z = graph.surface.standing_z(node);
                 // E7: cannot miss: a column of the map
-                let at = [x, y, z].map(|v| Fx::from_voxels(i16::try_from(v).unwrap_or(0)));
-                self.is_under_a_gun(at)
+                [x, y, z].map(|v| i16::try_from(v).unwrap_or(0))
+            };
+            let with = |columns, node| {
+                let [x, y, _] = stands(node);
+                around(columns, [x, y])
+            };
+            let mut columns = with(with(None, from), to);
+            let walked = walk_that_meets(&graph, scratch, (from, to), |node| {
+                columns = with(columns, node);
+                self.is_under_a_gun(stands(node).map(Fx::from_voxels))
             });
             let work = crate::targeting::popped_since(before, scratch);
             meter.measured(work);
             let walk = match walked {
-                Ok((walk, false)) => Some(walk),
+                Ok((walk, false)) => columns.map(|columns| (walk, columns)),
                 Ok((_, true)) | Err(WalkError::NoPath(_)) => None,
                 Err(WalkError::Stalled { .. }) => {
                     scratch.stalled.bump();
@@ -1190,6 +1245,15 @@ impl Asked<'_> {
             .map_or(0, |home| bound_ticks(world, to, home));
         out.saturating_add(back).saturating_add(slack(world)) >= i64::from(ticks_left(world))
     }
+}
+
+/// The least box about `columns` and the column `[x, y]`.
+fn around(columns: Option<ColumnBox>, [x, y]: [i16; 2]) -> Option<ColumnBox> {
+    let Some(columns) = columns else {
+        return ColumnBox::new([x, y], [x, y]);
+    };
+    let ([lx, ly], [hx, hy]) = (columns.min_column(), columns.max_column());
+    ColumnBox::new([lx.min(x), ly.min(y)], [hx.max(x), hy.max(y)])
 }
 
 /// The side `v` of a column of the map.
@@ -1310,10 +1374,11 @@ mod tests {
     use crate::air::{Patch, Square};
     use crate::attack::{Party, Phase};
     use crate::ears::HeardRow;
-    use crate::math::fixed::Fx;
+    use crate::math::fixed::{Fx, Sq};
     use crate::seams::MandateKind;
     use crate::snapshot::Snapshot;
     use crate::tables::{BeaconId, PRIORITY_NORMAL, SeatId, UnitKind};
+    use crate::targeting::column_of;
     use crate::{MatchSettings, RulesTable, Runner, World, WorldConfig};
 
     const OURS: SeatId = SeatId::new(0);
@@ -1675,6 +1740,273 @@ mod tests {
         }
     }
 
+    /// A gun at the column `[x, y]` that reaches four columns.
+    fn a_gun(world: &World, [x, y]: [i32; 2]) -> super::Gun {
+        let reach = crate::math::fixed::Sq::of_radius(Fx::from_voxels(4));
+        (world.standing_point([x, y, 0]), reach)
+    }
+
+    /// The way home is asked a turn before the scout sets out. Where what it was asked by
+    /// stands, the scout goes; where that changed, it is asked once more; where it changed
+    /// again, or a gun is over it now, the square is refused. It goes by no old answer.
+    #[test]
+    fn a_way_home_that_changed_is_asked_again_once() {
+        let (world, at_home) = on_its_turn(|square| Weighing {
+            left: Patch::only(square),
+            ..Weighing::NONE
+        });
+        let row = at_home.row;
+        let left = world.search_of(row).weighing.left;
+        let square = left.squares().next().unwrap_or_else(|| panic!("one"));
+        let home = world.home_place(row).unwrap_or_else(|| panic!("a home"));
+        let to = column_of(super::middle_of(&world, OURS, square));
+        // It asks from the far side of the place, and off to one side: a gun by its home is
+        // over the way home alone.
+        let ([hx, hy], [x, y]) = (column_of(home), to);
+        let here = world.standing_point([2 * x - hx, 2 * y - hy, 0]);
+        let scout = Scout { here, ..at_home };
+        let begun = world.clone();
+        let turn = |world: &mut World, guns: &[super::Gun]| {
+            world.give_a_turn(row);
+            let mut group = world.take_group_scratch();
+            group.clear();
+            world.put_group_scratch(group);
+            let look = next_look(world, scout, None, guns, &());
+            (look, world.search_of(row))
+        };
+        let priced = |guns: &[super::Gun]| {
+            let mut world = begun.clone();
+            let (look, search) = turn(&mut world, guns);
+            assert!(look.is_none() && search.waiting, "{search:?}");
+            let back = search.weighing.back;
+            (world, back.unwrap_or_else(|| panic!("priced: {search:?}")))
+        };
+        let (asked, back) = priced(&[]);
+        assert!(!back.is_second && back.ticks > 0, "{back:?}");
+        let goes = |world: &World, guns: &[super::Gun]| {
+            let (look, search) = turn(&mut world.clone(), guns);
+            assert_eq!(
+                look.is_some(),
+                !search.waiting && search.refused.all().is_empty()
+            );
+            assert_eq!(
+                look.is_none(),
+                search.refused.now().holds(square) || search.waiting
+            );
+            look == Some(Look::Go(7, super::middle_of(world, OURS, square)))
+        };
+        assert!(goes(&asked, &[]), "nothing changed");
+        let far = a_gun(&world, [hx - (x - hx), hy - (y - hy)]);
+        assert!(
+            goes(&asked, &[far]),
+            "a gun that reaches no column of the way"
+        );
+        // Over its home: with the way home as it was saved it would have set out.
+        let over = a_gun(&world, [hx, hy]);
+        let (look, search) = turn(&mut asked.clone(), &[over]);
+        assert_eq!(look, None);
+        assert!(search.refused.now().holds(square), "{search:?}");
+        // Two places for a gun that may be over the way, by the box about it, and is not.
+        let beside =
+            |n: i32| (0..40).map(move |off| [hx + ((x - hx) * n).div_euclid(8), y - 20 + off]);
+        let beside = (0..=8).flat_map(beside);
+        let beside: Vec<super::Gun> = beside
+            .map(|at| a_gun(&world, at))
+            .filter(|gun| {
+                let (_, search) = turn(&mut asked.clone(), &[*gun]);
+                search.weighing.back.is_some_and(|back| back.is_second)
+            })
+            .collect();
+        let ([one, .., other], true) = (&beside[..], beside.len() > 1) else {
+            panic!("the way home has room beside it: {beside:?}");
+        };
+        let mut again = asked.clone();
+        let (look, search) = turn(&mut again, &[*one]);
+        assert!(
+            look.is_none() && search.waiting,
+            "it asks again: {search:?}"
+        );
+        assert!(goes(&again, &[*one]), "and goes, as that stands");
+        let (look, search) = turn(&mut again, &[*other]);
+        assert_eq!(look, None);
+        let refused = search.refused.now().holds(square) && search.weighing.is_over();
+        assert!(refused, "it asks no third time: {search:?}");
+    }
+
+    /// The columns a walk is said to lie in hold every one it passes, where it goes round
+    /// something too.
+    #[test]
+    fn a_walk_lies_in_the_columns_told() {
+        let (mut world, post, rows, _) = a_post_that_heard(1);
+        let row = rows.first().copied().unwrap_or_else(|| panic!("a scout"));
+        let to = world.standing_point([100, 100, 0]);
+        let scout = on_its_way(&world, post, row, to);
+        let group = GroupScratch::default();
+        let asked = asking(&world, scout, &group);
+        let mut round = 0;
+        for square in (0..=255).step_by(9).map(Square::from_raw) {
+            let ends = (scout.here, super::middle_of(&world, OURS, square));
+            let (Some((_, columns)), _) = asked.served(&mut world, ends, &()) else {
+                continue;
+            };
+            let (from, to) = (column_of(ends.0), column_of(ends.1));
+            let passed = world.with_scratch(|world, scratch| {
+                let graph = world.graph(OURS).unwrap_or_else(|| panic!("ground"));
+                let [from, to] = [from, to].map(|[x, y]| graph.surface.node_of(x, y));
+                let pair = from.zip(to).unwrap_or_else(|| panic!("on the map"));
+                let mut passed = Vec::new();
+                let walked = super::walk_that_meets(&graph, scratch, pair, |node| {
+                    passed.push(graph.surface.coord_of(node));
+                    false
+                });
+                assert!(walked.is_ok());
+                passed
+            });
+            assert!(!passed.is_empty());
+            assert!(passed.iter().all(|(x, y)| columns.contains(*x, *y)));
+            let is_between = |at: i32, one: i32, two: i32| at >= one.min(two) && at <= one.max(two);
+            round +=
+                usize::from(!passed.iter().all(|(x, y)| {
+                    is_between(*x, from[0], to[0]) && is_between(*y, from[1], to[1])
+                }));
+        }
+        assert!(round > 0, "one goes round something");
+    }
+
+    /// A way home is priced by where home is, the ground told of and the guns that may
+    /// reach it, seen or remembered and in whatever order, and by nothing else.
+    #[test]
+    fn a_way_home_holds_for_what_it_was_priced_by() {
+        let (world, post, rows, _) = a_post_that_heard(1);
+        let row = rows.first().copied().unwrap_or_else(|| panic!("a scout"));
+        let home = world.standing_point([100, 100, 0]);
+        let scout = on_its_way(&world, post, row, home);
+        let columns = crate::tables::ColumnBox::new([100, 100], [140, 120]);
+        let columns = columns.unwrap_or_else(|| panic!("a box"));
+        let by = |home: [Fx; 3], seen: &[super::Gun], known: &[super::Gun], ground: u64| {
+            let mut group = GroupScratch {
+                ground,
+                ..GroupScratch::default()
+            };
+            for gun in known {
+                group.guns.push(*gun);
+            }
+            let asked = Asked {
+                threats: seen,
+                ..asking(&world, scout, &group)
+            };
+            asked.home_by(home, columns)
+        };
+        let [one, two, off] = [[120, 122], [98, 100], [120, 126]].map(|at| a_gun(&world, at));
+        let held = by(home, &[one, two], &[], 1);
+        for (what, same) in [
+            ("in another order", by(home, &[two, one], &[], 1)),
+            ("one out of sight", by(home, &[two], &[one], 1)),
+            ("one seen and remembered", by(home, &[one, two], &[one], 1)),
+            (
+                "one that reaches it nowhere",
+                by(home, &[one, off, two], &[off], 1),
+            ),
+        ] {
+            assert_eq!(same, held, "{what}");
+        }
+        let elsewhere = world.standing_point([101, 100, 0]);
+        for (what, changed) in [
+            ("a gun the less", by(home, &[one], &[], 1)),
+            (
+                "a gun the more",
+                by(home, &[one, two], &[a_gun(&world, [139, 110])], 1),
+            ),
+            ("other ground", by(home, &[one, two], &[], 2)),
+            ("another home", by(elsewhere, &[one, two], &[], 1)),
+        ] {
+            assert_ne!(changed, held, "{what}");
+        }
+    }
+
+    /// Whether a gun is over the route a scout holds is told by the ground its seat was
+    /// told of: deep ground dug under the route since does not take it out of the reach.
+    #[test]
+    fn a_gun_is_over_a_held_route_by_the_ground_told_of() {
+        let mut world = a_world_of(600_000);
+        let ([ax, ay], [bx, by]) = (core(&world, OURS), core(&world, SeatId::new(1)));
+        let [x, y] = [i32::midpoint(ax, bx), i32::midpoint(ay, by)];
+        let post = stake(&mut world, [x, y], MandateKind::Survey);
+        world.set_scouts(post, 0);
+        let here = world.standing_point([x, y, 0]);
+        let row = scout(&mut world, post, here);
+        let end = |v: i32| i16::try_from(v).unwrap_or_else(|error| panic!("{error}"));
+        let area = [[end(x + 80), end(y)], [end(x + 88), end(y + 8)]];
+        let area = crate::tables::ColumnBox::new(area[0], area[1]);
+        let area = area.unwrap_or_else(|| panic!("an area"));
+        let added = world.add_area(post, crate::tables::AreaKind::Probe, here, area);
+        added.unwrap_or_else(|error| panic!("{error:?}"));
+        let mut runner = pushed(world, 40);
+        let unit = u32::try_from(row).unwrap_or_else(|error| panic!("{error}"));
+        let left = |world: &World| -> Vec<[i32; 2]> {
+            let from = crate::math::index::row(world.router().route_cursor(unit));
+            let route = world.router().route(unit).iter().skip(from);
+            let columns = route.map(|node| world.surface().coord_of(*node));
+            columns.map(|(x, y)| [x, y]).collect()
+        };
+        let route = left(runner.world());
+        let far = |[cx, _]: &&[i32; 2]| *cx > x + 50 && *cx < x + 60;
+        let [cx, cy] = *route
+            .iter()
+            .find(far)
+            .unwrap_or_else(|| panic!("{route:?}"));
+        let gun = {
+            let at = world_at(runner.world(), [cx, cy + 6]);
+            let [.., z] = world_at(runner.world(), [cx, cy]);
+            ([at[0], at[1], z], Sq::of_radius(Fx::from_voxels(8)))
+        };
+        let is_over = |world: &World| {
+            let to = world.units().destinations().get(row).copied();
+            let to = to.unwrap_or_else(|| panic!("on its way"));
+            let scout = on_its_way(world, post, row, to);
+            let group = GroupScratch::default();
+            let asked = Asked {
+                threats: &[gun],
+                ..asking(world, scout, &group)
+            };
+            assert!(!asked.is_under_a_gun(to), "where it goes is clear of it");
+            asked.goes_under_a_gun(world, &())
+        };
+        assert!(is_over(runner.world()));
+        for [x, y] in route.iter().filter(|[x, y]| {
+            let [dx, dy] = [x - cx, y - cy - 6];
+            dx * dx + dy * dy <= 64
+        }) {
+            let top = runner.world().voxels().top_solid_z(*x, *y);
+            let top = top.unwrap_or_else(|| panic!("ground"));
+            for z in top - 9..=top {
+                let edit = crate::voxels::VoxelEdit::Set {
+                    at: [*x, *y, z],
+                    material: crate::voxels::Material::AIR,
+                    by: None,
+                };
+                let dug = runner.world_mut().request_voxel_edit(edit);
+                dug.unwrap_or_else(|error| panic!("{error:?}"));
+            }
+        }
+        for _ in 0..3 {
+            let ran = runner.step().unwrap_or_else(|error| panic!("{error}"));
+            assert!(ran.is_some(), "still in the Push");
+        }
+        let world = runner.world();
+        assert!(left(world).contains(&[cx, cy]), "it holds the route");
+        let clear = left(world)
+            .iter()
+            .all(|at| Sq::between(gun.0, world_at(world, *at)) > gun.1);
+        assert!(clear, "the gun reaches none of the route as it is");
+        assert!(is_over(world), "nobody told the seat");
+    }
+
+    /// The standing place at a column as the ground is.
+    fn world_at(world: &World, [x, y]: [i32; 2]) -> [Fx; 3] {
+        world.standing_point([x, y, 0])
+    }
+
     /// The box leaves out no gun that reaches a column of it.
     #[test]
     fn a_gun_that_reaches_a_column_of_a_box_may_reach_the_box() {
@@ -1751,6 +2083,7 @@ mod tests {
         let party = Party::Stake(post);
         let mut runner = pushed(world, 20);
         let (mut held, mut carried) = (0, 0);
+        let empty = a_world_of(600_000).take_cell_claims();
         for _ in 0..120 {
             for _ in 0..13 {
                 let ran = runner.step().unwrap_or_else(|error| panic!("{error}"));
@@ -1758,6 +2091,7 @@ mod tests {
             }
             let world = runner.world();
             let mut claims = world.clone().take_cell_claims();
+            assert_eq!(claims, empty, "between decisions");
             let tally = Tally::default();
             for row in &rows {
                 carried += world.explored_by(*row).count();
@@ -1806,7 +2140,7 @@ mod tests {
             let mut walks = Vec::new();
             for square in squares.squares() {
                 let ends = (scout.here, super::middle_of(&world, OURS, square));
-                if let (Some(walk), work) = asked.served(&mut world, ends, &()) {
+                if let (Some((walk, _)), work) = asked.served(&mut world, ends, &()) {
                     walks.push((walk.clear, square.raw(), work));
                 }
             }

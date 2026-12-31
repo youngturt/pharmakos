@@ -328,13 +328,16 @@ it left with, until it hears.
   long the guns go on; a new noise is a new reason to go. What was looked at is part of the hearing, and moves as it does.
   A scout that on its way finds a gun over the route it holds, or no way on, is done with the whole of that hearing.
 - **It asks the way in turn** (decided). One scout of the match asks the way to a hearing on a decision tick; the
-  seats take turns, and of a seat's scouts those out to a hearing already come first. Which of several squares it walks
-  to soonest is told over as many turns as that takes; the walk home from it is priced in the next, and the walk there
-  in the one after, by the guns known then. A choice under way goes on though fresher noises are heard meanwhile; where
-  others have taken all it was choosing among, it begins again, behind its mates. A scout that is out and waits between
-  two squares stands still, unless it stands under a gun it knows of or must start home by now. So its answer is exactly
-  the soonest unless guns or ground change as it chooses. One not out yet goes on with its scans as it waits, and for it
-  the soonest is the soonest as each walk was priced.
+  seats take turns, and of a seat's scouts those out to a hearing already come first; the rest have theirs round and
+  round, and a turn of one that is out takes none of them out of that round. Which of several squares it walks to
+  soonest is told over as many turns as that takes; the walk home from it is priced in the next, and the walk there in
+  the one after, by the guns known then. If its home, the ground its seat was told of or a gun that may reach the way
+  home changed in between, the walk home is priced once more; if that changed again too, the square is refused. So no
+  scout sets out by an old answer, and none asks without end. A choice under way goes on though fresher noises are heard
+  meanwhile; where others have taken all it was choosing among, it begins again, behind its mates. A scout that is out
+  and waits between two squares stands still, unless it stands under a gun it knows of or must start home by now. So its
+  answer is exactly the soonest unless guns or ground change as it chooses. One not out yet goes on with its scans as it
+  waits, and for it the soonest is the soonest as each walk was priced.
 - **It goes by the ground its seat was told of** (decided). Where a scout goes, by what way, and which guns reach there,
   is read off its seat's own ground, heights too: ground dug where nobody of its seat saw changes nothing it does. What
   it looks at it sees with its own eyes.
@@ -342,8 +345,9 @@ it left with, until it hears.
   and is in time, it is refused. It does not ask for that one again while it knows of the same guns, its seat of the same
   ground, and it stands in the same square of the map. After that the refusal is old: it asks first for what it never
   asked for, then for the one refused longest ago. All is forgotten when it sets out for another noise, when it knows of no
-  noise any more, when it goes out no longer (it turns back to be mended, or its Stake is dark), and when a Push opens. One that is out to a noise and was refused every square left of it since it last set out lets it go, for its
-  mates, and for the other noises.
+  noise any more, when it goes out no longer (it turns back to be mended, or its Stake is dark), and when a Push opens.
+  One that is out to a noise and was refused every square left of it since it last set out lets it go, for its mates, and
+  for the other noises.
 - **Ground first** (decided). While its Stake has ground never explored that it could scan, a Stake's only scout scans
   a cell of it between one hearing and the next.
 - **Two groups that join** may each have a scout out to one place. Once both stand where the group tells them, one

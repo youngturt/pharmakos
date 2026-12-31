@@ -43,6 +43,7 @@ use crate::air::{Patch, Square, Strength};
 use crate::encoding::Enc;
 use crate::picture::NO_KEY;
 use crate::reserved::Reserved;
+use crate::tables::ColumnBox;
 
 /// The ticks of one round of listening: each machine listens on one tick of it,
 /// for the sounds of the whole round, so it hears each once. Ten, because with
@@ -931,9 +932,24 @@ pub(crate) struct Weighing {
     pub(crate) best: Option<(Square, i64)>,
     /// Those no walk was priced to yet.
     pub(crate) left: Patch,
-    /// The ticks of the way home from `best`, once that is told and the way home is
-    /// priced: what is left to ask is the way there.
-    pub(crate) back: Option<u32>,
+    /// The way home from `best`, once that is told and the way home is priced: what is
+    /// left to ask is the way there.
+    pub(crate) back: Option<WayHome>,
+}
+
+/// A way home as a scout priced it, a turn or more before it sets out.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct WayHome {
+    /// How many ticks it takes.
+    pub(crate) ticks: u32,
+    /// The columns it goes through all lie in here.
+    pub(crate) columns: ColumnBox,
+    /// Where home is, the ground its seat was told of and the guns it knew that may reach
+    /// into `columns`, in one number that is never zero.
+    pub(crate) by: u64,
+    /// Whether it was priced once before, by what no longer stood as the scout came to
+    /// set out. It is not priced a third time.
+    pub(crate) is_second: bool,
 }
 
 impl Weighing {
@@ -956,6 +972,30 @@ impl Weighing {
             left: self.left.less(self.left.less(squares)),
             back: self.back.filter(|_| best.is_some()),
         }
+    }
+}
+
+impl WayHome {
+    fn sides(&self) -> [i16; 4] {
+        let ([lx, ly], [hx, hy]) = (self.columns.min_column(), self.columns.max_column());
+        [lx, ly, hx, hy]
+    }
+
+    fn row(&self) -> WayHomeRow {
+        (self.ticks, self.sides(), self.by, self.is_second)
+    }
+
+    /// The way home `row` says, or `None` where no scout holds that.
+    fn read((ticks, sides, by, is_second): WayHomeRow) -> Option<WayHome> {
+        let [lx, ly, hx, hy] = sides;
+        let columns = ColumnBox::new([lx, ly], [hx, hy])?;
+        let stands = by != 0 && lx >= 0 && ly >= 0;
+        stands.then_some(WayHome {
+            ticks,
+            columns,
+            by,
+            is_second,
+        })
     }
 }
 
@@ -1247,29 +1287,35 @@ impl EarTables {
     /// Of the unit rows `of` says yes to that wait to ask the way, one: of those out to
     /// a noise already, or else of the others, the one that began to tell its squares
     /// apart in a turn before, or else the first from the turn of seat `seat` on and
-    /// round again. The seat's next turn begins past it.
+    /// round again. The seat's next turn begins past it, but where it is out to a noise:
+    /// such a one is served out of the round, and those that are not keep their places.
     pub(crate) fn take_turn(&mut self, seat: usize, of: impl Fn(usize) -> bool) -> Option<usize> {
         let count = self.searches.len();
         let turn = self.turns.get_mut(seat)?;
         let from = crate::math::index::row(*turn).min(count);
-        let mut found = [None; 4];
+        let (mut of_those_out, mut of_the_others) = ([None; 2], [None; 2]);
         for row in (from..count).chain(0..from) {
             let search = self.searches.get(row).filter(|search| search.waiting);
             let Some(search) = search.filter(|_| of(row)) else {
                 continue;
             };
             let is_out = self.claims.get(row).is_some_and(|noise| *noise != NO_NOISE);
-            let place = match (is_out, !search.weighing.is_over()) {
-                (true, true) => 0,
-                (true, false) => 1,
-                (false, true) => 2,
-                (false, false) => 3,
+            let [begun, not_begun] = if is_out {
+                &mut of_those_out
+            } else {
+                &mut of_the_others
             };
-            if let Some(slot) = found.get_mut(place) {
-                *slot = slot.or(Some(row));
-            }
+            let slot = if search.weighing.is_over() {
+                not_begun
+            } else {
+                begun
+            };
+            *slot = slot.or(Some(row));
         }
-        let next = found.into_iter().flatten().next()?;
+        if let Some(out) = of_those_out.into_iter().flatten().next() {
+            return Some(out);
+        }
+        let next = of_the_others.into_iter().flatten().next()?;
         *turn = u32::try_from(next).ok()?.saturating_add(1);
         Some(next)
     }
@@ -1380,7 +1426,12 @@ impl EarTables {
                 enc.u64(search.stamp);
                 enc.bool(search.weighing.back.is_some());
                 if let Some(back) = search.weighing.back {
-                    enc.u32(back);
+                    enc.u32(back.ticks);
+                    for side in back.sides() {
+                        enc.i32(i32::from(side));
+                    }
+                    enc.u64(back.by);
+                    enc.bool(back.is_second);
                 }
             }
         }
@@ -1426,7 +1477,7 @@ pub type HeardRow = (
 /// unit row; whether it waits; the soonest square so far with what the walk there costs,
 /// and the words of those still to weigh; the squares it was refused, longest ago first;
 /// how many of the last by what it knows still, and how many since it set out; what
-/// it knew, in one number; and the ticks of the way home from the soonest, once priced.
+/// it knew, in one number; and the way home from the soonest, once priced.
 pub type SearchRow = (
     u32,
     bool,
@@ -1436,8 +1487,13 @@ pub type SearchRow = (
     u16,
     u16,
     u64,
-    Option<u32>,
+    Option<WayHomeRow>,
 );
+
+/// A way home a scout priced as the snapshot carries it: its ticks; the columns it lies
+/// in, `[min x, min y, max x, max y]`; what it was priced by, in one number; and whether
+/// it was priced twice.
+pub type WayHomeRow = (u32, [i16; 4], u64, bool);
 
 /// One kind of holder's blocks of `R` as the snapshot carries them, in block order,
 /// the ones that hold nothing left out: each block's index, its key and its rows.
@@ -1574,7 +1630,7 @@ impl EarsFile {
                         refused.now,
                         refused.since,
                         search.stamp,
-                        search.weighing.back,
+                        search.weighing.back.map(|back| back.row()),
                     )
                 })
                 .collect(),
@@ -1742,7 +1798,9 @@ impl EarsFile {
                 weighing: Weighing {
                     best: best.map(|(best, cost)| (Square::from_raw(best), cost)),
                     left: Patch::from_words(*left),
-                    back: *back,
+                    back: back
+                        .map(|back| WayHome::read(back).ok_or(EarsRefused("ears_searches")))
+                        .transpose()?,
                 },
                 refused,
                 stamp: *stamp,
@@ -1953,7 +2011,39 @@ mod tests {
             tables.set_search(row, &Search::NONE);
             turns.push(row);
         }
-        assert_eq!(turns, [4, 5, 2, 1, 3, 0]);
+        assert_eq!(turns, [4, 2, 5, 1, 3, 0]);
+    }
+
+    /// One that is out and asks again and again takes no turn of those that are not: they
+    /// have theirs round and round between.
+    #[test]
+    fn one_out_that_asks_often_keeps_nobody_from_its_round() {
+        let rooms = EarRooms {
+            seats: 1,
+            beacons: 1,
+            units: 6,
+            of_a_unit: 1,
+            of_a_group: 1,
+            of_a_seat: 1,
+            fired_memory: 1,
+        };
+        let mut tables = EarTables::new(rooms);
+        let waits = |waiting| Search {
+            waiting,
+            ..Search::NONE
+        };
+        for row in 0..6 {
+            tables.set_search(row, &waits(true));
+        }
+        tables.set_claim(2, Some(7));
+        let mut turns = Vec::new();
+        for turn in 0..24 {
+            tables.set_search(2, &waits(turn % 2 == 0));
+            turns.extend(tables.take_turn(0, |_| true));
+        }
+        let (out, others): (Vec<usize>, Vec<usize>) = turns.iter().partition(|row| **row == 2);
+        assert_eq!(out.len(), 12);
+        assert_eq!(others, [0, 1, 3, 4, 5, 0, 1, 3, 4, 5, 0, 1]);
     }
 
     /// Crossing, the better strength, the ends and the telling: none cares which
