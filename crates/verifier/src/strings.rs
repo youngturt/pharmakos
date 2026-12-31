@@ -260,6 +260,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Installing a rote on a tower came later in the game. Nothing you wrote was \
                    dropped.",
     },
+    // M8's `ears4`: `heard_near` asking after a voice, which nothing can hear until
+    // M8's step B.
+    Text {
+        code: "E0032",
+        message: "`heard_near` asks after a VOICE, and no voice can be heard in this build; \
+                  GUNFIRE is the only sound it can ask after.",
+        beginner: "Voices on the radio come later in the game. Ask about gunfire instead.",
+    },
     // --- E01xx: limits and required blocks -----------------------------------
     Text {
         code: "E0101",
@@ -383,14 +391,15 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "E0209",
         message: "an enemy predicate must declare its freshness.",
-        beginner: "Say how recently you must have seen the thing you are asking about.",
+        beginner: "Say how recently you must have seen or heard the thing you are asking about.",
     },
     Text {
         code: "E0210",
         message: "`known_within_ms` is {found} ms, and a freshness of VISIBLE_NOW reads no \
                   window; only KNOWN_WITHIN reads one.",
-        beginner: "\"Visible now\" asks about what your side sees this moment, so it takes no \
-                   time window. Leave the window out, or ask about what was seen within it.",
+        beginner: "\"Visible now\" asks about what your side sees or hears this moment, so it \
+                   takes no time window. Leave the window out, or ask about what was seen or \
+                   heard within it.",
     },
     // --- E03xx: control flow -------------------------------------------------
     Text {
@@ -558,6 +567,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         message: "{what} on column {x}, {y}, and one building stands on a column: {then}.",
         beginner: "A beacon's column holds the beacon and nothing else. Choose a column beside \
                    it.",
+    },
+    // M8's `ears4`: only what was heard is measured from the commander.
+    Text {
+        code: "E0423",
+        message: "`my_commander` is a place to measure from in `heard_near` only, and {predicate} \
+                  is not it.",
+        beginner: "Only gunfire can be asked about near your commander. Here, name one of your own \
+                   beacons or a place on the map.",
     },
     // --- E05xx: settings and recycle -----------------------------------------
     Text {
@@ -1846,6 +1863,16 @@ pub const FIX_ADD_WINDOW: &str = concat!(
 );
 /// E0210's Fix.
 pub const FIX_DROP_WINDOW: &str = "Leave the window out";
+/// [`FIX_VISIBLE_NOW`] for a sound (`heard_near`).
+pub const FIX_HEARD_NOW: &str = "Ask about what was heard just now";
+/// [`FIX_KNOWN_WITHIN`] for a sound.
+pub const FIX_HEARD_WITHIN: &str = "Ask about what was heard within the window";
+/// [`FIX_ADD_WINDOW`] for a sound.
+pub const FIX_ADD_HEARD_WINDOW: &str = concat!(
+    "Ask about what was heard in the last ",
+    fix_window_seconds!(),
+    " seconds"
+);
 /// W0706's Fix: swap the fixed site for the description it should have been.
 pub const FIX_COVER_NEAREST_VENT: &str = "Cover the nearest vent you do not cover yet";
 /// I0003's Fix: write the named default out.

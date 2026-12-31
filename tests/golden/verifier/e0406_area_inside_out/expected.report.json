@@ -70,10 +70,10 @@
       ]
     }
   ],
-  "report_hash": "bWyiPaIDFSo=",
+  "report_hash": "bRTv3Kg9LkY=",
   "rules_hash": "mTdtjRqUjiY=",
   "plan_fingerprint": "uToiLsH+VGk=",
-  "verifier_version": "0.1.0-s4.24",
+  "verifier_version": "0.1.0-s4.25",
   "size_units": 2,
   "size_budget": 128
 }

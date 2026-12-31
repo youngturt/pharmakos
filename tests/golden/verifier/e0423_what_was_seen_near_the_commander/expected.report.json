@@ -1,0 +1,47 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0423",
+      "severity": "ERROR",
+      "path": "/declarative/handlers/0/when/enemy_structure_near/near/my_commander",
+      "message": "`my_commander` is a place to measure from in `heard_near` only, and `enemy_structure_near` is not it.",
+      "beginner": "Only gunfire can be asked about near your commander. Here, name one of your own beacons or a place on the map."
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/handlers/0/body/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/handlers/0/body/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    }
+  ],
+  "report_hash": "0jEaBxZva0Y=",
+  "rules_hash": "mTdtjRqUjiY=",
+  "plan_fingerprint": "FBM9XONBeCs=",
+  "verifier_version": "0.1.0-s4.25",
+  "size_units": 3,
+  "size_budget": 128
+}
+

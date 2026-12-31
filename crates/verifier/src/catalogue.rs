@@ -498,6 +498,14 @@ pub const CATALOGUE: &[Entry] = &[
             "retired by S4's slice 1's sim lane, which built the install row",
         ),
     },
+    // M8's `ears4`: `heard_near` asking after a `VOICE`, on the wire for M8's step B
+    // and refused until something speaks ([`crate::refusals`]).
+    Entry {
+        code: "E0032",
+        family: Family::DecodeAndVersion,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
     // --- E01xx: limits and required blocks -----------------------------------
     Entry {
         code: "E0101",
@@ -855,6 +863,14 @@ pub const CATALOGUE: &[Entry] = &[
         family: Family::ReferencesAndPlacement,
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M8's `ears4`: `near: my_commander` in a predicate other than `heard_near`. A
+    // question about the file alone.
+    Entry {
+        code: "E0423",
+        family: Family::ReferencesAndPlacement,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
     },
     // --- E05xx: settings and recycle -----------------------------------------
     Entry {

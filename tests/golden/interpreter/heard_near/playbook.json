@@ -1,0 +1,15 @@
+{
+  "schema_version": {"major": 1, "minor": 0},
+  "meta": {"title": "Gunfire near the commander", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {"label": "guns", "wait_until": {"condition": {"heard_near": {"near": {"my_commander": {}}, "radius_voxels": 96, "freshness": {"kind": "VISIBLE_NOW"}, "sound": "GUNFIRE"}}}, "timeout_ms": 12000},
+      {"label": "closer", "skip_if": {"heard_near": {"near": {"my_commander": {}}, "radius_voxels": 24, "freshness": {"kind": "KNOWN_WITHIN", "known_within_ms": 2147483647}, "sound": "GUNFIRE"}}, "hold": {"ms": 500}},
+      {"label": "quiet", "wait_until": {"condition": {"not": {"item": {"heard_near": {"near": {"safest": {}}, "radius_voxels": 96, "freshness": {"kind": "KNOWN_WITHIN", "known_within_ms": 2000}, "sound": "GUNFIRE"}}}}}, "timeout_ms": 12000},
+      {"label": "remembered", "skip_if": {"heard_near": {"near": {"beacon_anchor": {"beacon_id": "b_00"}}, "radius_voxels": 4294967295, "freshness": {"kind": "KNOWN_WITHIN", "known_within_ms": 2147483647}, "sound": "GUNFIRE"}}, "hold": {"ms": 1000}}
+    ],
+    "handlers": []
+  },
+  "fallback": {"hold": {"at": {"safest": {}}}}
+}

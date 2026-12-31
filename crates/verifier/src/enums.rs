@@ -28,8 +28,8 @@ use pharmakos_proto::gp::v1::{
     BeaconFilter, BuildTarget, Condition, FeatureRef, Freshness, IntCompare, InterfaceStep,
     Location, MandateSettings, Playbook, Step, attack_settings, beacon_filter,
     beacon_units_by_role, build_settings, build_target, cmdr_hp_pct, condition, defend_settings,
-    feature_ref, freshness, handler, int_compare, interface_row, location, mandate_settings, meta,
-    mine_settings, move_step, on_fail, playbook, step,
+    feature_ref, freshness, handler, heard_near, int_compare, interface_row, location,
+    mandate_settings, meta, mine_settings, move_step, on_fail, playbook, step,
 };
 
 use crate::pointer;
@@ -353,6 +353,15 @@ impl Visit for Enums<'_> {
             }
             Some(condition::Node::EnemyStructureNear(predicate)) => {
                 self.freshness(at, "enemy_structure_near", predicate.freshness.as_ref());
+            }
+            Some(condition::Node::HeardNear(predicate)) => {
+                self.freshness(at, "heard_near", predicate.freshness.as_ref());
+                self.raw::<heard_near::Sound>(
+                    at,
+                    &["heard_near", "sound"],
+                    "sound",
+                    predicate.sound,
+                );
             }
             Some(condition::Node::KwSupply(predicate)) => {
                 self.compare(at, ["kw_supply", "kw"], predicate.kw.as_ref());

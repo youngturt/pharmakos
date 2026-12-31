@@ -37,10 +37,10 @@
       "beginner": "The more an enemy trusts its Stake, the longer it takes to strip. The grade in force when the work starts sets the time."
     }
   ],
-  "report_hash": "PUgt6yfQIEA=",
+  "report_hash": "zEi1gnU+jPA=",
   "rules_hash": "mTdtjRqUjiY=",
   "plan_fingerprint": "qam8Rpfai4Q=",
-  "verifier_version": "0.1.0-s4.24",
+  "verifier_version": "0.1.0-s4.25",
   "size_units": 3,
   "size_budget": 128
 }

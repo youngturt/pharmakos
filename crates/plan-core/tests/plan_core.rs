@@ -500,6 +500,39 @@ fn s3s_constructs_round_trip_canonicalise_and_render_to_their_goldens() {
 }
 
 #[test]
+fn heard_near_round_trips_canonicalises_and_renders_to_its_goldens() {
+    let text = read(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("cases")
+            .join("heard_near.jsonc"),
+    );
+    let document = Document::parse(&text).expect("the fixture parses");
+    assert_eq!(document.to_text(), text, "load-and-save lost a byte");
+    let canonical = canonicalise_text(&text).expect("the fixture canonicalises");
+    assert!(
+        canonical.relocated.is_empty(),
+        "nothing in the fixture is written at a default: {:?}",
+        canonical.relocated
+    );
+    assert_golden("heard_near", "jsonc", &canonical.text);
+    let again = canonicalise_text(&canonical.text).expect("the canonical text canonicalises");
+    assert_eq!(
+        again.text, canonical.text,
+        "the canonical form is a fixed point"
+    );
+    let prose = render_plan(&canonical.playbook, &context(), &rules())
+        .expect("the committed rules table is complete");
+    for said in [
+        "gunfire was surely within 48 voxels of your commander, heard in the last 30 s",
+        "gunfire was surely within 60 voxels of the safest own beacon, heard just now",
+    ] {
+        assert!(prose.contains(said), "the prose says `{said}`:\n{prose}");
+    }
+    assert_golden("heard_near", "prose.txt", &prose);
+}
+
+#[test]
 fn s2s_constructs_round_trip_canonicalise_and_render_to_their_goldens() {
     // A Defend arm and an Attack arm with every field, an edit writing a
     // present `false`, an empty switch, and a wall target with its box.
@@ -557,6 +590,8 @@ fn rendered_cases() -> Vec<(&'static str, String)> {
         ("cover_the_nearest_vent", cover_the_nearest_vent()),
         ("defend_and_attack", defend_and_attack()),
         ("predicates_and_toward", case("predicates_and_toward")),
+        // M8's `ears4`: what was heard, and near whom.
+        ("heard_near", case("heard_near")),
         // S3's `fixq`: values at their defaults, chipped, some outside.
         ("defaults", case("defaults")),
         // S4's slice 1: the install row, its rote and its turn.

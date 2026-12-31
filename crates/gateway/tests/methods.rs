@@ -3941,6 +3941,7 @@ fn get_vocabulary_answers_its_golden() {
         "enemy_units_near",
         "enemy_beacon_known",
         "enemy_structure_near",
+        "heard_near",
         "kw_supply",
         "kw_draw",
     ] {

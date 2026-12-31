@@ -278,8 +278,8 @@ fn arm_example(text: &str, message: &str, arm: &str, pointer: &str) -> String {
         }
         (
             _,
-            "safest" | "covered" | "enemy_commander" | "any_kind" | "nearest" | "weakest"
-            | "most_threatened",
+            "safest" | "covered" | "enemy_commander" | "my_commander" | "any_kind" | "nearest"
+            | "weakest" | "most_threatened",
         ) => String::from("{}"),
         (_, "on") => format!(r#"{{"feature_id":"{VENT}"}}"#),
         (_, "covering") => format!(r#"{{"vent":{pick}}}"#),
@@ -705,6 +705,7 @@ fn rendered_cases() -> Vec<(&'static str, String)> {
         ("cover_the_nearest_vent", case("cover_the_nearest_vent")),
         ("defend_and_attack", case("defend_and_attack")),
         ("predicates_and_toward", case("predicates_and_toward")),
+        ("heard_near", case("heard_near")),
     ]
 }
 

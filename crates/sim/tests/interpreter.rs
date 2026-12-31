@@ -66,6 +66,7 @@ const CASES: &[&str] = &[
     "enemy_units_near",
     "enemy_beacon_known",
     "enemy_structure_near",
+    "heard_near",
 ];
 
 /// How many ticks a transcript case plays, per case.
@@ -289,8 +290,56 @@ fn setup(case: &str, world: &mut World) {
                 .raise_structure(SeatId::new(1), theirs, StructureKind::Generator, at)
                 .expect("room for a structure");
         }
+        // A raider of seat 1's and a scout of seat 2's, out of every eye of seat 0's
+        // and near enough to be heard; `stage()` puts them side by side for a while.
+        "heard_near" => {
+            set_fire(world, HOLD_FIRE);
+            for (seat, kind, at) in the_fight(world) {
+                world
+                    .field_unit(SeatId::new(seat), core_of(world, seat), kind, at)
+                    .expect("room for a unit");
+            }
+        }
         _ => {}
     }
+}
+
+/// How far from seat 0's core on both sides, towards the map's middle, the `heard_near`
+/// case's guns fire.
+const FIGHT_OFF: i32 = 30;
+
+/// The two units of the `heard_near` case: a raider of seat 1's, and a scout of seat
+/// 2's two columns on, with where each stands.
+fn the_fight(world: &World) -> [(u8, pharmakos_sim::tables::UnitKind, [Fx; 3]); 2] {
+    use pharmakos_sim::tables::UnitKind;
+    let home = core_at(world, CASE_SEAT);
+    let [width, depth, _] = world.voxels().size();
+    let towards = |at: Fx, side: u32| {
+        let middle = i32::midpoint(0, i32::try_from(side).expect("a map's side"));
+        if at.floor_voxels() < middle { 1 } else { -1 }
+    };
+    let (dx, dy) = (
+        FIGHT_OFF * towards(home[0], width),
+        FIGHT_OFF * towards(home[1], depth),
+    );
+    [
+        (1, UnitKind::Raider, beside(world, home, dx, dy)),
+        (2, UnitKind::Scout, beside(world, home, dx + 2, dy)),
+    ]
+}
+
+/// `MandateSettings.Roe`'s wire values.
+const HOLD_FIRE: u8 = 1;
+const FREE_FIRE: u8 = 3;
+
+/// Seat 1's core's guns fire as `roe` says.
+fn set_fire(world: &mut World, roe: u8) {
+    let theirs = core_of(world, 1);
+    let common = pharmakos_sim::tables::Common {
+        roe,
+        retreat_hp_pct: 0,
+    };
+    world.set_common(theirs, common);
 }
 
 /// What an S3 predicate case does to the world during its Push, before tick
@@ -323,6 +372,26 @@ fn stage(case: &str, tick: u32, world: &mut World) {
         ("enemy_beacon_known", 120) => {
             let to = beside(world, core_at(world, CASE_SEAT), 3, 0);
             carry(world, CASE_SEAT, to);
+        }
+        // The raider and the scout stay side by side, and the raider fires from tick
+        // 40 to tick 80.
+        ("heard_near", _) => {
+            match tick {
+                40 => set_fire(world, FREE_FIRE),
+                80 => set_fire(world, HOLD_FIRE),
+                _ => {}
+            }
+            for (seat, kind, at) in the_fight(world) {
+                let units = world.units();
+                let row = units
+                    .kinds()
+                    .iter()
+                    .zip(units.seats())
+                    .position(|(held, of)| *held == kind.id() && *of == seat)
+                    .expect("the case's unit");
+                let unit = pharmakos_sim::tables::UnitId::new(units.ids()[row]);
+                assert!(world.place_unit_directly(unit, at), "the unit stands");
+            }
         }
         // A Generator homed to seat 0's core is finished at tick 60, on the
         // vent nearest the core, so it supplies.
@@ -437,6 +506,10 @@ fn a_transcript_is_a_record_of_decisions_five_ticks_apart() {
             let tick: u32 = field(row, 0)
                 .and_then(|field| field.parse().ok())
                 .unwrap_or_else(|| panic!("{case}: a transcript line starts with a tick"));
+            // Nor is what a case's setup put in the world before the Push.
+            if tick == 0 {
+                continue;
+            }
             assert_eq!(tick % 5, 1, "{case}: {row} did not land on a decision tick");
             checked = checked.saturating_add(1);
         }
@@ -2029,6 +2102,11 @@ fn the_refusal_table_and_the_arms_agree() {
             walk(
                 r#"{"beacon_anchor": {"nearest": {"filter": {"side": "OWN", "tags": ["east"]}}}}"#,
             ),
+            String::new(),
+        ),
+        (
+            "heard_near_voice",
+            r#"{"label": "h", "hold": {"ms": 1000}, "skip_if": {"heard_near": {"near": {"my_commander": {}}, "radius_voxels": 48, "freshness": {"kind": "VISIBLE_NOW"}, "sound": "VOICE"}}}"#.to_owned(),
             String::new(),
         ),
     ];

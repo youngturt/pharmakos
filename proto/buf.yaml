@@ -76,3 +76,22 @@ breaking:
   # discharging nothing, deletes it. When no `ignore_only:` key follows, the
   # last proto change discharged nothing. The pull request that adds or deletes
   # a block names it.
+  ignore_only:
+    # M8's `ears4` (docs/design/m8-plan-ears.md). One rule, one file, one held
+    # range, its first number taken by a field of what it was held for and the
+    # rest held again.
+    #
+    # gp/v1/playbook.proto, `Condition`:
+    #   * 63-69 were held for the rest of enemy knowledge. 63 takes
+    #     `heard_near`; 64-69 stay held.
+    #
+    # `NearPlace.my_commander` takes 4, which no `reserved` statement held, and
+    # `Location` holds 4 from this change on: neither discharges anything.
+    #
+    # buf sees the old range go away and cannot tell a discharge from an
+    # un-reservation; tests/golden/proto/expected.reserved.txt shows the
+    # narrowing, which is the reviewable half. Inert once this change is on
+    # main. The next proto pull request replaces this block with its own, or
+    # deletes it if it discharges nothing.
+    RESERVED_MESSAGE_NO_DELETE:
+      - gp/v1/playbook.proto

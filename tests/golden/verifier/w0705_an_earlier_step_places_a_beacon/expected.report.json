@@ -48,10 +48,10 @@
       "beginner": "A description is read when its step starts, and a beacon placed before then can change what it picks."
     }
   ],
-  "report_hash": "QPXlzFO4uWI=",
+  "report_hash": "67M9C2SO2qo=",
   "rules_hash": "mTdtjRqUjiY=",
   "plan_fingerprint": "O2wOEFtqpko=",
-  "verifier_version": "0.1.0-s4.24",
+  "verifier_version": "0.1.0-s4.25",
   "size_units": 2,
   "size_budget": 128
 }

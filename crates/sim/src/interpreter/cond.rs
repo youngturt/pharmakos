@@ -59,6 +59,8 @@
 //!   `AVOID_KNOWN_THREATS` pays included. A beacon the seat knows of no way to
 //!   is skipped, and where there is none the selector picks nothing.
 
+use crate::air::{Patch, Square};
+use crate::ears::SoundKind;
 use crate::interpreter::{BeaconSpec, Cond, Filter, Freshness, Near};
 use crate::knowledge::AssetKind;
 use crate::math::fixed::{Fx, Sq};
@@ -415,6 +417,72 @@ pub(crate) fn evaluate(view: &View<'_>, walks: &mut Walks<'_>, condition: &Cond)
                         && within_radius(seen.at, centre, *radius)
                 }) > 0
             }),
+        Cond::HeardNear(near, radius, fresh) => near_point(view, walks, *near)
+            .is_some_and(|centre| heard_within(view, centre, *radius, *fresh)),
+    }
+}
+
+/// Whether the commander knows of gunfire that passes `fresh` and was surely within
+/// `radius` whole voxels of `centre` (`heard_near`): a patch every square of which has
+/// its middle that near, the heights left out. One square outside it is enough for the
+/// sound to have come from there. Reads what the commander's picture heard
+/// ([`World::commander_picture`]), and never the world's guns.
+///
+/// [`World::commander_picture`]: crate::world::World::commander_picture
+fn heard_within(view: &View<'_>, centre: [Fx; 3], radius: u32, fresh: Freshness) -> bool {
+    let world = view.world;
+    let now = world.tick().raw();
+    // The squares inside, worked out when the first row fresh enough asks for them.
+    let mut inside: Option<Patch> = None;
+    world
+        .heard_by(world.commander_picture(view.seat))
+        .iter()
+        .any(|heard| {
+            view.meter.rows(1);
+            if heard.sounds_like != SoundKind::Gunfire || !was_just_heard(fresh, heard.last, now) {
+                return false;
+            }
+            let inside = inside.get_or_insert_with(|| squares_within(view, centre, radius));
+            !heard.patch.is_empty() && heard.patch.less(*inside).is_empty()
+        })
+}
+
+/// What working out [`squares_within`] is charged as: a row for each sixteen squares.
+const SQUARES_WORK: usize = 16;
+
+/// The squares of the map whose middles lie within `radius` whole voxels of `centre`.
+fn squares_within(view: &View<'_>, centre: [Fx; 3], radius: u32) -> Patch {
+    view.meter.rows(SQUARES_WORK);
+    let [x, y, _] = centre;
+    let grid = view.world.rules().squares();
+    let near = |square: Square| {
+        let (mx, my) = grid.middle(square);
+        // E7: cannot miss: a map's columns fit an `i16`, and a middle is one of them
+        let (Ok(mx), Ok(my)) = (i16::try_from(mx), i16::try_from(my)) else {
+            return false;
+        };
+        let middle = [Fx::from_voxels(mx), Fx::from_voxels(my), Fx::ZERO];
+        within_radius(middle, [x, y, Fx::ZERO], radius)
+    };
+    Square::all()
+        .filter(|square| near(*square))
+        .fold(Patch::EMPTY, |inside, square| {
+            inside.joined(Patch::only(square))
+        })
+}
+
+/// Whether a sound last heard on tick `last` passes `fresh` on tick `now`.
+///
+/// `VISIBLE_NOW` is less than two rounds of listening: a shot is heard up to a round
+/// after it was fired, so one round would let a single shot fall between two
+/// decisions, never true.
+fn was_just_heard(fresh: Freshness, last: u32, now: u32) -> bool {
+    match fresh {
+        // E7: rule: a sound was made on a tick already played, so it is never later than now
+        Freshness::VisibleNow => {
+            now.saturating_sub(last) < crate::ears::ROUND_TICKS.saturating_mul(2)
+        }
+        Freshness::KnownWithin(_) => is_fresh(fresh, last, now),
     }
 }
 
@@ -472,6 +540,7 @@ fn near_point(view: &View<'_>, walks: &mut Walks<'_>, near: Near) -> Option<[Fx;
             let row = view.beacon_row(resolve_beacon(view, walks, spec)?)?;
             view.row_at(row)
         }
+        Near::Commander => view.commander_at(),
     }
 }
 

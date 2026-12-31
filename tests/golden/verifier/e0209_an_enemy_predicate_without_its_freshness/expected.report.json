@@ -6,7 +6,7 @@
       "severity": "ERROR",
       "path": "/declarative/handlers/0/when/enemy_beacon_known/freshness",
       "message": "an enemy predicate must declare its freshness.",
-      "beginner": "Say how recently you must have seen the thing you are asking about.",
+      "beginner": "Say how recently you must have seen or heard the thing you are asking about.",
       "suggestions": [
         {
           "title": "Ask about what is visible now",
@@ -44,10 +44,10 @@
       ]
     }
   ],
-  "report_hash": "1m50A3CywNY=",
+  "report_hash": "LEDgm0mKFe0=",
   "rules_hash": "mTdtjRqUjiY=",
   "plan_fingerprint": "Lr7988fe3tg=",
-  "verifier_version": "0.1.0-s4.24",
+  "verifier_version": "0.1.0-s4.25",
   "size_units": 3,
   "size_budget": 128
 }

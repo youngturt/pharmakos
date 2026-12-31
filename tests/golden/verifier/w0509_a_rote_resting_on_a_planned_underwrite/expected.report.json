@@ -55,10 +55,10 @@
       "beginner": "The least time the walking can take; going round anything in the way takes longer."
     }
   ],
-  "report_hash": "xHi5FaKvh3w=",
+  "report_hash": "H4SiWE7ECxY=",
   "rules_hash": "mTdtjRqUjiY=",
   "plan_fingerprint": "QRZ8szwuCZ0=",
-  "verifier_version": "0.1.0-s4.24",
+  "verifier_version": "0.1.0-s4.25",
   "size_units": 5,
   "size_budget": 128
 }

@@ -1558,9 +1558,11 @@ message Handler {
 //     required Freshness.
 //   S4 fills: capability licence and structure state and mast coverage
 //     (80-89), with reach and radio.
+//   M8's `ears4` fills: enemy knowledge's gunfire heard near (63), with a
+//     required Freshness.
 //   S6 fills, with the full editor: commander position (23-29), the rest of
 //     the clock (31-39), own beacon's reports since (46-49), aggregates
-//     (50-59), the rest of enemy knowledge (63-69), the income forecast
+//     (50-59), the rest of enemy knowledge (64-69), the income forecast
 //     (74-79) and posture (92-99).
 //
 // The numbers S3 fills are on the wire from S3's `con6` and have their effect
@@ -1593,6 +1595,7 @@ message Condition {
     EnemyUnitsNear enemy_units_near = 60;
     EnemyBeaconKnown enemy_beacon_known = 61;
     EnemyStructureNear enemy_structure_near = 62;
+    HeardNear heard_near = 63;
 
     // --- economy (70-79) --------------------------------------------------
     Treasury treasury = 70;
@@ -1626,8 +1629,8 @@ message Condition {
   reserved 50 to 59;
 
   // RESERVED — the rest of enemy knowledge, held for a further predicate. Any
-  // that lands carries a Freshness, as 60-62 do. S6 (decision 2).
-  reserved 63 to 69;
+  // that lands carries a Freshness, as 60-63 do. S6 (decision 2).
+  reserved 64 to 69;
 
   // RESERVED — the rest of the economy family: income forecast. S6 (decision
   // 2).
@@ -1815,7 +1818,8 @@ message EnemyUnitsNear {
 }
 
 // The place an enemy predicate measures from. It spells Location's three fixed
-// arms on Location's numbers, and has no site arm: `on`, `covering` and `toward`
+// arms on Location's numbers, adds one of its own, the commander, and has no site
+// arm: `on`, `covering` and `toward`
 // say where a thing is built, which is no place to measure from, and a condition
 // that could name a feature would have to rank one, which a condition never does.
 //
@@ -1826,6 +1830,11 @@ message NearPlace {
     Voxel voxel = 1;
     BeaconRef beacon_anchor = 2;
     Safest safest = 3;
+
+    // Where the seat's commander stands. Legal only in HeardNear.near: the
+    // verifier refuses it in the other predicates (E0423). Location holds this
+    // number, so no arm of its own ever lands on it.
+    MyCommander my_commander = 4;
   }
 
   // RESERVED — Location's site range (`on`, `covering`, `toward` and what
@@ -1870,6 +1879,45 @@ message EnemyStructureNear {
 
 // "a structure of any kind" — EnemyStructureNear.any_kind.
 message AnyStructure {}
+
+// Whether a sound was heard that is surely within a radius of a place, under a
+// freshness window (M8's `ears4`; docs/design/sensing.md, section 3.6). What is
+// heard is a patch, the squares of the map a sound may have come from, and never a
+// place. This is true when the commander knows of a patch every square of which has
+// its middle within the radius. A broad patch over the place is not enough: the
+// sound may have come from outside.
+//
+// It reads what the commander knows, as the other predicates of this family do: what
+// it heard itself while it is out, and what its Stake's group heard while it stands
+// at one. It says nothing of who made the sound, which nobody knows.
+message HeardNear {
+  NearPlace near = 1;
+
+  // Whole voxels from `near`, inclusive, as a straight-line distance on the map,
+  // whatever the heights. Required: 0 is no radius, and an omitted radius is not
+  // one of the header's named defaults, so it is a verifier error.
+  uint32 radius_voxels = 2;
+
+  // Required, as EnemyUnitsNear.freshness is. The age is that of the last time it
+  // was heard. VISIBLE_NOW is heard less than two rounds of listening ago, one
+  // second: everybody listens once a round, half a second, so a single shot is
+  // heard up to a round late.
+  Freshness freshness = 3;
+
+  // What was heard. Required.
+  Sound sound = 4;
+
+  enum Sound {
+    SOUND_UNSPECIFIED = 0;
+
+    // A gun.
+    GUNFIRE = 1;
+
+    // A voice on the radio. Held for step B: no voice can be heard yet, so the
+    // verifier refuses it (E0032) and the editor does not offer it.
+    VOICE = 2;
+  }
+}
 
 // The seat treasury in whole $.
 message Treasury {
@@ -1982,7 +2030,7 @@ message FallbackPatrol {
 // own because the fixed reflex names it directly and the editor renders it as
 // a place, not as a beacon.
 //
-// Numbers 4-9 are free for a further fixed form.
+// Numbers 5-9 are free for a further fixed form.
 message Location {
   oneof place {
     Voxel voxel = 1;
@@ -2034,6 +2082,10 @@ message Location {
     // E0028; `pred` retired that refusal for `toward` and retired E0028.
     Toward toward = 12;
   }
+
+  // RESERVED — NearPlace's `my_commander`, which is no place to walk to or build
+  // at. Held so that the two messages never spell two arms on one number.
+  reserved 4;
 
   // RESERVED — the rest of the site range, 13-49, for a further site. Held so
   // a later form cannot land on a number a hand-written file already used.

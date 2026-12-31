@@ -552,8 +552,11 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// reports are not comparable with `0.1.0-s4.22`'s. `0.1.0-s4.24` knows the
 /// Radio Mast (M8's `mast0`): queued, priced and asked about as the Sensor
 /// Spire is, and refused without its own licence. Its reports are not
-/// comparable with `0.1.0-s4.23`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.24";
+/// comparable with `0.1.0-s4.23`'s. `0.1.0-s4.25` knows what a rule may ask of
+/// gunfire heard near a place (M8's `ears4`): `heard_near`, whose `VOICE` is refused
+/// (`E0032`) and which alone measures from the commander (`E0423`). Its reports are
+/// not comparable with `0.1.0-s4.24`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.25";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

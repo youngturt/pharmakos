@@ -769,3 +769,12 @@ a name no blueprint has, so its plan fingerprint moved too), and `E0514` lists i
 can ask about (`e0514_a_predicate_about_a_wall`). No case is new. The gateway's `demo_*_verify`,
 `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved by the version and the
 hashes alone. A save stamped by an earlier verifier does not resume, its stamp refused.
+
+**A rule may ask after gunfire (`VERIFIER_VERSION` 0.1.0-s4.25; M8's `ears4`).** Every `report_hash` moved, by
+the version alone; the domain, the snapshot's encoding and the rules hash are unchanged. The catalogue gains
+`E0032`, for a `heard_near` that asks after a voice, and `E0423`, for a place measured from the commander in
+another predicate, and the words of `E0209` and `E0210` say heard as well as seen. Four cases are new:
+`gunfire_near_the_commander`, which qualifies, `e0032_a_rule_that_asks_after_a_voice`,
+`e0209_gunfire_with_no_freshness` and `e0423_what_was_seen_near_the_commander`. The gateway's
+`demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved by the version
+and the hash alone. A save stamped by an earlier verifier does not resume, its stamp refused.

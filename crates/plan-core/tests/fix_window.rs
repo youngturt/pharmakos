@@ -34,10 +34,11 @@ use pharmakos_sim::tables::SeatId;
 use pharmakos_verifier::Scope;
 
 /// The enemy predicates whose skeletons write a window.
-const ENEMY_PREDICATES: [&str; 3] = [
+const ENEMY_PREDICATES: [&str; 4] = [
     "enemy_units_near",
     "enemy_beacon_known",
     "enemy_structure_near",
+    "heard_near",
 ];
 
 /// Where the rule's window stands in [`playbook`]'s file.

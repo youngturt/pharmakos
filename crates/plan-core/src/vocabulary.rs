@@ -30,8 +30,8 @@ use pharmakos_proto::gp::v1::Licence;
 use pharmakos_sim::tables::StructureKind;
 
 use crate::shape::{
-    BEACON_ARMS, Lock, Locked, NEAR_ARMS, ReferenceKind, Shape, UNIT_COUNT, UNIT_DOLLARS, UNIT_KW,
-    UNIT_MS, UNIT_VOXELS, UnknownEnum,
+    BEACON_ARMS, HEARD_NEAR_ARMS, Lock, Locked, NEAR_ARMS, ReferenceKind, Shape, UNIT_COUNT,
+    UNIT_DOLLARS, UNIT_KW, UNIT_MS, UNIT_VOXELS, UnknownEnum,
 };
 use crate::strings as s;
 
@@ -701,6 +701,37 @@ fn enemy_knowledge_family(kinds: &[Blueprint]) -> Result<Family, VocabularyError
                 ]
                 .concat(),
                 r#"{"near":{"safest":{}},"radius_voxels":16,"blueprint_id":"generator","freshness":{"kind":"KNOWN_WITHIN","known_within_ms":30000}}"#,
+            )?,
+            predicate(
+                "heard_near",
+                s::PREDICATE_HEARD_NEAR,
+                vec![
+                    parameter(
+                        "/near",
+                        s::VOCABULARY_NEAR,
+                        Shape::reference(ReferenceKind::Location, &HEARD_NEAR_ARMS),
+                    ),
+                    parameter(
+                        "/radius_voxels",
+                        s::VOCABULARY_RADIUS,
+                        // The verifier refuses 0 (`E0101`).
+                        Shape::integer(Some(1), None, UNIT_VOXELS),
+                    ),
+                    parameter(
+                        "/freshness/kind",
+                        s::VOCABULARY_FRESHNESS,
+                        Shape::heard_freshness(),
+                    ),
+                    parameter(
+                        "/freshness/known_within_ms",
+                        s::VOCABULARY_HEARD_WINDOW,
+                        Shape::integer(Some(1), None, UNIT_MS),
+                    ),
+                    parameter("/sound", s::VOCABULARY_SOUND, Shape::sound()),
+                ],
+                // A square is 24 voxels a side, so a patch is seldom surely inside
+                // a radius much under two of them.
+                r#"{"near":{"my_commander":{}},"radius_voxels":48,"freshness":{"kind":"KNOWN_WITHIN","known_within_ms":30000},"sound":"GUNFIRE"}"#,
             )?,
             reserved(s::RESERVED_ENEMY_KNOWLEDGE, "S6"),
         ],

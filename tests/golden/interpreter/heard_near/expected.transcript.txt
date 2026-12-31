@@ -1,0 +1,15 @@
+# tick	seq	kind	seat	subject	value
+0	0	match_started	-	-	60000
+0	1	lull_opened	-	-	1
+0	2	plan_sealed	0	-	4
+0	3	unit_fabricated	1	12	5
+0	4	unit_fabricated	2	13	6
+0	5	push_started	-	-	60000
+1	0	step_started	0	-	0
+46	0	step_completed	0	-	0
+51	0	step_started	0	-	1
+61	0	step_completed	0	-	1
+66	0	step_started	0	-	2
+116	0	step_completed	0	-	2
+121	0	step_skipped	0	-	3
+121	1	fallback_engaged	0	-	1

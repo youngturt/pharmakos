@@ -691,6 +691,82 @@
             "skeleton_json": "{\"near\":{\"safest\":{}},\"radius_voxels\":16,\"blueprint_id\":\"generator\",\"freshness\":{\"kind\":\"KNOWN_WITHIN\",\"known_within_ms\":30000}}"
           },
           {
+            "name": "heard_near",
+            "title": "Gunfire heard near",
+            "parameters": [
+              {
+                "pointer": "/near",
+                "title": "Near",
+                "shape": {
+                  "reference": {
+                    "kind": "location",
+                    "arms": [
+                      "voxel",
+                      "beacon_anchor",
+                      "safest",
+                      "my_commander"
+                    ]
+                  }
+                }
+              },
+              {
+                "pointer": "/radius_voxels",
+                "title": "Radius",
+                "shape": {
+                  "integer": {
+                    "min": 1,
+                    "unit": "voxels",
+                    "display_unit": "voxels",
+                    "min_text": "1"
+                  }
+                }
+              },
+              {
+                "pointer": "/freshness/kind",
+                "title": "Freshness",
+                "shape": {
+                  "choice": {
+                    "values": [
+                      "\"VISIBLE_NOW\"",
+                      "\"KNOWN_WITHIN\""
+                    ],
+                    "titles": [
+                      "heard just now",
+                      "heard within a window"
+                    ]
+                  }
+                }
+              },
+              {
+                "pointer": "/freshness/known_within_ms",
+                "title": "Heard within",
+                "shape": {
+                  "integer": {
+                    "min": 1,
+                    "unit": "ms",
+                    "display_unit": "s",
+                    "min_text": "0.001"
+                  }
+                }
+              },
+              {
+                "pointer": "/sound",
+                "title": "Sound",
+                "shape": {
+                  "choice": {
+                    "values": [
+                      "\"GUNFIRE\""
+                    ],
+                    "titles": [
+                      "gunfire"
+                    ]
+                  }
+                }
+              }
+            ],
+            "skeleton_json": "{\"near\":{\"my_commander\":{}},\"radius_voxels\":48,\"freshness\":{\"kind\":\"KNOWN_WITHIN\",\"known_within_ms\":30000},\"sound\":\"GUNFIRE\"}"
+          },
+          {
             "name": "",
             "title": "The rest of enemy knowledge",
             "parameters": [],

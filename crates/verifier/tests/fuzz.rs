@@ -174,13 +174,14 @@ const PADDED_PAST: u32 = 256;
 /// `beacon_under_attack`, and E0013, since S2's `atk` built Attack's
 /// settings; and E0020 to E0028, since S3's `pred` built the predicates and
 /// `toward`), for
-/// an enum number this build does not name (E0018), for an install row's
+/// an enum number this build does not name (E0018), for a `heard_near` that asks
+/// after a voice (E0032), for an install row's
 /// rote of too many cards (E0115) or for a machine that runs none (E0516;
 /// E0031, the row itself, is retired since S4's slice 1 built it) and for a
 /// `wall_box` on a target that is not a wall (E0509), in code order: the ten
 /// thousand runs reach every one.
-const REFUSALS: [&str; 9] = [
-    "E0009", "E0010", "E0011", "E0015", "E0016", "E0018", "E0115", "E0509", "E0516",
+const REFUSALS: [&str; 10] = [
+    "E0009", "E0010", "E0011", "E0015", "E0016", "E0018", "E0032", "E0115", "E0509", "E0516",
 ];
 
 /// The rows of a visit to the seat's core written to meet a code the draws seldom
@@ -578,11 +579,11 @@ impl Shape {
         }
     }
 
-    /// One of S3's `con6` predicates: written whole on a clean run, and on a
+    /// One of S3's `con6` predicates, or M8's `heard_near`: written whole on a clean run, and on a
     /// damaged one each field now and then left out or out of range, as a hand
     /// editor writes them (S3's `vfy6`).
     fn s3_predicate(&mut self) -> Json {
-        let (name, mut fields): (&str, Vec<(String, Json)>) = match self.below(8) {
+        let (name, mut fields): (&str, Vec<(String, Json)>) = match self.below(9) {
             0 => {
                 let role = self.wild_enum(&[
                     "BUILD_DRONE",
@@ -646,6 +647,29 @@ impl Shape {
                 )
             }
             6 => ("kw_supply", vec![("kw".to_owned(), self.int_compare())]),
+            7 => {
+                // The commander's own place, this predicate's alone; and a voice now
+                // and then on a damaged run, which `E0032` refuses.
+                let near = if self.rarely(2) {
+                    Json::Object(vec![("my_commander".to_owned(), Json::Object(Vec::new()))])
+                } else {
+                    self.near()
+                };
+                let sound = if self.damage(4) {
+                    Json::String("VOICE".to_owned())
+                } else {
+                    self.wild_enum(&["GUNFIRE"])
+                };
+                (
+                    "heard_near",
+                    vec![
+                        ("near".to_owned(), near),
+                        ("radius_voxels".to_owned(), self.radius()),
+                        ("freshness".to_owned(), self.freshness()),
+                        ("sound".to_owned(), sound),
+                    ],
+                )
+            }
             _ => ("kw_draw", vec![("kw".to_owned(), self.int_compare())]),
         };
         // One field in four left out on a damaged run, whichever it is.
@@ -1388,7 +1412,7 @@ fn rules_at_the_widest_budget(rules: &RulesTable) -> RulesTable {
 /// The S3 constructs `pred` lifts, by the field a playbook writes and the
 /// code that refused each until then (`pharmakos_verifier::REFUSED_CONSTRUCTS`
 /// while it still lists the code).
-const S3_CONSTRUCTS: [(&str, &str); 9] = [
+const S3_CONSTRUCTS: [(&str, &str); 10] = [
     (r#""beacon_units_by_role""#, "E0020"),
     (r#""beacon_mandate""#, "E0021"),
     (r#""beacon_has_structure""#, "E0022"),
@@ -1398,6 +1422,8 @@ const S3_CONSTRUCTS: [(&str, &str); 9] = [
     (r#""kw_supply""#, "E0026"),
     (r#""kw_draw""#, "E0027"),
     (r#""toward""#, "E0028"),
+    // M8's `ears4`, which no code ever refused whole.
+    (r#""heard_near""#, "none"),
 ];
 
 /// What one run came to: its FULL report, whether the draw property applied,

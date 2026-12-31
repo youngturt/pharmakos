@@ -245,6 +245,16 @@ fn own_slots(beacon: &str) -> Vec<Place> {
         },
         Place {
             text: playbook(
+                HOLD,
+                &rule(format!(
+                    r#"{{"heard_near":{{"near":{anchor},"radius_voxels":24,"freshness":{{"kind":"VISIBLE_NOW"}},"sound":"GUNFIRE"}}}}"#
+                )),
+                SAFEST,
+            ),
+            at: "/declarative/handlers/0/when/heard_near/near/beacon_anchor/beacon_id",
+        },
+        Place {
+            text: playbook(
                 &format!(
                     r#"{{"label":"v","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{{"add_build_target":{{"target":{{"blueprint_id":"generator","anchor":{anchor}}}}}}}]}},"timeout_ms":30000}}"#
                 ),

@@ -1,0 +1,47 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/handlers/0/body/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/handlers/0/body/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0032",
+      "severity": "ERROR",
+      "path": "/declarative/handlers/0/when/heard_near/sound",
+      "message": "`heard_near` asks after a VOICE, and no voice can be heard in this build; GUNFIRE is the only sound it can ask after.",
+      "beginner": "Voices on the radio come later in the game. Ask about gunfire instead."
+    }
+  ],
+  "report_hash": "ibLwHFm5iXk=",
+  "rules_hash": "mTdtjRqUjiY=",
+  "plan_fingerprint": "rmtSj+POa+A=",
+  "verifier_version": "0.1.0-s4.25",
+  "size_units": 3,
+  "size_budget": 128
+}
+

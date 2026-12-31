@@ -100,8 +100,8 @@ use pharmakos_proto::gp::v1::{
     Area, AttackSettings, BeaconFilter, BeaconRef, BuildTarget, Condition, DefendSettings,
     FeatureRef, Freshness, Handler, IntCompare, Location, MandateSettings, NearPlace, Playbook,
     ProtectedAsset, Step, attack_target, beacon_ref, condition, enemy_structure_near, fallback,
-    freshness, int_compare, interface_row, location, mandate_settings, near_place, protected_asset,
-    step,
+    freshness, heard_near, int_compare, interface_row, location, mandate_settings, near_place,
+    protected_asset, step,
 };
 use pharmakos_proto::json::Json;
 
@@ -2040,10 +2040,23 @@ fn walk_predicate(node: &condition::Node, at: &str, out: &mut Builder) {
         | condition::Node::EnemyStructureNear(_)
         | condition::Node::KwSupply(_)
         | condition::Node::KwDraw(_) => walk_s3_predicate(node, at, out),
+        condition::Node::HeardNear(predicate) => {
+            near(predicate.near.as_ref(), at, HEARD_NEAR, out);
+            radius(predicate.radius_voxels, at, HEARD_NEAR, out);
+            freshness(predicate.freshness.as_ref(), at, HEARD_NEAR, out);
+            // A voice is `E0032`'s, and a number `Sound` does not name `E0018`'s.
+            if predicate.sound == i32::from(heard_near::Sound::Unspecified) {
+                unset(out, at, &[HEARD_NEAR, "sound"], "sound");
+            }
+        }
         // The groups are walked by the caller.
         condition::Node::All(_) | condition::Node::Any(_) | condition::Node::Not(_) => {}
     }
 }
+
+/// The predicate that asks after a sound (M8's `ears4`): the only one that measures
+/// from the commander, and whose freshness is of what was heard, not seen.
+const HEARD_NEAR: &str = "heard_near";
 
 /// One of S3's `con6` predicates, checked here by S3's `vfy6` behind the codes
 /// that refused each one whole until S3's `pred` retired them (`E0020` to
@@ -2153,8 +2166,9 @@ fn blueprint(id: &str, at: &str, tail: &[&str], out: &mut Builder) {
 }
 
 /// An enemy predicate's `near`: present (`E0101`), naming a place (`E0111`),
-/// and, as a beacon, naming one (`E0111`).
-fn near(place: Option<&NearPlace>, at: &str, predicate: &str, out: &mut Builder) {
+/// as a beacon, naming one (`E0111`), and as the commander, in [`HEARD_NEAR`]
+/// only (`E0423`).
+fn near(place: Option<&NearPlace>, at: &str, predicate: &'static str, out: &mut Builder) {
     let Some(place) = place else {
         out.emit(Diag::new("E0101", pointer::join(at, &[predicate, "near"])).arg("what", "`near`"));
         return;
@@ -2163,6 +2177,15 @@ fn near(place: Option<&NearPlace>, at: &str, predicate: &str, out: &mut Builder)
         None => unset(out, at, &[predicate, "near"], "place"),
         Some(near_place::Place::BeaconAnchor(beacon)) if beacon.r#ref.is_none() => {
             unset(out, at, &[predicate, "near", "beacon_anchor"], "ref");
+        }
+        Some(near_place::Place::MyCommander(_)) if predicate != HEARD_NEAR => {
+            out.emit(
+                Diag::new(
+                    "E0423",
+                    pointer::join(at, &[predicate, "near", "my_commander"]),
+                )
+                .arg("predicate", pharmakos_proto::said!("`{}`", predicate)),
+            );
         }
         Some(_) => {}
     }
@@ -2194,10 +2217,23 @@ const FIX_WINDOW_MS: i32 = strings::fix_window_seconds!() * 1_000;
 /// `E0109`, as every other duration's; and a window under `VISIBLE_NOW`, which
 /// reads none, is `E0210` rather than silently dropped.
 fn freshness(window: Option<&Freshness>, at: &str, predicate: &str, out: &mut Builder) {
+    let (now, within, add) = if predicate == HEARD_NEAR {
+        (
+            strings::FIX_HEARD_NOW,
+            strings::FIX_HEARD_WITHIN,
+            strings::FIX_ADD_HEARD_WINDOW,
+        )
+    } else {
+        (
+            strings::FIX_VISIBLE_NOW,
+            strings::FIX_KNOWN_WITHIN,
+            strings::FIX_ADD_WINDOW,
+        )
+    };
     let Some(window) = window else {
         let here = pointer::join(at, &[predicate, "freshness"]);
         out.emit(Diag::new("E0209", here.clone()).fix(
-            strings::FIX_VISIBLE_NOW,
+            now,
             // `add`: the block is absent.
             patch_add(
                 &here,
@@ -2217,7 +2253,7 @@ fn freshness(window: Option<&Freshness>, at: &str, predicate: &str, out: &mut Bu
             if window.known_within_ms > 0 {
                 // A window is written, so the kind it needs is the likely one.
                 diag = diag.fix(
-                    strings::FIX_KNOWN_WITHIN,
+                    within,
                     patch_add(
                         &here,
                         &Json::String(freshness::Kind::KnownWithin.as_str_name().to_owned()),
@@ -2253,7 +2289,7 @@ fn freshness(window: Option<&Freshness>, at: &str, predicate: &str, out: &mut Bu
             } else if window.known_within_ms == 0 {
                 let here = pointer::join(at, &[predicate, "freshness", "known_within_ms"]);
                 out.emit(Diag::new("E0209", here.clone()).fix(
-                    strings::FIX_ADD_WINDOW,
+                    add,
                     // `add`: a window of 0 is the member left out or written
                     // as 0, one value in proto3. RFC 6902's `add` inserts a
                     // member that is not there and replaces one that is, and

@@ -248,6 +248,14 @@
     "beginner": "Installing a rote on a tower came later in the game. Nothing you wrote was dropped."
   },
   {
+    "code": "E0032",
+    "family": "decode and version",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "`heard_near` asks after a VOICE, and no voice can be heard in this build; GUNFIRE is the only sound it can ask after.",
+    "beginner": "Voices on the radio come later in the game. Ask about gunfire instead."
+  },
+  {
     "code": "E0101",
     "family": "limits and required blocks",
     "severity": "ERROR",
@@ -437,7 +445,7 @@
     "severity": "ERROR",
     "emitter": "structure",
     "message": "an enemy predicate must declare its freshness.",
-    "beginner": "Say how recently you must have seen the thing you are asking about."
+    "beginner": "Say how recently you must have seen or heard the thing you are asking about."
   },
   {
     "code": "E0210",
@@ -445,7 +453,7 @@
     "severity": "ERROR",
     "emitter": "structure",
     "message": "`known_within_ms` is {found} ms, and a freshness of VISIBLE_NOW reads no window; only KNOWN_WITHIN reads one.",
-    "beginner": "\"Visible now\" asks about what your side sees this moment, so it takes no time window. Leave the window out, or ask about what was seen within it."
+    "beginner": "\"Visible now\" asks about what your side sees or hears this moment, so it takes no time window. Leave the window out, or ask about what was seen or heard within it."
   },
   {
     "code": "E0301",
@@ -662,6 +670,14 @@
     "emitter": "semantics",
     "message": "{what} on column {x}, {y}, and one building stands on a column: {then}.",
     "beginner": "A beacon's column holds the beacon and nothing else. Choose a column beside it."
+  },
+  {
+    "code": "E0423",
+    "family": "references and placement",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "`my_commander` is a place to measure from in `heard_near` only, and {predicate} is not it.",
+    "beginner": "Only gunfire can be asked about near your commander. Here, name one of your own beacons or a place on the map."
   },
   {
     "code": "E0501",

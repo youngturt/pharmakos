@@ -334,6 +334,28 @@ impl Shape {
         }
     }
 
+    /// A `heard_near`'s freshness kinds: `gp.v1.Freshness.Kind`'s, in the words for
+    /// what is heard and not seen (M8's `ears4`).
+    #[must_use]
+    pub fn heard_freshness() -> Shape {
+        Shape::Choice {
+            options: vec![
+                Choice::new("\"VISIBLE_NOW\"", s::FRESH_HEARD_NOW),
+                Choice::new("\"KNOWN_WITHIN\"", s::CHOICE_HEARD_WITHIN),
+            ],
+        }
+    }
+
+    /// What a `heard_near` may ask after: gunfire, the one sound of
+    /// `gp.v1.HeardNear.Sound` the verifier takes. A `VOICE` is `E0032` until M8's
+    /// step B, so no menu offers it.
+    #[must_use]
+    pub fn sound() -> Shape {
+        Shape::Choice {
+            options: vec![Choice::new("\"GUNFIRE\"", s::SOUND_GUNFIRE)],
+        }
+    }
+
     /// A Build arm's `repair_threshold_pct`: a percentage whose 0 never
     /// repairs a structure (decision 38; the sim's `repair_work` counts no
     /// structure under a threshold of 0, and its units are still repaired).
@@ -1012,6 +1034,10 @@ pub const BEACON_ARMS: [&str; 5] = [
 /// The arms of a `gp.v1.NearPlace`: a `Location`'s fixed ones.
 pub const NEAR_ARMS: [&str; 3] = ["voxel", "beacon_anchor", "safest"];
 
+/// The arms of a `gp.v1.NearPlace` in a `heard_near`: [`NEAR_ARMS`] and the
+/// commander, which the verifier refuses in the other predicates (`E0423`).
+pub const HEARD_NEAR_ARMS: [&str; 4] = ["voxel", "beacon_anchor", "safest", "my_commander"];
+
 /// The arms legal in a `PlaceBeaconStep.at`: the fixed ones, `covering` and
 /// `toward`.
 pub const PLACE_ARMS: [&str; 5] = ["voxel", "beacon_anchor", "safest", "covering", "toward"];
@@ -1073,8 +1099,8 @@ pub const FEATURE_ARMS: [&str; 4] = ["feature_id", "vent", "seam", "covered"];
 #[cfg(test)]
 mod tests {
     use super::{
-        ANCHOR_ARMS, ATTACK_TARGET_ARMS, BEACON_ARMS, FEATURE_ARMS, NEAR_ARMS, PLACE_ARMS, Shape,
-        UnknownEnum, WALL_ANCHOR_ARMS,
+        ANCHOR_ARMS, ATTACK_TARGET_ARMS, BEACON_ARMS, FEATURE_ARMS, HEARD_NEAR_ARMS, NEAR_ARMS,
+        PLACE_ARMS, Shape, UnknownEnum, WALL_ANCHOR_ARMS,
     };
     use pharmakos_proto::descriptor::schema;
 
@@ -1242,6 +1268,36 @@ mod tests {
         );
     }
 
+    /// `heard_near`'s two choices offer the schema's own values: every kind of
+    /// freshness, and every sound but the one the verifier refuses.
+    #[test]
+    fn what_is_heard_is_offered_in_the_schemas_own_names() {
+        let names = |shape: &Shape| -> Vec<String> {
+            let Shape::Choice { options } = shape else {
+                panic!("a choice");
+            };
+            options.iter().map(|option| option.json.clone()).collect()
+        };
+        let declared = |full_name: &str, refused: &[&str]| -> Vec<String> {
+            schema()
+                .enumeration(full_name)
+                .expect("a declared enum")
+                .values
+                .iter()
+                .filter(|value| value.number != 0 && !refused.contains(&value.name.as_str()))
+                .map(|value| format!("\"{}\"", value.name))
+                .collect()
+        };
+        assert_eq!(
+            names(&Shape::heard_freshness()),
+            declared("gp.v1.Freshness.Kind", &[])
+        );
+        assert_eq!(
+            names(&Shape::sound()),
+            declared("gp.v1.HeardNear.Sound", &["VOICE"])
+        );
+    }
+
     /// Each bound's text is the bound as `shown_text` writes a chip's value,
     /// in the unit it is typed in, and present exactly when the bound is (S3's
     /// `zerotitle`: a duration's bounds were said in milliseconds beside a
@@ -1283,6 +1339,7 @@ mod tests {
         for (message, arms) in [
             ("gp.v1.BeaconRef", BEACON_ARMS.as_slice()),
             ("gp.v1.NearPlace", NEAR_ARMS.as_slice()),
+            ("gp.v1.NearPlace", HEARD_NEAR_ARMS.as_slice()),
             ("gp.v1.Location", PLACE_ARMS.as_slice()),
             ("gp.v1.Location", ANCHOR_ARMS.as_slice()),
             ("gp.v1.Location", WALL_ANCHOR_ARMS.as_slice()),

@@ -1982,7 +1982,8 @@ fn targetings_unspecified_values_keep_their_full_prefix() {
             ("toward", 12)
         ]
     );
-    assert_eq!(location.reserved_ranges, [(13, 49)]);
+    // 4 is `NearPlace`'s `my_commander`, held here (M8's `ears4`).
+    assert_eq!(location.reserved_ranges, [(4, 4), (13, 49)]);
 }
 
 /// S3's `con6`: each predicate and `toward` on the numbers the register holds,
@@ -2010,7 +2011,7 @@ fn the_s3_predicates_and_toward_round_trip_on_their_numbers() {
             "{name} is {number}"
         );
     }
-    for held in [(46, 49), (63, 69), (74, 79)] {
+    for held in [(46, 49), (64, 69), (74, 79)] {
         assert!(
             condition.reserved_ranges.contains(&held),
             "{held:?} is still held: {:?}",
@@ -2042,6 +2043,46 @@ fn the_s3_predicates_and_toward_round_trip_on_their_numbers() {
     // A site is no place to measure from, so the type cannot hold one.
     let site = r#"{"toward":{"feature":{"feature_id":"vent_120_88"}}}"#;
     assert!(json::decode::<gp_v1::NearPlace>(site).is_err());
+}
+
+/// M8's `ears4`: `heard_near` on the first number held for enemy knowledge, and the
+/// commander as a place to measure from, on a number `Location` holds, so no file can
+/// write it as a place to go.
+#[test]
+fn heard_near_round_trips_and_only_near_takes_the_commander() {
+    let numbers = |message: &str| -> Vec<(String, i32)> {
+        schema()
+            .message(message)
+            .expect("in the schema")
+            .fields
+            .iter()
+            .map(|field| (field.name.clone(), field.number))
+            .collect()
+    };
+    let named = |name: &str, number: i32| (name.to_owned(), number);
+    assert!(numbers("gp.v1.Condition").contains(&named("heard_near", 63)));
+    assert!(numbers("gp.v1.NearPlace").contains(&named("my_commander", 4)));
+    assert!(
+        numbers("gp.v1.Location")
+            .iter()
+            .all(|(_, number)| *number != 4)
+    );
+    for sound in ["GUNFIRE", "VOICE"] {
+        let text = format!(
+            r#"{{"heard_near":{{"near":{{"my_commander":{{}}}},"radius_voxels":48,"freshness":{{"kind":"VISIBLE_NOW"}},"sound":"{sound}"}}}}"#
+        );
+        let decoded: gp_v1::Condition = json::decode(&text).expect(&text);
+        assert!(matches!(
+            decoded.node,
+            Some(gp_v1::condition::Node::HeardNear(_))
+        ));
+        let encoded = json::encode(&decoded).expect(&text);
+        assert_eq!(
+            json::decode::<gp_v1::Condition>(&encoded).expect(&text),
+            decoded
+        );
+    }
+    assert!(json::decode::<gp_v1::Location>(r#"{"my_commander":{}}"#).is_err());
 }
 
 /// S3's `con6`: the rule list's reads, in their documented spellings, and the
