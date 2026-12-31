@@ -44,7 +44,7 @@ play back: the rules table is at revision 26 and the save's world has changed.
 
 ### Radio Mast
 
-- The Radio Mast and its licence are in the rules, and nothing awards the licence yet.
+- The Radio Mast, 12 high, and its licence are in the rules, and nothing awards the licence yet.
 
 ## 0.4.0-m7
 

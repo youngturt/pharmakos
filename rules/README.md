@@ -357,8 +357,9 @@ which a gun fires.
 
 Revision 26 (M8, voices; `docs/design/m8-plan-voices.md`, `voice0`) moves two
 values: `structures.radio_mast.eye_height_voxels` and `top_height_voxels`, 1 to
-12. They stay equal, so what sees is seen: a Mast hears and looks over most
-ground, and is seen from afar. Each is a PLACEHOLDER, the owner's at S4's close.
+12. They stay equal, so what sees is seen: ground seldom stands between a Mast
+and what it hears, and seldom hides it from a machine within sight range. Each is
+a PLACEHOLDER, the owner's at S4's close.
 Nothing earns the building's licence, so they move `rules_hash` and no chain.
 
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,

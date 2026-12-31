@@ -11,6 +11,8 @@
 //! Pure functions over whole numbers: nothing here is state, and nothing in a tick
 //! calls them yet.
 
+use core::num::NonZeroU32;
+
 use crate::air::{Aerial, Floor, Loudness, Sound, Square, Strength};
 use crate::math::fixed::Fx;
 use crate::math::quantity::Tick;
@@ -97,6 +99,71 @@ impl Call {
     }
 }
 
+/// What a tick may spend on step B's listening, calling and looking for cover, in the
+/// unit of [`crate::sight::peaks::Walk::read`]: one block or column read, or one row of
+/// a room gone through. Each seat has an equal share, its own whatever the others do
+/// ([`Share::of`]).
+///
+/// It is what bounds a tick, on any ground: `crates/bench/src/voices/burst.rs` times it.
+pub const TICK_WORK: u32 = 275_000;
+
+/// What a listener's turn is charged before it is asked of anything, the rows of its
+/// rooms apart, each of which counts one: its rose is worked out, and which voices are
+/// its own.
+pub const LISTENER_WORK: u32 = 600;
+
+/// What asking whether a set hears a voice is charged, its line apart.
+pub const PAIR_WORK: u32 = 4;
+
+/// What a line is charged beside what it reads.
+pub const LINE_WORK: u32 = 30;
+
+/// What a row to write is charged, or one item of a report taken in.
+pub const ROW_WORK: u32 = 10;
+
+/// The part of a seat's share that looking for cover may have of a tick: one in this
+/// many. So neither it nor the seat's hearing can keep the other waiting for ever.
+pub const COVER_PART: NonZeroU32 = NonZeroU32::MIN.saturating_add(3);
+
+/// What is left of one seat's share of [`TICK_WORK`] in a tick.
+///
+/// A line that is begun is finished, and what it brings is taken in: whoever spends
+/// asks [`Share::is_spent`] before each line. So a seat may pass its share by one line
+/// and one listener's rooms, and never by more.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Share {
+    left: u32,
+}
+
+impl Share {
+    /// A seat's share, in a match of `seats`.
+    #[must_use]
+    pub const fn of(seats: NonZeroU32) -> Share {
+        Share {
+            left: TICK_WORK.div_euclid(seats.get()),
+        }
+    }
+
+    /// One part in `parts` of what is left.
+    #[must_use]
+    pub const fn part(self, parts: NonZeroU32) -> Share {
+        Share {
+            left: self.left.div_euclid(parts.get()),
+        }
+    }
+
+    /// Charge `work`. Past the share's end there is nothing left to charge.
+    pub const fn spend(&mut self, work: u32) {
+        self.left = self.left.saturating_sub(work);
+    }
+
+    /// Whether the rest waits for the next tick.
+    #[must_use]
+    pub const fn is_spent(self) -> bool {
+        self.left == 0
+    }
+}
+
 /// How many beats a page has.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PageLength {
@@ -167,12 +234,24 @@ impl PageBeat {
 /// row or by id, which holds the row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Waiting {
-    /// Whether it was waiting already when the running beat began.
+    /// Whether it is held over ([`held_over`]).
     pub held_over: bool,
     /// The square it stands in.
     pub square: Square,
     /// Its exact place.
     pub place: [Fx; 3],
+}
+
+/// Whether a set goes before those that are not held over: it was waiting when the
+/// running beat began, and did not speak in the beat before.
+///
+/// `since` is the tick from which it has had something to say, and `spoke` the beat it
+/// last spoke on. One that spoke in the beat before and at once had more to say is no
+/// one the burst passed over: it would go before sets that have not spoken at all.
+#[must_use]
+pub fn held_over(since: Tick, spoke: Option<Beat>, running: Beat) -> bool {
+    let before = running.0.checked_sub(1);
+    Beat::at(since) < running && spoke.map(Beat::raw) != before
 }
 
 /// A place in the order of one seat's sets, first to speak lowest.

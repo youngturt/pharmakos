@@ -34,6 +34,10 @@ const LARGE: u32 = 5;
 /// How many small blocks a large one is wide, as a power of two.
 const SMALL_IN_LARGE: u32 = LARGE - SMALL;
 
+/// The surface of a block nobody can answer for: above every line, whose ends are
+/// `i16`s, so no line steps over it.
+const ABOVE_ALL: i32 = 1 << 15;
+
 /// A crossing no line reaches, and far from where a sum would wrap.
 const NEVER: i64 = i64::MAX >> 1;
 
@@ -66,6 +70,16 @@ pub struct Peaks {
     large: Reserved<i16>,
 }
 
+/// Why there are no [`Peaks`] of a map.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PeaksError {
+    /// A side is not a whole number of large blocks, or is none.
+    NotWholeBlocks {
+        /// The side, in columns.
+        side: i32,
+    },
+}
+
 /// How many blocks of side `1 << shift` cover `columns`.
 const fn blocks(columns: i32, shift: u32) -> i32 {
     columns.saturating_add((1 << shift) - 1) >> shift
@@ -79,31 +93,41 @@ fn index(wide: i32, across: i32, down: i32) -> Option<usize> {
 
 impl Peaks {
     /// The peaks of a map of `size_x` columns by `size_y`, all of it air.
-    /// `None` for a side that is not a count.
-    #[must_use]
-    pub fn new(size_x: i32, size_y: i32) -> Option<Peaks> {
-        let room = |shift: u32| index(blocks(size_x, shift), 0, blocks(size_y, shift));
+    ///
+    /// # Errors
+    ///
+    /// [`PeaksError`], for a side of which the large blocks are not a whole number.
+    pub fn new(size_x: i32, size_y: i32) -> Result<Peaks, PeaksError> {
+        for side in [size_x, size_y] {
+            if side <= 0 || side & ((1 << LARGE) - 1) != 0 {
+                return Err(PeaksError::NotWholeBlocks { side });
+            }
+        }
+        let room = |shift: u32| {
+            index(size_x >> shift, 0, size_y >> shift)
+                .ok_or(PeaksError::NotWholeBlocks { side: size_x })
+        };
         let (small, large) = (room(SMALL)?, room(LARGE)?);
-        Some(Peaks {
-            small_wide: blocks(size_x, SMALL),
-            large_wide: blocks(size_x, LARGE),
+        Ok(Peaks {
+            small_wide: size_x >> SMALL,
+            large_wide: size_x >> LARGE,
             small: vec![-1; small].into(),
             large: vec![-1; large].into(),
         })
     }
 
-    /// The highest top in the block of `size` that is `across` and `down` of them from
-    /// the map's corner, which must be on it.
+    /// The surface of the highest column in the block of `size` that is `across` and
+    /// `down` of them from the map's corner, which must be on it.
     #[must_use]
-    pub fn top_of(&self, size: Size, across: i32, down: i32) -> i32 {
+    pub fn surface_of(&self, size: Size, across: i32, down: i32) -> i32 {
         let (rows, wide) = match size {
             Size::Small => (&self.small, self.small_wide),
             Size::Large => (&self.large, self.large_wide),
         };
         index(wide, across, down)
             .and_then(|at| rows.get(at))
-            // E7: rule: a block nobody can answer for is as high as can be, so no line steps over it
-            .map_or(i32::MAX - 1, |top| i32::from(*top))
+            // E7: rule: a block nobody can answer for is above every line, so none steps over it
+            .map_or(ABOVE_ALL, |top| i32::from(*top).saturating_add(1))
     }
 
     /// The column `(x, y)` went from top `before` to `after`, `tops` giving every
@@ -182,10 +206,7 @@ impl Peaks {
         let side = 1 << SMALL_IN_LARGE;
         let mut highest = -1;
         for y in (0..side).map(|dy| (by << SMALL_IN_LARGE).saturating_add(dy)) {
-            for x in (0..side)
-                .map(|dx| (bx << SMALL_IN_LARGE).saturating_add(dx))
-                .filter(|x| *x < self.small_wide)
-            {
+            for x in (0..side).map(|dx| (bx << SMALL_IN_LARGE).saturating_add(dx)) {
                 let held = index(self.small_wide, x, y).and_then(|at| self.small.get(at));
                 highest = held.copied().unwrap_or(-1).max(highest);
             }
@@ -350,7 +371,13 @@ impl Line {
 
     /// Whether the line is clear from `entered` to `until`, column by column, as
     /// [`super::line::clear`] walks it. Both are crossings, or the line's ends.
-    fn by_columns(&self, mut entered: i64, until: i64, surface: &impl Fn(i32, i32) -> i32) -> bool {
+    fn by_columns(
+        &self,
+        mut entered: i64,
+        until: i64,
+        surface: &impl Fn(i32, i32) -> i32,
+        read: &mut u32,
+    ) -> bool {
         let mut at = self.cells(0, entered);
         loop {
             let leaves = at.next.0.min(at.next.1);
@@ -358,11 +385,15 @@ impl Line {
                 // The column the line ends in, which hides nothing.
                 return true;
             }
+            *read = read.wrapping_add(1);
             if entered > 0 && self.hides(surface(at.x, at.y), entered, leaves) {
                 return false;
             }
-            if at.next.0 == at.next.1 && self.corner_hides((at.x, at.y), leaves, surface) {
-                return false;
+            if at.next.0 == at.next.1 {
+                *read = read.wrapping_add(CORNER);
+                if self.corner_hides((at.x, at.y), leaves, surface) {
+                    return false;
+                }
             }
             if leaves >= until {
                 return true;
@@ -381,15 +412,19 @@ impl Line {
         until: i64,
         surface: &impl Fn(i32, i32) -> i32,
         highest: &impl Fn(Size, i32, i32) -> i32,
+        read: &mut u32,
     ) -> bool {
         let shift = size.shift();
         let mut at = self.cells(shift, entered);
         loop {
             let leaves = at.next.0.min(at.next.1).min(until);
+            *read = read.wrapping_add(1);
             if self.hides(highest(size, at.x, at.y), entered, leaves) {
                 let clear = match size {
-                    Size::Large => self.by_blocks(Size::Small, entered, leaves, surface, highest),
-                    Size::Small => self.by_columns(entered, leaves, surface),
+                    Size::Large => {
+                        self.by_blocks(Size::Small, entered, leaves, surface, highest, read)
+                    }
+                    Size::Small => self.by_columns(entered, leaves, surface, read),
                 };
                 if !clear {
                     return false;
@@ -407,6 +442,7 @@ impl Line {
                     }
                 };
                 let column = (last(at.x, self.step.0), last(at.y, self.step.1));
+                *read = read.wrapping_add(CORNER);
                 if self.corner_hides(column, leaves, surface) {
                     return false;
                 }
@@ -420,26 +456,42 @@ impl Line {
     }
 }
 
+/// What walking a line came to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Walk {
+    /// Whether the ground leaves it clear.
+    pub clear: bool,
+    /// What was read to find out: the blocks and columns gone through, and two
+    /// for each corner asked about. A function of the ground and the line alone, so
+    /// it may decide what a tick has time for.
+    pub read: u32,
+}
+
+/// What a corner counts as: the two columns beside it.
+const CORNER: u32 = 2;
+
 /// Whether the ground leaves the line from `from` to `to` clear:
-/// [`super::line::clear`]'s answer, by blocks.
+/// [`super::line::clear`]'s answer, by blocks, and what it took.
 ///
 /// `surface` answers the height of a column's top surface, and `highest` the
 /// highest of them in a block, counted in blocks of its size. Both ends must be on the
 /// map the two answer for; every column and block asked of then is.
 #[must_use]
-pub fn clear(
+pub fn walk(
     surface: impl Fn(i32, i32) -> i32,
     highest: impl Fn(Size, i32, i32) -> i32,
     from: End,
     to: End,
-) -> bool {
+) -> Walk {
     let line = Line::new(from, to);
-    line.by_blocks(Size::Large, 0, line.whole, &surface, &highest)
+    let mut read = 0;
+    let clear = line.by_blocks(Size::Large, 0, line.whole, &surface, &highest, &mut read);
+    Walk { clear, read }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Count, LARGE, SMALL};
+    use super::{ABOVE_ALL, Count, LARGE, Peaks, PeaksError, SMALL, Size};
     use crate::voxels::CHUNK_EDGE;
 
     /// So a chunk's blocks are its own, and reading them again is enough.
@@ -447,6 +499,24 @@ mod tests {
     fn a_chunk_is_whole_blocks() {
         const { assert!(SMALL < LARGE) };
         assert_eq!(CHUNK_EDGE.rem_euclid(1 << LARGE), 0);
+    }
+
+    /// A map with part of a block at its edge would have columns no block answers for.
+    #[test]
+    fn a_side_that_is_not_whole_blocks_is_refused() {
+        for side in [-32, 0, 1, 31, 33, 48, i32::MAX] {
+            let refused = Err(PeaksError::NotWholeBlocks { side });
+            assert_eq!(Peaks::new(side, 64), refused);
+            assert_eq!(Peaks::new(64, side), refused);
+        }
+        for side in [32, 64, 384] {
+            assert!(Peaks::new(side, 32).is_ok_and(|peaks| {
+                peaks.surface_of(Size::Large, 0, 0) == 0
+                    // Off the map no line steps over anything, however high it is.
+                    && peaks.surface_of(Size::Small, -1, 0) == ABOVE_ALL
+                    && ABOVE_ALL > i32::from(i16::MAX)
+            }));
+        }
     }
 
     /// The count is the division's own answer, on either side of every crossing.

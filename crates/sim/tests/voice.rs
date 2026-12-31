@@ -9,11 +9,16 @@
     reason = "clippy.toml sets allow-expect-in-tests, but that configuration only recognises #[test] functions and #[cfg(test)] modules, not an integration test's helpers. A panic is this file's failure report: a panic lint, not a determinism lint (AGENTS.md section 5)."
 )]
 
+use core::num::NonZeroU32;
+
 use pharmakos_sim::air::{Aerial, Aim, Floor, Gain, Loudness, Shape, Sound, Square, Strength};
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Tick;
 use pharmakos_sim::sight::line::{self, End};
-use pharmakos_sim::voice::{BEAT_TICKS, Beat, Call, MURMUR, PageLength, SHOUT, Turn, Waiting};
+use pharmakos_sim::voice::{
+    BEAT_TICKS, Beat, COVER_PART, Call, LINE_WORK, MURMUR, PAIR_WORK, PageLength, SHOUT, Share,
+    TICK_WORK, Turn, Waiting, held_over,
+};
 
 /// A shout, in the voxels a [`Loudness`] is made from.
 const LOUDEST: u16 = 192;
@@ -348,6 +353,97 @@ fn sets(seed: u64, count: u64) -> Vec<Waiting> {
 /// The set that speaks next, as a seat's row-by-row look for it finds it.
 fn next(waiting: &[Waiting], start: Square) -> Option<usize> {
     (0..waiting.len()).min_by_key(|n| waiting.get(*n).map(|set| set.turn(start)))
+}
+
+/// Every set of a seat has news on one tick, and the first hundred have more at once.
+/// Then the beat turns, and those who have not spoken still go first: the last of them
+/// speaks on tick 176. Were the hundred held over with them, it could be 276.
+#[test]
+fn who_has_spoken_waits_for_who_has_not() {
+    let count = 177;
+    let turns_after = 100;
+    // The beat turns on a tick that is a whole number of them.
+    let first_tick = 2 * BEAT_TICKS - turns_after;
+    let running = |tick: u32| Beat::at(Tick::new(first_tick + tick));
+    for seed in 0..8 {
+        let mut waiting = sets(seed, 177);
+        let mut since = vec![Tick::new(first_tick); waiting.len()];
+        let mut spoke: Vec<Option<Beat>> = vec![None; waiting.len()];
+        let mut last_first = 0;
+        for tick in 0..count + turns_after {
+            let beat = running(tick);
+            for ((set, since), spoke) in waiting.iter_mut().zip(&since).zip(&spoke) {
+                set.held_over = held_over(*since, *spoke, beat);
+            }
+            let may: Vec<usize> = (0..waiting.len())
+                .filter(|n| spoke.get(*n) != Some(&Some(beat)))
+                .collect();
+            let asked: Vec<Waiting> = may
+                .iter()
+                .filter_map(|n| waiting.get(*n).copied())
+                .collect();
+            // The new beat's order starts anew.
+            let start = u8::try_from(draw(seed * 7 + u64::from(beat.raw()), 256)).expect("one");
+            let at = next(&asked, Square::from_raw(start)).and_then(|at| may.get(at).copied());
+            let at = at.expect("one speaks each tick");
+            let spoke = spoke.get_mut(at).expect("a set");
+            if spoke.replace(beat).is_none() {
+                last_first = tick;
+            }
+            *since.get_mut(at).expect("a set") = Tick::new(first_tick + tick);
+        }
+        assert_eq!(last_first, 176, "seed {seed}");
+    }
+}
+
+/// Held over is having waited since before the beat, and not having had a turn in the
+/// one before it.
+#[test]
+fn held_over_is_what_the_burst_passed_over() {
+    let beat = |n: u32| Beat::at(Tick::new(n * BEAT_TICKS));
+    let since = |tick: u32| Tick::new(tick);
+    let running = beat(4);
+    let begins = 4 * BEAT_TICKS;
+    for (from, spoke, is) in [
+        (begins - 1, None, true),
+        (begins, None, false),
+        (begins + 1, None, false),
+        (begins - 1, Some(beat(3)), false),
+        (begins - 1, Some(beat(2)), true),
+        (begins, Some(beat(2)), false),
+    ] {
+        assert_eq!(
+            held_over(since(from), spoke, running),
+            is,
+            "{from} {spoke:?}"
+        );
+    }
+    assert!(
+        !held_over(since(0), None, beat(0)),
+        "no beat before the first"
+    );
+}
+
+/// The shares of all seats are the whole at most, one is spent when it is, and what is
+/// charged past its end is owed by nobody.
+#[test]
+fn a_share_is_a_seats_own_part_of_the_tick() {
+    for seats in 1..=3 {
+        let mut share = Share::of(NonZeroU32::new(seats).expect("a seat"));
+        let whole = TICK_WORK.div_euclid(seats);
+        assert!(whole * seats <= TICK_WORK && !share.is_spent());
+        let mut part = share.part(COVER_PART);
+        part.spend(whole.div_euclid(COVER_PART.get()) - 1);
+        assert!(!part.is_spent());
+        part.spend(1);
+        assert!(part.is_spent() && !share.is_spent());
+        share.spend(whole - 1);
+        assert!(!share.is_spent());
+        share.spend(1);
+        assert!(share.is_spent());
+        share.spend(PAIR_WORK + LINE_WORK);
+        assert!(share.is_spent());
+    }
 }
 
 /// Every set of a seat has news on one tick, and each has more as soon as it has

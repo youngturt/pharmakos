@@ -1118,8 +1118,9 @@ message RulesTable {
     // licensed building, queued on site as the Spires are. No count limits it,
     // and it does not grow its beacon's sphere. It carries nothing yet, and
     // nothing awards its licence. The numbers start at the Resonance Spire's
-    // own. Unarmed. Its eye and top stand 12 high, equal as on every kind, so
-    // that it hears and looks over most ground and is seen from afar.
+    // own. Unarmed. Its eye and top stand 12 high, equal as on every kind:
+    // ground seldom stands between it and what it hears, and seldom hides it
+    // from a machine within sight range.
     //
     // PLACEHOLDER: the Mast's cost, hit points, draw, sight and height — owner, at S4's close.
     StructureKind radio_mast = 23;            // 120 / 500 / 3; sees 8; 12 high

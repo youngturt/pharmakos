@@ -10,11 +10,13 @@
     reason = "a test fails by panicking"
 )]
 
+use core::cell::Cell;
 use core::num::NonZeroI32;
 
 use pharmakos_sim::chunks::ChunkDigests;
 use pharmakos_sim::pathing::surface::{StepCosts, Surface};
 use pharmakos_sim::sight::line::{self, End};
+use pharmakos_sim::sight::peaks;
 use pharmakos_sim::voxels::{Material, VoxelStore};
 
 /// The map's side: three chunks, so every kind of block has edges inside it.
@@ -142,6 +144,48 @@ fn checkers(x: i32, y: i32, shift: u32) -> i32 {
     } else {
         30
     }
+}
+
+/// What a walk says it read is what it read: each block and column asked for, and at
+/// most one more at a corner that the first column settled and for the column the line
+/// starts in.
+#[test]
+fn a_walk_counts_what_it_reads() {
+    let mut draws = Draws(77);
+    for (name, store) in grounds() {
+        let surface = Surface::new(&store, costs()).expect("a surface");
+        for _ in 0..4_000 {
+            let mut anywhere = || end(draws.below(SIDE), draws.below(SIDE), draws.below(HIGH));
+            let (from, to) = (anywhere(), anywhere());
+            let (columns, blocks) = (Cell::new(0_u32), Cell::new(0_u32));
+            let walked = surface.walk(from, to);
+            let again = peaks::walk(
+                |x, y| {
+                    columns.set(columns.get() + 1);
+                    surface.surface_at(x, y)
+                },
+                |size, x, y| {
+                    blocks.set(blocks.get() + 1);
+                    surface.peaks().surface_of(size, x, y)
+                },
+                from,
+                to,
+            );
+            assert_eq!(walked, again, "{name}");
+            let (columns, blocks) = (columns.get(), blocks.get());
+            assert!(walked.read >= columns + blocks, "{name}: {walked:?}");
+            assert!(
+                walked.read <= 2 * columns + blocks + 1,
+                "{name}: {walked:?}"
+            );
+        }
+    }
+    // Over level ground a line is as many large blocks as it crosses.
+    let level = Surface::new(&store(|_, _| 3), costs()).expect("a surface");
+    let at = |x, y| end(x, y, 9);
+    assert_eq!(level.walk(at(1, 5), at(95, 5)).read, 3);
+    // And two columns more at each corner of blocks it goes through.
+    assert_eq!(level.walk(at(0, 0), at(95, 95)).read, 3 + 2 * 2);
 }
 
 /// Every kind of ground the walk may meet.

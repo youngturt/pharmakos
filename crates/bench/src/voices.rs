@@ -51,9 +51,10 @@ use pharmakos_sim::sight::peaks;
 use pharmakos_sim::voice::{Call, MURMUR, SHOUT, Waiting};
 use pharmakos_sim::voxels::{Material, VoxelStore};
 
+mod burst;
 mod joint;
 
-pub use joint::{Found, worst};
+pub use burst::{Burst, Crowd, Dealt, Played, bursts, played_line};
 
 use crate::air::{
     Ear, Fire, GUN_EYE, PRESSED, ROUND_TICKS, Rows, STAKES, UNIT_EYE, UNITS, fire_in, graph,
@@ -157,6 +158,17 @@ pub enum Field {
     Generated,
     /// As wide, and level.
     Level,
+    /// The seed's, and a wall one column thick on it.
+    Walled(Wall),
+}
+
+/// A straight wall that follows the ground.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Wall {
+    /// Its first column and its last, which share a row or a column of the map.
+    pub ends: [(i32, i32); 2],
+    /// How far it stands above the ground.
+    pub high: i32,
 }
 
 /// How a line is walked and a row written.
@@ -1671,8 +1683,10 @@ const TOO_HIGH: i32 = i32::MAX;
 fn surface_on(root: &Path, seed: u64, field: Field) -> Result<Surface, Error> {
     let graph = graph(root, seed)?;
     let surface = graph.surface();
-    if field == Field::Generated {
-        return Ok(surface.clone());
+    match field {
+        Field::Generated => return Ok(surface.clone()),
+        Field::Level => {}
+        Field::Walled(wall) => return walled(root, seed, surface, wall),
     }
     let size = surface.size();
     let layout = || Error::Layout("no level ground".to_owned());
@@ -1689,6 +1703,25 @@ fn surface_on(root: &Path, seed: u64, field: Field) -> Result<Surface, Error> {
     Surface::new(&store, costs).ok_or_else(layout)
 }
 
+/// The seed's ground with `wall` on it.
+fn walled(root: &Path, seed: u64, ground: &Surface, wall: Wall) -> Result<Surface, Error> {
+    let rules = crate::quick::committed_rules(root)?;
+    let mut store = pharmakos_sim::mapgen::generate(seed, &rules, 3)
+        .map_err(|error| Error::Layout(error.to_string()))?
+        .voxels;
+    let [(x, y), (to_x, to_y)] = wall.ends;
+    for (x, y) in (y..=to_y).flat_map(|y| (x..=to_x).map(move |x| (x, y))) {
+        let top = ground.surface_at(x, y);
+        for z in top..top + wall.high {
+            if !store.set([x, y, z], Material::STONE) {
+                return Err(Error::Layout("a wall off the map".to_owned()));
+            }
+        }
+    }
+    let costs = StepCosts::from_rules(&rules);
+    Surface::new(&store, costs).ok_or_else(|| Error::Layout("no walled ground".to_owned()))
+}
+
 /// Whether `from` and `to` see each other on `surface`, what is read of it counted.
 pub(crate) fn counted(surface: &Surface, way: Way, read: &Cell<u64>, from: End, to: End) -> bool {
     let one = || read.set(read.get() + 1);
@@ -1698,15 +1731,13 @@ pub(crate) fn counted(surface: &Surface, way: Way, read: &Cell<u64>, from: End, 
     };
     match way {
         Way::OneByOne => line::clear(column, from, to),
-        Way::Together => peaks::clear(
-            column,
-            |size, x, y| {
+        Way::Together => {
+            let block = |size, x, y| {
                 one();
-                surface.peaks().top_of(size, x, y) + 1
-            },
-            from,
-            to,
-        ),
+                surface.peaks().surface_of(size, x, y)
+            };
+            peaks::walk(column, block, from, to).clear
+        }
     }
 }
 
@@ -1724,7 +1755,7 @@ pub fn costs(root: &Path, seed: u64, field: Field, loads: &[Load]) -> Result<Vec
         1
     };
     let high = |size: peaks::Size, x: i32, y: i32| {
-        std::hint::black_box(surface.peaks().top_of(size, x, y));
+        std::hint::black_box(surface.peaks().surface_of(size, x, y));
         TOO_HIGH
     };
     let tally = |read: &Cell<u64>| read.set(read.get() + 1);
@@ -1764,7 +1795,7 @@ pub fn costs(root: &Path, seed: u64, field: Field, loads: &[Load]) -> Result<Vec
                 (Lines::InFull, Way::Together) => time(
                     &scene,
                     load,
-                    &|from, to| peaks::clear(open, high, from, to),
+                    &|from, to| peaks::walk(open, high, from, to).clear,
                     |read, from, to| {
                         let open = |x: i32, y: i32| {
                             tally(read);
@@ -1774,7 +1805,7 @@ pub fn costs(root: &Path, seed: u64, field: Field, loads: &[Load]) -> Result<Vec
                             tally(read);
                             high(size, x, y)
                         };
-                        peaks::clear(open, high, from, to)
+                        peaks::walk(open, high, from, to).clear
                     },
                     &stands,
                 ),

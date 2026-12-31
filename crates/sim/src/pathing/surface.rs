@@ -30,7 +30,7 @@
 //! what the repair tests and the reversed-route assertions rest on.
 
 use crate::sight::line::{self, End};
-use crate::sight::peaks::{self, Peaks};
+use crate::sight::peaks::{self, Peaks, Walk};
 use crate::voxels::{CHUNK_EDGE_I32, VoxelStore};
 
 /// A node of the search graph: one voxel column, `x + y * size_x`.
@@ -224,7 +224,8 @@ impl Surface {
             costs,
             top: vec![-1; count],
             walk: vec![false; count],
-            peaks: Peaks::new(sx, sy)?,
+            // E7: cannot miss: a store's sides are whole chunks, which are whole blocks
+            peaks: Peaks::new(sx, sy).ok()?,
         };
         surface.refresh_all(store);
         Some(surface)
@@ -307,24 +308,37 @@ impl Surface {
 
     /// Whether the ground leaves the line from `from` to `to` clear:
     /// [`line::clear`]'s answer over this ground, always, found by stepping over
-    /// each block of columns the line passes clear above ([`peaks::clear`]).
+    /// each block of columns the line passes clear above ([`peaks::walk`]).
     #[must_use]
     pub fn clear(&self, from: End, to: End) -> bool {
+        self.walk(from, to).clear
+    }
+
+    /// [`Surface::clear`]'s answer, and what was read to find it.
+    #[must_use]
+    pub fn walk(&self, from: End, to: End) -> Walk {
         let on_map = |end: End| self.node_of(i32::from(end.x), i32::from(end.y)).is_some();
         if !on_map(from) || !on_map(to) {
-            return line::clear(|x, y| self.surface_at(x, y), from, to);
+            let read = core::cell::Cell::new(0_u32);
+            let column = |x: i32, y: i32| {
+                read.set(read.get().saturating_add(1));
+                self.surface_at(x, y)
+            };
+            let clear = line::clear(column, from, to);
+            let read = read.get();
+            return Walk { clear, read };
         }
         // Every column between two on the map is on it, so its bounds are not asked
         // again for each.
         let [size_x, _, _] = self.size;
-        peaks::clear(
+        peaks::walk(
             |x, y| {
                 let index = usize::try_from(y.wrapping_mul(size_x).wrapping_add(x));
                 let top = index.ok().and_then(|index| self.top.get(index));
                 // E7: cannot miss: the column is on the map, and `top` holds one entry a column
                 top.map_or(i32::MIN, |top| i32::from(*top).wrapping_add(1))
             },
-            |size, x, y| self.peaks.top_of(size, x, y).saturating_add(1),
+            |size, x, y| self.peaks.surface_of(size, x, y),
             from,
             to,
         )
@@ -595,7 +609,7 @@ mod tests {
             let node = surface.node_of(i32::from(x), i32::from(y))?;
             let before = surface.peaks().clone();
             surface.set_top(node, below(9)? - 1);
-            let mut anew = Peaks::new(64, 64)?;
+            let mut anew = Peaks::new(64, 64).ok()?;
             anew.read((0, 0), (64, 64), tops_of(surface.size, &surface.top));
             assert_eq!(surface.peaks(), &anew);
             moved += u32::from(before != anew);

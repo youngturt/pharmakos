@@ -920,7 +920,7 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // chain moves for it only where a Mast stands, and none does.
     assert_eq!(
         hex(rules().rules_hash()),
-        "a664787d3c0bea23",
+        "99376d8d1a948e26",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }

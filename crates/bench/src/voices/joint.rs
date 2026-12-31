@@ -1,27 +1,27 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The worst place a match can put everybody at once: one placing that every part of the
-//! tick shares ([`super::Placed::Joint`]).
-//!
-//! # Why it is near the worst
+//! Everybody at one placing that every part of the tick shares
+//! ([`super::Placed::Joint`]), each where it costs the most given where the speakers are.
 //!
 //! What a tick asks grows with the lines a listener's voices need, and with how long
 //! each is walked. So the speakers of a round stand together: a listener can then be at
 //! the edge of all their reaches at once, which one among scattered speakers cannot.
-//! Given where they stand, each listener's cost is its own, whoever else listens, so
-//! every kind of listener takes the columns that cost the most of all it may stand on,
+//! Every kind of listener takes the columns that cost the most of all it may stand on,
 //! counted on the very ground by the very walk. Every Mast stands within one Stake's
 //! sphere of the best place for one, and the speakers of murmurs where those Masts have
 //! the most to ask. A unit that looks for cover stands where the most of those its seat
-//! knows of have to be asked. What is left to search is one place, the speakers', and [`worst`]
-//! tries it all over the map.
+//! knows of have to be asked.
 //!
-//! It still flatters nobody: machines stand on neighbouring columns, closer than
-//! footprints let them, and every listener of a tick writes to a holder of its own.
+//! **It is a heavy load and no maximum.** A search over the speakers' place was once
+//! taken for one, and a wall one column thick beside the lines passed all it had found by
+//! half. So nothing rests on it being the worst: [`super::burst`] holds the tick to a
+//! budget, and these places only show what the budget costs in time and in waiting.
+//!
+//! It flatters nobody: machines stand on neighbouring columns, closer than footprints
+//! let them, and every listener of a tick writes to a holder of its own.
 
 use std::cell::Cell;
-use std::path::Path;
 
 use pharmakos_sim::air::{Aerial, Gain, Loudness, Shape};
 use pharmakos_sim::pathing::surface::Surface;
@@ -29,17 +29,11 @@ use pharmakos_sim::sight::line::End;
 use pharmakos_sim::voice::{MURMUR, SHOUT};
 
 use super::{
-    CALLS, Dishes, Field, Load, MASTS, Placed, SPHERE, STAKES, Scene, Stands, Way, ahead, apart,
-    counted, heard_over, surface_on, turned,
+    CALLS, Dishes, Load, MASTS, SPHERE, STAKES, Stands, Way, ahead, apart, counted, heard_over,
+    turned,
 };
 use crate::air::{GUN_EYE, UNIT_EYE, UNITS, standing};
 use crate::error::Error;
-
-/// How far apart the speakers' places [`worst`] tries are.
-const STRIDE: usize = 24;
-
-/// How many of those the search walks on from.
-const KEPT: usize = 3;
 
 /// How far from the place given the speakers of a round may have to stand.
 const NEAR: i32 = 48;
@@ -327,115 +321,4 @@ fn murmurers(search: &Search<'_>, load: Load, masts: &[End]) -> Result<Vec<End>,
     }
     let (_, at) = best.ok_or_else(|| Error::Layout("nowhere to murmur".to_owned()))?;
     search.round(at, CALLS, UNIT_EYE)
-}
-
-/// The dearest tick of a round with the speakers round `centre`, in columns and blocks
-/// read and [`ROW`] for each row.
-fn work(root: &Path, seed: u64, surface: &Surface, load: Load) -> Result<u64, Error> {
-    let scene = Scene::build(root, seed, load, surface)?;
-    let read = Cell::new(0_u64);
-    let clear = |from: End, to: End| counted(surface, load.way, &read, from, to);
-    let mut work = super::Work::default();
-    let mut tables = scene.tables.clone();
-    let mut most = 0;
-    for (listeners, murmur_ears) in scene.turns.iter().zip(&scene.murmur_turns) {
-        read.set(0);
-        std::hint::black_box(super::say(&scene, false, &clear)?);
-        let mut rows = 0;
-        for each in [
-            (listeners.as_slice(), scene.calls.as_slice()),
-            (murmur_ears.as_slice(), scene.murmurs.as_slice()),
-        ] {
-            let writes = super::Writes::Never;
-            let [_, wrote, _] =
-                super::hear(&scene, each, false, writes, &clear, &mut tables, &mut work)?;
-            rows += wrote;
-        }
-        std::hint::black_box(super::seek_cover(&scene, scene.stops, &clear));
-        let rows = u64::try_from(rows).map_err(|_| Error::Overflow("the rows"))?;
-        most = most.max(read.get() + rows * ROW);
-    }
-    Ok(most)
-}
-
-/// The place of the speakers found to cost the most under `load`, whose own place is not
-/// read.
-///
-/// Everybody is placed in full and counted for a place of the speakers every [`STRIDE`]
-/// columns, and from the dearest [`KEPT`] of them the search walks to a dearer
-/// neighbour while there is one, by shorter and shorter steps.
-///
-/// # Errors
-///
-/// When the map cannot be generated, or nobody can stand on it.
-pub fn worst(root: &Path, seed: u64, field: Field, load: Load) -> Result<Found, Error> {
-    let surface = &surface_on(root, seed, field)?;
-    let [size_x, size_y, _] = surface.size();
-    let full = |(x, y): (i32, i32)| {
-        let placed = Placed::Joint(x, y);
-        work(root, seed, surface, Load { placed, ..load })
-    };
-    let mut first = Vec::new();
-    // The far edges with them.
-    let along = |size: i32| (0..size).step_by(STRIDE).chain([size - 1]);
-    for y in along(size_y) {
-        for x in along(size_x) {
-            first.push((full((x, y))?, (x, y)));
-        }
-    }
-    first.sort_unstable_by_key(|(work, at)| (std::cmp::Reverse(*work), *at));
-    let mut walked = Vec::new();
-    for (mut most, mut at) in first.iter().take(KEPT).copied() {
-        for step in [12, 6, 3] {
-            loop {
-                let mut dearer = None;
-                for (dx, dy) in ROUND {
-                    let to = (at.0 + dx * step, at.1 + dy * step);
-                    if (0..size_x).contains(&to.0) && (0..size_y).contains(&to.1) {
-                        let whole = full(to)?;
-                        if whole > most {
-                            most = whole;
-                            dearer = Some(to);
-                        }
-                    }
-                }
-                let Some(to) = dearer else { break };
-                at = to;
-            }
-        }
-        walked.push((most, at));
-    }
-    let (most, at) = *walked.iter().max().ok_or(NOBODY)?;
-    let middle = first.get(first.len() >> 1).ok_or(NOBODY)?.0;
-    Ok(Found {
-        at,
-        work: most,
-        walked: walked.into_iter().map(|(work, _)| work).collect(),
-        middle,
-    })
-}
-
-/// The eight ways to a neighbour.
-const ROUND: [(i32, i32); 8] = [
-    (-1, 0),
-    (1, 0),
-    (0, -1),
-    (0, 1),
-    (-1, -1),
-    (1, 1),
-    (-1, 1),
-    (1, -1),
-];
-
-/// What [`worst`] found.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Found {
-    /// The speakers' place.
-    pub at: (i32, i32),
-    /// What its dearest tick counts.
-    pub work: u64,
-    /// What each place the search walked to counts.
-    pub walked: Vec<u64>,
-    /// What the middle one of all the places first looked at counts.
-    pub middle: u64,
 }

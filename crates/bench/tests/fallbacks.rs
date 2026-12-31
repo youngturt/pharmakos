@@ -300,6 +300,7 @@ fn the_fallback_scan_reads_the_whole_crate() {
             "src/sensing.rs",
             "src/shapes.rs",
             "src/stats.rs",
+            "src/voices/burst.rs",
             "src/voices/joint.rs",
             "src/voices.rs",
             "tests/air.rs",

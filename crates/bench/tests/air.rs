@@ -18,10 +18,12 @@ use pharmakos_bench::air::{
 use pharmakos_bench::p3::P3_SEEDS;
 use pharmakos_bench::quick::committed_rules;
 use pharmakos_bench::voices::{
-    self, Cuts, Dishes, Field, Lines, Load, Placed, Way, blockwise_line, cost_line,
+    self, Burst, Crowd, Cuts, Dealt, Dishes, Field, Lines, Load, Placed, Wall, Way, blockwise_line,
+    cost_line, played_line,
 };
 use pharmakos_bench::workspace_root;
 use pharmakos_sim::runner::MatchSettings;
+use pharmakos_sim::voice::{LINE_WORK, LISTENER_WORK, PAIR_WORK, ROW_WORK, TICK_WORK};
 use pharmakos_sim::world::{World, WorldConfig};
 
 /// The gate's segment.
@@ -171,219 +173,46 @@ fn voice_loads() -> Vec<Load> {
     loads
 }
 
-/// A ground and its seed, a way of walking, who is dished, and the speakers' place.
-type Worst = (Field, u64, Way, Dishes, (i32, i32));
-
-/// The worst places found for the speakers, by the ground, the way and the dishes:
-/// `the_worst_voice_places` counts them, and needs no idle machine. The old way of
-/// walking is timed at the same places, to compare with.
-const WORST: &[Worst] = &[
-    (
-        Field::Generated,
-        0xca5c_aded,
-        Way::Together,
-        Dishes::None,
-        (216, 72),
-    ),
-    (
-        Field::Generated,
-        0xca5c_aded,
-        Way::Together,
-        Dishes::Masts,
-        (216, 72),
-    ),
-    (
-        Field::Generated,
-        0xca5c_aded,
-        Way::Together,
-        Dishes::Everyone,
-        (123, 3),
-    ),
-    (
-        Field::Generated,
-        0x0102_0304_0506_0708,
-        Way::Together,
-        Dishes::None,
-        (54, 258),
-    ),
-    (
-        Field::Generated,
-        0x0102_0304_0506_0708,
-        Way::Together,
-        Dishes::Masts,
-        (45, 261),
-    ),
-    (
-        Field::Generated,
-        0x0102_0304_0506_0708,
-        Way::Together,
-        Dishes::Everyone,
-        (126, 377),
-    ),
-    (
-        Field::Generated,
-        0x14,
-        Way::Together,
-        Dishes::None,
-        (291, 192),
-    ),
-    (
-        Field::Generated,
-        0x14,
-        Way::Together,
-        Dishes::Masts,
-        (288, 216),
-    ),
-    (
-        Field::Generated,
-        0x14,
-        Way::Together,
-        Dishes::Everyone,
-        (318, 201),
-    ),
-    (
-        Field::Level,
-        0xca5c_aded,
-        Way::Together,
-        Dishes::None,
-        (27, 27),
-    ),
-    (
-        Field::Level,
-        0xca5c_aded,
-        Way::Together,
-        Dishes::Masts,
-        (354, 27),
-    ),
-    (
-        Field::Level,
-        0xca5c_aded,
-        Way::Together,
-        Dishes::Everyone,
-        (354, 27),
-    ),
-    (
-        Field::Generated,
-        0xca5c_aded,
-        Way::OneByOne,
-        Dishes::None,
-        (216, 72),
-    ),
-    (
-        Field::Generated,
-        0xca5c_aded,
-        Way::OneByOne,
-        Dishes::Masts,
-        (216, 72),
-    ),
-    (
-        Field::Generated,
-        0xca5c_aded,
-        Way::OneByOne,
-        Dishes::Everyone,
-        (123, 3),
-    ),
-    (
-        Field::Generated,
-        0x0102_0304_0506_0708,
-        Way::OneByOne,
-        Dishes::None,
-        (54, 258),
-    ),
-    (
-        Field::Generated,
-        0x0102_0304_0506_0708,
-        Way::OneByOne,
-        Dishes::Masts,
-        (45, 261),
-    ),
-    (
-        Field::Generated,
-        0x0102_0304_0506_0708,
-        Way::OneByOne,
-        Dishes::Everyone,
-        (126, 377),
-    ),
-    (
-        Field::Generated,
-        0x14,
-        Way::OneByOne,
-        Dishes::None,
-        (291, 192),
-    ),
-    (
-        Field::Generated,
-        0x14,
-        Way::OneByOne,
-        Dishes::Masts,
-        (288, 216),
-    ),
-    (
-        Field::Generated,
-        0x14,
-        Way::OneByOne,
-        Dishes::Everyone,
-        (318, 201),
-    ),
-    (
-        Field::Level,
-        0xca5c_aded,
-        Way::OneByOne,
-        Dishes::None,
-        (27, 27),
-    ),
-    (
-        Field::Level,
-        0xca5c_aded,
-        Way::OneByOne,
-        Dishes::Masts,
-        (354, 27),
-    ),
-    (
-        Field::Level,
-        0xca5c_aded,
-        Way::OneByOne,
-        Dishes::Everyone,
-        (354, 27),
-    ),
-];
-
-/// Everybody at one place that every part shares.
-fn joint(at: (i32, i32), way: Way, dishes: Dishes) -> Load {
-    Load {
-        placed: Placed::Joint(at.0, at.1),
-        lines: Lines::OnTheGround,
+/// The bursts: heavy places for the speakers, by the ground and who is dished. Three have
+/// a wall one column thick beside their lines. None is a worst case, and none need be
+/// (`pharmakos_bench::voices`' `burst`).
+fn heavy_bursts() -> Vec<Burst> {
+    let wall = |from, to| {
+        Field::Walled(Wall {
+            ends: [from, to],
+            high: 6,
+        })
+    };
+    let across = wall((223, 0), (223, 272));
+    let along = wall((88, 223), (383, 223));
+    let west = wall((0, 256), (245, 256));
+    let burst = |seed, field, at, dishes, dealt| Burst {
+        seed,
+        field,
+        at,
         dishes,
-        cuts: Cuts::default(),
-        way,
-    }
-}
-
-/// Finds [`WORST`]. Minutes long, and the same on every machine.
-#[test]
-#[ignore = "finds the worst place, run by hand (--release --ignored --exact)"]
-fn the_worst_voice_places() {
-    let root = workspace_root();
-    for (field, seeds) in [
-        (Field::Generated, P3_SEEDS.as_slice()),
-        (Field::Level, &P3_SEEDS[..1]),
-    ] {
-        for seed in seeds {
-            for dishes in DISHES {
-                let load = joint((0, 0), Way::Together, dishes);
-                let voices::Found {
-                    at,
-                    work,
-                    walked,
-                    middle,
-                } = voices::worst(&root, *seed, field, load).expect("a place");
-                println!(
-                    "    (Field::{field:?}, {seed:#x}, Way::Together, Dishes::{dishes:?}, {at:?}), \
-                     // {work} read, of {walked:?}, and in the middle {middle}"
-                );
-            }
-        }
-    }
+        dealt,
+        crowd: Crowd::Apart,
+    };
+    let [first, third, second] = P3_SEEDS;
+    let (ground, all, rank) = (Field::Generated, Dishes::Everyone, Dealt::ByRank);
+    vec![
+        burst(first, across, (219, 40), all, rank),
+        burst(second, along, (330, 219), all, rank),
+        burst(third, west, (25, 260), all, rank),
+        burst(first, across, (219, 40), all, Dealt::MastsTogether),
+        burst(first, across, (219, 40), all, Dealt::DearestTogether),
+        burst(second, along, (330, 219), all, Dealt::DearestTogether),
+        burst(third, west, (25, 260), all, Dealt::DearestTogether),
+        burst(3, ground, (111, 21), all, rank),
+        burst(4, ground, (63, 336), all, rank),
+        burst(3, ground, (111, 21), all, Dealt::DearestTogether),
+        burst(4, ground, (63, 336), all, Dealt::DearestTogether),
+        burst(first, ground, (216, 72), Dishes::Masts, rank),
+        burst(first, ground, (216, 72), Dishes::None, rank),
+        burst(second, ground, (318, 201), all, rank),
+        burst(first, Field::Level, (354, 27), all, rank),
+    ]
 }
 
 /// What a tick of voices will cost: run by hand, as `the_air_figures` is, by its own
@@ -409,13 +238,50 @@ fn the_voice_figures() {
         let covered = air::coverage(&root, seed).expect("P7");
         println!("{}", coverage_line(&covered));
     }
-    // Everybody at one place, the worst found for each way of walking.
-    for (field, seed, way, dishes, at) in WORST {
-        let load = joint(*at, *way, *dishes);
-        for cost in voices::costs(&root, *seed, *field, &[load]).expect("the voices") {
-            println!("{seed:#018x}, {field:?}, {}", cost_line(&cost));
+}
+
+/// What a heavy burst costs its dearest tick, held to its budget, and how long the last to
+/// be asked waits: run by hand, as `the_air_figures` is, by its own name.
+#[test]
+#[ignore = "sizing figures for M8, run by hand (--release --ignored --exact)"]
+fn the_burst_figures() {
+    let loads = heavy_bursts();
+    println!();
+    for load in &loads {
+        for crowd in [Crowd::Apart, Crowd::TheSame] {
+            let load = Burst { crowd, ..*load };
+            let played = voices::bursts(&workspace_root(), &[load], 9).expect("the burst");
+            for of in &played {
+                println!("{}", played_line(&load, of));
+            }
         }
     }
+}
+
+/// On walled ground that asks more than a tick may spend, no seat passes its share by
+/// more than one line and the rooms of one listener, everybody is asked in the end, and
+/// all before the next beat.
+#[test]
+fn a_burst_too_heavy_for_a_tick_waits_and_drains() {
+    let loads = heavy_bursts();
+    let load = loads.first().expect("a burst");
+    let played = voices::bursts(&workspace_root(), &[*load], 1).expect("the burst");
+    let of = played.first().expect("one played");
+    assert!(!of.parts_ns.contains(&0), "{of:?}");
+    assert!(of.most > TICK_WORK, "the budget is spent: {of:?}");
+    assert!(of.most <= TICK_WORK + 3 * of.past, "{of:?}");
+    // A room of 128 and a list of 482 are the largest.
+    let rooms = 128 + 482;
+    assert!(
+        of.past <= of.line + LINE_WORK + PAIR_WORK + 6 * ROW_WORK + LISTENER_WORK + rooms,
+        "{of:?}"
+    );
+    // 118 calls a seat of 474, and 104 murmurs a seat of the 162 that stay.
+    assert_eq!(of.asked, 3 * (118 * 474 + 104 * 162), "{of:?}");
+    let [longest, stays] = of.longest;
+    assert!(longest > 9 && stays <= longest && longest < 300, "{of:?}");
+    assert!(of.quiet > 118 && of.quiet < 300, "{of:?}");
+    assert!(played_line(load, of).contains("against 2000"));
 }
 
 /// The load is as heavy as its name says: every seat's call and murmur on every tick,
