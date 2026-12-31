@@ -307,17 +307,17 @@ jobs:
 
       # The version is pinned, not the action's latest: a new cargo-deny release can add a
       # check or change a default and turn every pull request red at once, and it would reach
-      # CI with no release-age cooldown. 0.20.2 (published 2026-07-09) is what CI and the
-      # local toolchain ran when it was pinned. Dependabot does not read `tool:`, so nothing
+      # CI with no release-age cooldown. 0.22.3 (published 2026-12-03) is what CI runs; the
+      # local toolchain may be older, down to 0.20.2. Dependabot does not read `tool:`, so nothing
       # raises it on its own: check it whenever Dependabot bumps install-action, and raise it
       # in its own PR, with deny.toml checked against the new release's notes. `fallback:
       # none` makes a version missing from the action's manifest fail the job rather than
       # fall back to cargo-binstall with a warning. Shard 1 alone runs the `deny` step.
       - name: Install cargo-deny
         if: matrix.shard == 1 && steps.scope.outputs.prose_only != 'true'
-        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
-          tool: cargo-deny@0.20.2
+          tool: cargo-deny@0.22.3
           fallback: none
 
       - name: Install reuse

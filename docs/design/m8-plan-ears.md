@@ -366,10 +366,17 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   Two noises in one patch draw one scout. A scout that meets a gun over its way, or is shut in, is done with the whole
   patch, or it would turn round each time the gun left its sight. "While it was being hit" is within a round of the hearing.
   The way of a raid is the straight line from where it gathers to what it goes after, a square's side to each
-  side. At most four ways are asked for a scout a decision, the walk is checked whole for known guns, seen and
-  remembered, and the walk home is priced too, so a scout that chooses may ask for more walks than one that scans; a
-  scout on its leg asks for one. While there is a broad patch a scout on its way to a due cell goes on to it. That it
-  looked is news it must be home with before the Lull, and does not bring it home early.
+  side. While there is a broad patch a scout on its way to a due cell goes on to it. That it
+  looked is news it must be home with before the Lull, and does not bring it home early. The cost is not what this
+  section planned: one scout of the match a decision tick asks the way to a hearing, the seats and their scouts by
+  turns, first which of several squares it walks to soonest, over some turns, then the walk home, then the walk there,
+  neither past a gun it knows of. The walk home is priced once more if home, the ground told of or a gun that may reach it
+  changed before the scout sets out, and the square is refused if that changed again. One out already asks first, without
+  taking the rest out of their round, and stands still while it waits; one on its leg prices none, and checks the route it
+  holds against the guns it knows of. A square refused is not asked for again by the same guns and ground from the same
+  square, and after that only once there is nothing it never asked for, the one refused longest ago first; a new Push
+  forgets them all. A Stake's only scout scans a cell of unexplored ground between two patches. Of two scouts out to one
+  patch when their groups join, the one in the later row of the unit table lets it go.
 - **Bumps:** the snapshot. **Contract PR:** yes, for the snapshot and the chains. **Package:** yes.
   **PLACEHOLDERs:** none new if the tight figure is `ears1`'s. **Asks:** none.
 - **Risk:** gunfire is where the enemy is, so more scouts die. The guard is the known-gun rule, which

@@ -437,9 +437,15 @@ use serde::{Deserialize, Serialize};
 /// **Version 41 is where a scout has looked** (M8's `ears2`;
 /// `docs/design/sensing.md`, section 3.6). Each thing heard adds the squares of it
 /// that a scout has looked at since, and the file adds which scout is out to look at
-/// what ([`crate::ears::EarsFile::claims`]). Each thing a unit heard also says whether
-/// any of it was handed to it as it left a Stake. A version-40 file is refused rather than
-/// read, by the same rule.
+/// what ([`crate::ears::EarsFile::claims`]) and which has gone to look since it last
+/// scanned a cell ([`crate::ears::EarsFile::owing`]), what each was refused
+/// ([`crate::ears::EarsFile::searches`]) and whose turn it is to ask the way
+/// ([`crate::ears::EarsFile::turns`]). Each thing a unit heard also says
+/// whether any of it was handed to it as it left a Stake out of touch with its seat.
+/// And a raid adds what its Stake, or for a force out by a record of its own the group
+/// that sent it, last heard it was going after
+/// ([`crate::attack::RaidColumns::aim`], [`crate::attack::ForceColumns::believed`]). A
+/// version-40 file is refused rather than read, by the same rule.
 pub const SNAPSHOT_VERSION: u32 = 41;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
@@ -3367,7 +3373,7 @@ impl Snapshot {
                 },
             )
             .map_err(|refused| SnapshotError::OutOfRange(refused.0))?;
-        self.check_claims(&pictures, &ears)?;
+        self.check_claims(&pictures, &ears, (&beacons, &kept))?;
         let grounds = self.restore_grounds(world, seat_count, made)?;
         let ways = self.restore_ways(world, seat_count, &units)?;
         let last_reports = self.restore_last_reports(world, seat_count, &units)?;
@@ -3823,7 +3829,10 @@ impl Snapshot {
     }
 
     /// Whether each scout out to look at a noise is a living scout that knows of it:
-    /// in the field by its own hearings, and at a Stake by its group's (M8's `ears2`).
+    /// in the field by its own hearings, and at a Stake by its group's; and whether each
+    /// that owes a cell, or was refused a way, is one. Each goes out: of a living Survey
+    /// Stake that is not dark, or out by the record of one, and not retreating
+    /// ([`crate::survey::goes_out`]) (M8's `ears2`).
     ///
     /// # Errors
     ///
@@ -3832,14 +3841,37 @@ impl Snapshot {
         &self,
         pictures: &crate::picture::Pictures,
         ears: &crate::ears::EarTables,
+        (beacons, kept): (&BeaconTable, &crate::kept::KeptTable),
     ) -> Result<(), SnapshotError> {
         use crate::picture::{HOLDER_SEAT, NO_HOLDER};
-        let stands = |(row, noise): &(u32, u32)| {
-            let row = crate::math::index::row(*row);
-            let scout = self.unit_kind.get(row) == Some(&crate::tables::UnitKind::Scout.id())
+        let survey = crate::seams::MandateKind::Survey.id();
+        let goes_out = |row: usize| {
+            let home = self.unit_home.get(row).copied().map(BeaconId::new);
+            let home = home.and_then(|home| beacons.row_of(home).ok());
+            let Some(home) = home.map(crate::ids::Row::index) else {
+                return false;
+            };
+            let by = self.unit_id.get(row).and_then(|unit| kept.key_of(*unit));
+            let writ = match by {
+                Some(key) => kept.record(key).map(|kept| kept.mandate.id()),
+                None => beacons.mandates().get(home).copied(),
+            };
+            writ == Some(survey)
+                && beacons
+                    .hit_points()
+                    .get(home)
+                    .is_some_and(|hp| hp.is_alive())
+                && beacons.dormant().get(home) == Some(&false)
+                && self.unit_retreat.get(row) == Some(&BeaconId::NONE.raw())
+        };
+        let scout = |row: usize| {
+            self.unit_kind.get(row) == Some(&crate::tables::UnitKind::Scout.id())
                 && self.unit_free.get(row) == Some(&0)
-                && self.unit_hp.get(row).is_some_and(|hp| *hp > 0);
-            let rows = match pictures.at_stake(row) {
+                && self.unit_hp.get(row).is_some_and(|hp| *hp > 0)
+                && goes_out(row)
+        };
+        let heard = |row: usize| {
+            match pictures.at_stake(row) {
                 NO_HOLDER => ears.units().rows(row),
                 stake => {
                     let stake = crate::math::index::row(stake);
@@ -3853,14 +3885,32 @@ impl Snapshot {
                         name => ears.groups().rows(crate::math::index::row(name)),
                     }
                 }
-            };
-            scout && rows.iter().any(|heard| heard.noise == *noise)
+            }
         };
-        if self.ears.claims.iter().all(stands) {
-            Ok(())
-        } else {
-            Err(SnapshotError::OutOfRange("ears_claims"))
+        let stands = |(row, noise): &(u32, u32)| {
+            let row = crate::math::index::row(*row);
+            scout(row) && heard(row).iter().any(|heard| heard.noise == *noise)
+        };
+        if !self.ears.claims.iter().all(stands) {
+            return Err(SnapshotError::OutOfRange("ears_claims"));
         }
+        let owing = &self.ears.owing;
+        if !owing.iter().all(|row| scout(crate::math::index::row(*row))) {
+            return Err(SnapshotError::OutOfRange("ears_owing"));
+        }
+        let mut searches = self.ears.searches.iter();
+        // The places it tells apart are of something it has heard.
+        if !searches.all(|(row, _, best, left, ..)| {
+            let row = crate::math::index::row(*row);
+            let of_it = crate::ears::squares_of(heard(row));
+            scout(row)
+                && !heard(row).is_empty()
+                && best.is_none_or(|(best, _)| of_it.holds(crate::air::Square::from_raw(best)))
+                && crate::air::Patch::from_words(*left).less(of_it).is_empty()
+        }) {
+            return Err(SnapshotError::OutOfRange("ears_searches"));
+        }
+        Ok(())
     }
 
     /// What each seat's machines know away from its core (M7's `sense1b`),

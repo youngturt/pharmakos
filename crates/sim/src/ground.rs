@@ -2031,6 +2031,15 @@ impl<'a> SeatGround<'a> {
         [Ask::Wrong, Ask::Unheard].map(|which| self.tables.asks(which, self.seat, column))
     }
 
+    /// One digest of the seat's ground as the last tick left it, without what waits.
+    pub(crate) fn told_digest(&self) -> u64 {
+        let mut all = crate::encoding::StreamingDigest::new();
+        for cluster in 0..self.tables.grid.clusters() {
+            all.update(&self.cluster_digest(cluster).to_le_bytes());
+        }
+        all.finish()
+    }
+
     /// The digest of the cluster numbered `cluster` as the seat's ground has it,
     /// 0 while that is as it was generated.
     #[must_use]

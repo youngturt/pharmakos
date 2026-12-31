@@ -23,7 +23,7 @@ use super::{
     AttackColumns, AttackRow, AttackTable, BeaconId, ChargeState, ColumnBox, Ended, Fx, Holder,
     MandateKind, NEVER, NO_CARRIER, Orders, Phase, Post, Reserved, Roe, SeatId, Target, World,
     advance, carrier_of, common_of, drop_breach, encode_row, encode_settings, end, force_of,
-    lead_of, position_of, post_of, raiders_of, span_of, table_len, widen,
+    lead_of, position_of, post_of, raiders_of, span_of, stands_on_the_map, table_len, widen,
 };
 use crate::seams::Meter;
 
@@ -47,7 +47,9 @@ pub enum Party {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Force {
     /// The raid as it stands: the row its Stake held, with what it left with as its
-    /// orders and its settings, and nothing in it for mortars to shell.
+    /// orders and its settings, and nothing in it for mortars to shell. What it
+    /// believes ([`AttackRow::believed`], [`AttackRow::believed_aim`]) is what the
+    /// group of the Stake that sent it last heard of it.
     pub row: AttackRow,
     /// Whose it is.
     pub seat: SeatId,
@@ -73,6 +75,10 @@ impl AttackTable {
     /// The tag of the block of the Stakes that wait for a force they sent under an
     /// earlier writ ([`AttackRow::waits`]), which hashes nothing while none does.
     pub const WAITS_HASH_TAG: u8 = 60;
+    /// The tag of the block of what is believed of the forces out by a record of their
+    /// own, after [`AttackTable::AIM_HASH_TAG`], which hashes nothing while each is as
+    /// it is believed to be.
+    pub const FORCE_BELIEF_HASH_TAG: u8 = 77;
 
     /// The forces out by a record of their own, in ascending key.
     #[must_use]
@@ -128,7 +134,7 @@ impl AttackTable {
         self.at_key(key).ok().and_then(|at| self.forces.get(at))
     }
 
-    fn force_mut(&mut self, key: u32) -> Option<&mut Force> {
+    pub(super) fn force_mut(&mut self, key: u32) -> Option<&mut Force> {
         let at = self.at_key(key).ok()?;
         self.forces.get_mut(at)
     }
@@ -249,6 +255,27 @@ impl AttackTable {
     fn sent_before(&self, beacon: BeaconId) -> bool {
         self.forces.iter().any(|force| force.row.beacon == beacon)
             || self.unheard.iter().any(|(by, _)| *by == beacon)
+    }
+
+    /// [`AttackTable::FORCE_BELIEF_HASH_TAG`]'s block, where a force is not as it is
+    /// believed to be.
+    pub(super) fn encode_force_beliefs(&self, enc: &mut crate::encoding::Enc) {
+        let apart = || {
+            let forces = self.forces.iter();
+            forces.filter(|force| force.row.is_out_of_date() || force.row.aims_apart())
+        };
+        if apart().next().is_none() {
+            return;
+        }
+        enc.u8(Self::FORCE_BELIEF_HASH_TAG);
+        enc.len(table_len(apart().count()));
+        for force in apart() {
+            enc.u32(force.key());
+            enc.u8(force.row.believed.id());
+            for axis in force.row.believed_aim {
+                enc.i32(axis.raw());
+            }
+        }
     }
 
     /// [`AttackTable::FORCE_HASH_TAG`]'s block, where a force is out, and
@@ -420,7 +447,6 @@ pub(crate) fn sever(world: &mut World, beacon: BeaconId, falls: bool, meter: &dy
             orders: Some(orders),
             shelling: None,
             refused_at: NEVER,
-            believed: row.phase,
             waits: false,
             force: key,
             ..row
@@ -482,11 +508,18 @@ pub(super) fn update(world: &mut World) {
         let mut force = held;
         let key = force.key();
         let party = Party::Force(key);
+        let picture = post_of_a_force(world, key).map(|post| post.picture);
         for unit in crate::ids::Row::all().take(world.units().ids().len()) {
             let unit = unit.raw();
             if world.raids_for(crate::math::index::row(unit), party)
                 && has_heard(world, &force, unit)
             {
+                // It tells the group that sent it, where it stands at one of its
+                // Stakes, how the raid goes.
+                let row = crate::math::index::row(unit);
+                if picture.is_some_and(|picture| world.unit_in_touch(row, picture)) {
+                    force.row.hear();
+                }
                 leave(world, &mut force, unit);
             }
         }
@@ -498,7 +531,7 @@ pub(super) fn update(world: &mut World) {
         index = index.saturating_add(1);
         if let Some(post) = post_of(world, &force.row) {
             force.row = advance(world, force.row, &post);
-            force.row.hear();
+            force.row.settle_the_aim();
             turn_to_the_next(world, &mut force);
         }
         if let Some(slot) = world.attack_mut().force_mut(key) {
@@ -650,6 +683,10 @@ pub struct ForceColumns {
     pub place: Vec<i32>,
     /// Each row's [`AttackRow::refused_at`].
     pub refused_at: Vec<u32>,
+    /// The [`Phase::id`] of each row's [`AttackRow::believed`].
+    pub believed: Vec<u8>,
+    /// Each row's [`AttackRow::believed_aim`], three axes a row, raw.
+    pub believed_aim: Vec<i32>,
     /// Each row's [`Orders::roe`].
     pub roe: Vec<u8>,
     /// Each row's [`Orders::retreat_hp_pct`].
@@ -678,6 +715,8 @@ impl ForceColumns {
             out.bound.push(force.bound.raw());
             out.place.extend(force.place.map(Fx::raw));
             out.refused_at.push(force.row.refused_at);
+            out.believed.push(force.row.believed.id());
+            out.believed_aim.extend(force.row.believed_aim.map(Fx::raw));
             let orders = force.row.orders;
             // E7: cannot miss: a record is opened with its orders, and nothing takes them
             out.roe.push(orders.map_or(0, |orders| orders.roe));
@@ -698,11 +737,26 @@ impl ForceColumns {
         out
     }
 
+    /// Whether a column has not one value a row of `n`, or one of places three.
+    fn is_ragged(&self, n: usize) -> bool {
+        let one = [
+            self.sender.len(),
+            self.seat.len(),
+            self.bound.len(),
+            self.refused_at.len(),
+            self.roe.len(),
+            self.retreat.len(),
+            self.believed.len(),
+        ];
+        let three = [self.place.len(), self.believed_aim.len()];
+        one.iter().any(|len| *len != n) || three.iter().any(|len| Some(*len) != n.checked_mul(3))
+    }
+
     /// Lay these columns into `table`, restored from the same save, whose tick is
     /// `tick`, on a map whose last voxel is `last`, checked before anything is written: one length a row, the forces in
     /// ascending key, each with a raider in it, a `roe` this build names and a share
     /// of hit points, nothing asked for or held that a force in the field never
-    /// does, and areas and members of forces the file holds, ascending; and only
+    /// does, a belief its Stake's group can hold of it, and areas and members of forces the file holds, ascending; and only
     /// Attack beacons waiting. That a member is a living raider of its force's seat,
     /// and that the ids are ones the match gave, is the snapshot's to check.
     ///
@@ -717,15 +771,7 @@ impl ForceColumns {
     ) -> Result<(), &'static str> {
         let rows = self.rows.checked_rows(&|key| key != NO_FORCE)?;
         let n = rows.len();
-        let ragged = [
-            self.sender.len(),
-            self.seat.len(),
-            self.bound.len(),
-            self.refused_at.len(),
-            self.roe.len(),
-            self.retreat.len(),
-        ];
-        if ragged.iter().any(|len| *len != n) || Some(self.place.len()) != n.checked_mul(3) {
+        if self.is_ragged(n) {
             return Err("force_row");
         }
         let ascending = |ids: &[u32]| ids.windows(2).all(|pair| matches!(pair, [a, b] if a < b));
@@ -757,9 +803,24 @@ impl ForceColumns {
         let who = self.sender.iter().zip(&self.seat).zip(&self.bound);
         let how = self.roe.iter().zip(&self.retreat).zip(&self.refused_at);
         let places = self.place.as_chunks::<3>().0;
-        for (((row, ((sender, seat), bound)), ((roe, retreat), refused_at)), place) in
-            rows.iter().zip(who).zip(how).zip(places)
+        let aims = self.believed_aim.as_chunks::<3>().0;
+        let beliefs = self.believed.iter().zip(aims);
+        for (((row, ((sender, seat), bound)), ((roe, retreat), refused_at)), (place, belief)) in
+            rows.iter()
+                .zip(who)
+                .zip(how)
+                .zip(places.iter().zip(beliefs))
         {
+            let (believed, aim) = belief;
+            let believed = Phase::from_id(*believed).ok_or("force_belief")?;
+            let aim = aim.map(Fx::from_raw);
+            // One that is out was sent, and nobody holds an aim for one that gathers.
+            let can_be = (row.phase != Phase::Launched || believed == Phase::Launched)
+                && (aim == row.aim_at
+                    || (believed != Phase::Gathering && stands_on_the_map(aim, last)));
+            if !can_be {
+                return Err("force_belief");
+            }
             if Roe::of_setting(*roe, MandateKind::Attack).is_none() || *retreat > 100 {
                 return Err("force_orders");
             }
@@ -769,20 +830,15 @@ impl ForceColumns {
             if *refused_at != NEVER && *refused_at > tick {
                 return Err("force_refused_at");
             }
-            let [x, y, z] = place.map(|axis| Fx::from_raw(axis).floor_voxels());
-            let [across, down, up] = last.map(i32::from);
-            // A Stake stands on the map, at most on its highest voxel.
-            let on_the_map = (0..=across).contains(&x)
-                && (0..=down).contains(&y)
-                && (0..=up.saturating_add(1)).contains(&z);
-            if !on_the_map {
+            if !stands_on_the_map(place.map(Fx::from_raw), last) {
                 return Err("force_place");
             }
             forces.push(Force {
                 row: AttackRow {
                     beacon: BeaconId::new(*sender),
                     force: row.beacon.raw(),
-                    believed: row.phase,
+                    believed,
+                    believed_aim: aim,
                     refused_at: *refused_at,
                     orders: Some(Orders {
                         settings: row.settings,
@@ -1488,7 +1544,8 @@ mod tests {
         if let Some(force) = world.attack_mut().force_mut(0) {
             force.row.refused_at = 0;
             force.row.phase = Phase::Returning;
-            force.row.believed = Phase::Returning;
+            force.row.believed = Phase::Launched;
+            force.row.believed_aim = [Fx::from_voxels(3); 3];
         }
         let save = Snapshot::capture(&world).unwrap_or_else(|error| panic!("a save: {error}"));
         let copy = restored(&save).unwrap_or_else(|error| panic!("it loads: {error}"));
@@ -1496,7 +1553,19 @@ mod tests {
         assert_eq!(copy.state_hash(), world.state_hash());
         assert!(copy.attack().members.capacity() >= world.attack().members.capacity());
 
-        let bends: [(&str, Bend); 27] = [
+        let bends: [(&str, Bend); 33] = [
+            ("force_row", |save| save.forces.believed.clear()),
+            ("force_row", |save| save.forces.believed_aim.push(0)),
+            ("force_belief", |save| save.forces.believed = vec![9]),
+            ("force_belief", |save| save.forces.believed = vec![0]),
+            ("force_belief", |save| {
+                save.forces.believed_aim = vec![-1, 5, 5];
+            }),
+            ("force_belief", |save| {
+                // One that is out was sent.
+                save.forces.rows.phase = vec![1];
+                save.forces.believed = vec![2];
+            }),
             ("force_row", |save| save.forces.sender.clear()),
             ("force_row", |save| save.forces.place.push(0)),
             ("force_row", |save| save.forces.rows.charge_beacon.push(0)),

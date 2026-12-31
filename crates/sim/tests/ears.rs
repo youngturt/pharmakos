@@ -42,6 +42,8 @@ const FREE_FIRE: u8 = 3;
 const OFF: i32 = 40;
 /// Ticks enough for every gun of a fight to fire and every ear to have its turn.
 const A_WHILE: u32 = 40;
+/// Past a decision tick: a unit put at a Stake has told it by then.
+const ARRIVES: u32 = 6;
 
 fn rules() -> RulesTable {
     let path = default_rules_path().unwrap_or_else(|| PathBuf::from("rules/rules.v1.json"));
@@ -771,6 +773,92 @@ fn what_a_group_handed_the_commander_is_not_told_at_once() {
     assert!(at_once(&back).is_empty(), "and it is so after a restore");
     let again = Snapshot::capture(back.world()).expect("between ticks");
     assert_eq!(again, save);
+}
+
+/// What its core hands a commander, the seat was told: what the commander hears of
+/// those guns itself is crossed with it at once. A Stake out of touch marks it all.
+#[test]
+fn what_the_seat_told_its_commander_does_not_keep_its_own_hearing_back() {
+    let (mut runner, at, out) = a_commander_out();
+    let post = stake(runner.world_mut(), OURS, [at[0], at[1] + OFF], HOLD_FIRE);
+    let mut one = [Fight::new(runner.world_mut(), (ONE, OTHER), at)];
+    fight(&mut runner, &mut one, &[out], A_WHILE, &mut Vec::new());
+    let home = column(at_stake(runner.world(), core(runner.world(), OURS)));
+    fight(
+        &mut runner,
+        &mut one,
+        &[(out.0, home)],
+        ARRIVES,
+        &mut Vec::new(),
+    );
+    let seats = only(told(runner.world(), OURS));
+    // It hears them again from another side.
+    let away = [(out.0, [at[0], at[1] - OFF])];
+    fight(&mut runner, &mut one, &away, 1, &mut Vec::new());
+    assert_eq!(only(&at_once(&runner)).patch, seats.patch, "handed alone");
+    fight(&mut runner, &mut one, &away, A_WHILE, &mut Vec::new());
+    let its = only(runner.world().unit_heard(out.0));
+    let both = only(&at_once(&runner));
+    assert_eq!(both.patch, seats.patch.crossed(its.patch));
+    assert_eq!(both.last, its.last, "and what it heard since");
+    assert!(its.last > only(told(runner.world(), OURS)).last);
+    assert!(
+        both.patch.count() < seats.patch.count(),
+        "it is told at once"
+    );
+    // Past a Stake that no cable joins to the core.
+    let by = [(out.0, [at[0], at[1] + OFF])];
+    fight(&mut runner, &mut one, &by, ARRIVES, &mut Vec::new());
+    assert!(!runner.world().beacon_heard(post).is_empty());
+    fight(&mut runner, &mut one, &away, A_WHILE, &mut Vec::new());
+    let its = only(runner.world().unit_heard(out.0));
+    let seats = only(told(runner.world(), OURS));
+    assert_ne!(seats.patch.crossed(its.patch), seats.patch, "it knows more");
+    assert_eq!(only(&at_once(&runner)), seats, "all of it waits");
+}
+
+/// A group out of touch fired from a square the seat was told of. Its commander learns
+/// so there, and the seat's row stays where it was: the seat has not been told.
+#[test]
+fn what_a_group_fired_takes_no_row_of_the_seats_away() {
+    let (mut runner, at, out) = a_commander_out();
+    let post = stake(runner.world_mut(), OURS, [at[0], at[1] + OFF], HOLD_FIRE);
+    let mut one = [Fight::new(runner.world_mut(), (OURS, ONE), at)];
+    fight(&mut runner, &mut one, &[out], A_WHILE, &mut Vec::new());
+    let home = column(at_stake(runner.world(), core(runner.world(), OURS)));
+    fight(
+        &mut runner,
+        &mut [],
+        &[(out.0, home)],
+        ARRIVES,
+        &mut Vec::new(),
+    );
+    let seats = only(told(runner.world(), OURS));
+    // The raider that fired tells the post, and then the commander passes it.
+    let beside = [at[0], at[1] + OFF];
+    let raider = (one[0].gun, beside);
+    fight(&mut runner, &mut [], &[raider], ARRIVES, &mut Vec::new());
+    assert!(runner.world().beacon_heard(post).is_empty(), "its own fire");
+    fight(
+        &mut runner,
+        &mut [],
+        &[raider, (out.0, beside)],
+        ARRIVES,
+        &mut Vec::new(),
+    );
+    fight(
+        &mut runner,
+        &mut [],
+        &[raider, out],
+        ARRIVES,
+        &mut Vec::new(),
+    );
+    assert_eq!(only(told(runner.world(), OURS)), seats);
+    assert_eq!(
+        only(&at_once(&runner)),
+        seats,
+        "it says nothing of the post"
+    );
 }
 
 #[test]

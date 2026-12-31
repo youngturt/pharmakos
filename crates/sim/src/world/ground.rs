@@ -718,6 +718,18 @@ impl World {
             .any(|other| self.list_explored(Source::Unit(other), cell).is_some())
     }
 
+    /// The cells the scout in unit row `row` explored and is still to tell, by number.
+    pub(crate) fn explored_by(&self, row: usize) -> impl Iterator<Item = u32> + '_ {
+        let held = self.blocks_of(Source::Unit(row));
+        let cells = held.map(|(blocks, b)| blocks.explored_cells(b));
+        cells.into_iter().flatten().map(|(cell, _)| cell)
+    }
+
+    /// The number of the cell `cell` ([`crate::ground::Grid::cell_number`]).
+    pub(crate) fn cell_number(&self, cell: u32) -> Option<u32> {
+        self.grounds.grid().cell_number(cell)
+    }
+
     /// Whether the scout in unit row `row` explored a cell later than the
     /// picture its `party` scans by, or its seat, knows of.
     pub(crate) fn carries_explored(&self, row: usize, party: Party) -> bool {

@@ -325,15 +325,44 @@ it left with, until it hears.
   look, and nothing fires on a hearing.
 - **It looks once.** A square is done with once a scout stands on its middle or sees that ground, however
   long the guns go on; a new noise is a new reason to go. What was looked at is part of the hearing, and moves as it does.
-  A scout that finds a gun over its way, or no way, is done with the whole of that hearing.
-- **What a commander was handed is marked** (`ears2`; decided). A hearing any part of which a group handed a unit as
-  it left stays marked while the unit holds it, however much the unit hears itself after. So the seat's player is told
+  A scout that on its way finds a gun over the route it holds, or no way on, is done with the whole of that hearing.
+- **It asks the way in turn** (decided). One scout of the match asks the way to a hearing on a decision tick; the
+  seats take turns, and of a seat's scouts those out to a hearing already come first; the rest have theirs round and
+  round, and a turn of one that is out takes none of them out of that round. Which of several squares it walks to
+  soonest is told over as many turns as that takes; the walk home from it is priced in the next, and the walk there in
+  the one after, by the guns known then. If its home, the ground its seat was told of or a gun that may reach the way
+  home changed in between, the walk home is priced once more; if that changed again too, the square is refused. So no
+  scout sets out by an old answer, and none asks without end. A choice under way goes on though fresher noises are heard
+  meanwhile; where others have taken all it was choosing among, it begins again, behind its mates. A scout that is out
+  and waits between two squares stands still, unless it stands under a gun it knows of or must start home by now. So its
+  answer is exactly the soonest unless guns or ground change as it chooses. One not out yet goes on with its scans as it
+  waits, and for it the soonest is the soonest as each walk was priced.
+- **It goes by the ground its seat was told of** (decided). Where a scout goes, by what way, and which guns reach there,
+  is read off its seat's own ground, heights too: ground dug where nobody of its seat saw changes nothing it does. What
+  it looks at it sees with its own eyes.
+- **What it was refused** (decided). A square under a gun it knows of, or with no way there and home that passes none
+  and is in time, it is refused. It does not ask for that one again while it knows of the same guns, its seat of the same
+  ground, and it stands in the same square of the map. After that the refusal is old: it asks first for what it never
+  asked for, then for the one refused longest ago. All is forgotten when it sets out for another noise, when it knows of no
+  noise any more, when it goes out no longer (it turns back to be mended, or its Stake is dark), and when a Push opens.
+  One that is out to a noise and was refused every square left of it since it last set out lets it go, for its mates, and
+  for the other noises.
+- **Ground first** (decided). While its Stake has ground never explored that it could scan, a Stake's only scout scans
+  a cell of it between one hearing and the next.
+- **Two groups that join** may each have a scout out to one place. Once both stand where the group tells them, one
+  lets it go: the one in the later row of the unit table, whichever of them is the older.
+- **What a commander was handed is marked** (`ears2`; decided). A hearing any part of which a group out of touch
+  with its seat handed a unit as it left stays marked while the unit holds it, however much the unit hears itself
+  after. What the seat's own Stakes hand over the seat was told already, and is not marked. So the seat's player is told
   at once what the seat was told and what its commander heard itself in the field, crossed, and the rest at the
   Push's close (`World::seat_heard_with_commander`).
 - **What it does not do.** One scout goes to a place for the whole group, and at most one of a Stake's while that Stake
-  has ground never explored. None goes by a way that passes a gun it knows of, where it could not be home before
-  the Lull, for guns heard within a round of its being hit itself, or to a square on or beside the
-  straight way of its own group's raid, from where the raid gathers to what it goes after.
+  has ground never explored. None goes by a way, there or home, that passes a gun it knows of, where it could not be home before
+  the Lull, for guns heard within a round of its last being hit itself, or to a square on or beside the
+  straight way of its own group's raid, from where the raid gathers to what its Stake last heard it goes after.
+- **Known gap** (left as it is; decided). A scout at its Stake knows at once when a mate that is out of touch dies or has
+  looked: the place that mate was out to opens again, or closes, with nobody home to say so. It is so for a cell that a
+  mate went to scan, and was before; it is so for a hearing.
 
 ## 4. What acts on what
 
