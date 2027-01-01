@@ -134,7 +134,7 @@ is the match's tick over 300, modulo the page's length. The longest Push, eight 
   on foot. Home keeps its own word of the beats it has heard on each page, or been told of by a unit come home.
 - **Any set of the seat reads any of its seat's pages** (**decided**). The Ledger issues them all, and none can
   be rewritten before M9, so there is no older book to compare. Keying the core again, or any Stake, deafens
-  nobody.
+  nobody. Before M9 builds false reports this is settled again (decisions-log item 401 (5)).
 
 **When a set speaks.** On the first tick it has news its list names, if the beat is fresh to it. There is no
 slot.

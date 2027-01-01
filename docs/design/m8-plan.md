@@ -180,14 +180,15 @@ lanes are `crates/sim/**` and get determinism and cost, and true to items 337, 3
 ## 3. The rest of M8, and M9
 
 The owner answered `signals.md`'s six questions with yes to each (item 396). Each step is playable.
-Sizes are estimated lines in the sim alone. Step A's lanes are in `m8-plan-ears.md`
-and step B's in `m8-plan-voices.md`.
+Sizes are estimated lines in the sim alone. **They were guessed before any of it was built, and are far too low:**
+`voice2a`, one of step B's lanes, already adds some 5,100 lines there. Step C's is estimated again from that. Step A's
+lanes are in `m8-plan-ears.md`, step B's in `m8-plan-voices.md` and step C's in `m8-plan-link.md`.
 
 | Step | What it adds | Size |
 |---|---|---|
 | **A. Ears** | The one sum: loudness, gain at both ends, distance, ground and static, measured before anything is built on it. The three strengths. Wedges as sets of the map's 256 squares, and their crosses. The heard table, held by units as looks are. Gunfire heard (`sense5`). Survey and Defend go to look at a heard square, the sealed condition "a voice heard near me", and nothing fires. P7's bench | 2,000–3,000 |
 | **B. Voices** | The Mast's award and height; round aerials and dishes, set by hand; the key press; pages, with a bit for each beat used; murmur, call and shout; *at once*, *from cover* and *only at home*; rolling go-codes; the medium on every report; what falls with a Mast. In M8 a used beat may be silent or true; bait waits for M9. Then the gateway, the Ledger's rings, the recap's air page, `W` texts that say nothing is sent without a Mast, Easy and the drawing | 3,000–4,000 |
-| **C. The link** | Ends and pairings, with home as the hub; notches, one a second; the spar as a structure, with its licence and its draw; the 256 words as a closed list, with the held rows refused, and M9's words refused until M9 (`19`, `3C`, `3D`, `4C`, `4D`, `76` and row C); the say list; tallies, whose check number mixes in the notches spent; sure but rough sightings; severing. Then the same layers | 2,000–3,000 |
+| **C. The link** | Ends and pairings, with home as the hub; notches, one a second; the spar as a structure, with its licence and its draw; the 256 words as a closed list, with the held rows refused, and M9's words refused until M9 (`19`, `3C`, `3D`, `4C`, `4D`, `71`, `72`, `76`, `77` and row C); the say list; tallies, whose check number mixes in the notches spent; sure but rough sightings; severing. Then the same layers | some 11,000 |
 | **D. The flying scout** | Last, as ruled, with its written fallback to S5 (item 360 (3)). Always round | sized after B |
 
 **M9, the contest,** holds used beats read and copied, false reports and the bearing test, bait, false
