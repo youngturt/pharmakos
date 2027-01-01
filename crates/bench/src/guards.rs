@@ -136,7 +136,9 @@ pub struct Guarding {
     pub all_steps: u64,
     /// The most it could take to price the way there and the way home whole, from any
     /// Stake to any square within its guards' limit. A question looks for each way near
-    /// its Stake first, so it may take up to twice that.
+    /// its Stake first, so it may take about twice that: a figure to trip on, and no bound,
+    /// for with the far borders closed the near search can open clusters that the open one
+    /// never comes to.
     pub most_steps: u64,
     /// The time those took, the fastest of the runs.
     pub most_steps_ns: u128,

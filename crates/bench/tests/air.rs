@@ -229,7 +229,9 @@ fn is_of_guards_that_look(run: &guards::Guarding, load: guards::Load) {
         "{run:?}"
     );
     assert!(run.asked > 0 && run.steps > 0, "{run:?}");
-    // Each way is looked for near the Stake first, and only then priced.
+    // Each way is looked for near the Stake first, and only then priced. Twice is a
+    // tripwire and no bound: with the far borders closed, the near search can open
+    // clusters that the open one never comes to.
     assert!(run.steps <= 2 * run.most_steps, "{run:?}");
     assert!(run.most_steps <= STEPS_AT_THE_MOST, "{run:?}");
     if load.ground == guards::Ground::Shut {

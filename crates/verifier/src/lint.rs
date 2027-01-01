@@ -564,7 +564,9 @@ struct Written {
 
 impl Visit for Lints<'_> {
     /// `W0725` (M8's `ears4`): a window longer than a sound is kept reads as if it were
-    /// that long, and the file does not say so.
+    /// that long, and the file does not say so. Sounds are forgotten on round ticks alone,
+    /// so one can outlive `sensing.ear_memory_ms` by up to nine ticks, and a window longer
+    /// than that can still find it: the words tell the player the length it is kept for.
     fn condition(&mut self, at: &str, node: &Condition) {
         let Some(condition::Node::HeardNear(predicate)) = node.node.as_ref() else {
             return;
