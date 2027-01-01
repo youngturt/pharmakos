@@ -198,7 +198,9 @@ fn held_and_void_are_not_words() {
     }
     for byte in [0x00, 0xFF] {
         assert_eq!(Word::of(byte), Reading::Void, "{byte:02X}");
-        assert_eq!(Sentence::read(&[byte]), Err(Refused::Void));
+        for bytes in [&[byte][..], &[byte, 0x11], &[0x03, 1, byte]] {
+            assert_eq!(Sentence::read(bytes), Err(Refused::Void), "{bytes:02X?}");
+        }
     }
 }
 
@@ -303,11 +305,12 @@ fn a_word_that_calls_for_a_square_is_refused_without_one() {
 }
 
 /// Every two bytes, and every three and four behind a front, are refused or come back
-/// as they went in; and five never pass.
+/// as they went in; and five never pass. How many pass is the plan's own count.
 #[test]
 fn no_sentence_is_longer_than_four_bytes() {
     let mut longest = 0;
     let mut look = |bytes: &[u8]| {
+        let mut taken = 0_u32;
         if let Ok(sentence) = Sentence::read(bytes) {
             let back: Vec<u8> = sentence.bytes().collect();
             assert_eq!(back, bytes, "{sentence:?}");
@@ -316,19 +319,32 @@ fn no_sentence_is_longer_than_four_bytes() {
                 Ok(sentence)
             );
             longest = longest.max(back.len());
+            taken = 1;
         }
+        taken
     };
+    let (mut one, mut two, mut three, mut four) = (0, 0, 0, 0);
     for a in 0..=u8::MAX {
-        look(&[a]);
+        one += look(&[a]);
         for b in 0..=u8::MAX {
-            look(&[a, b]);
+            two += look(&[a, b]);
             for front in [0x03, 0x08] {
-                look(&[front, a, b]);
+                three += look(&[front, a, b]);
                 look(&[front, a, b, 0xC6]);
             }
-            look(&[0x03, 1, a, b]);
+            four += look(&[0x03, 1, a, b]);
         }
     }
+    // Row 1 less `19`, both rows of codes, the bearings, and `02`, `04`, `05` and `06`.
+    assert_eq!(one, 15 + 32 + 64 + 4);
+    // A word and its square (`01`, 44 of rows 2 to 4, `73` to `75`); `07` and a count of
+    // some; `70` and any number.
+    assert_eq!(two, 48 * 256 + 255 + 256);
+    // An age of some before row 1 less `19` and `1F`, a code or a bearing; any square
+    // before one of the ten a Stake's news has, or a bearing.
+    assert_eq!(three, (14 + 32 + 64) * 255 + (10 + 64) * 256);
+    // One age before a word and its square, `01` apart.
+    assert_eq!(four, 47 * 256);
     assert_eq!(longest, LONGEST);
     assert_eq!(longest, 4);
     for byte in 0..=u8::MAX {
@@ -680,7 +696,7 @@ fn listing() -> String {
         let [byte, meaning, calls, family, said, old, stake, taken] = cells;
         writeln!(
             out,
-            "{byte:<5} {meaning:<64} {calls:<15} {family:<19} {said:<19} {old:<6} {stake:<9} {taken}"
+            "{byte:<5} {meaning:<84} {calls:<15} {family:<19} {said:<19} {old:<6} {stake:<9} {taken}"
         )
         .expect("writing to a string");
     };

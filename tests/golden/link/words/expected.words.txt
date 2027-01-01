@@ -1,305 +1,305 @@
 # The link's 256 words. tests/golden/link/README.md says how to read this.
 
 #     Row 0: the line itself
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-00    void                                                             -               -                   -                   -      -         never
-01    I am at                                                          a square        the line's own      key                 -      -         now
-02    what I last told of is still there                               -               the line's own      forward, home, key  -      -         now
-03    what follows is old by                                           a count         the line's own      forward, home, key  -      -         in front
-04    strike my last sentence                                          -               the line's own      forward, home, key  -      -         now
-05    and more: where I said few, read many                            -               the line's own      forward, home, key  -      -         now
-06    all told: I have nothing waiting                                 -               the line's own      forward, home, key  -      -         now
-07    some of my words waited too long and went unsaid                 a count         the line's own      forward, home, key  -      -         now
-08    from my Stake at                                                 a square        the line's own      home                -      -         in front
-09    held for relays                                                  -               -                   -                   -      -         never
-0A    held for relays                                                  -               -                   -                   -      -         never
-0B    held for relays                                                  -               -                   -                   -      -         never
-0C    held for relays                                                  -               -                   -                   -      -         never
-0D    held for relays                                                  -               -                   -                   -      -         never
-0E    held for relays                                                  -               -                   -                   -      -         never
-0F    held for relays                                                  -               -                   -                   -      -         never
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+00    void                                                                                 -               -                   -                   -      -         never
+01    I am at                                                                              a square        the line's own      key                 -      -         now
+02    what I last told of is still there                                                   -               the line's own      forward, home, key  -      -         now
+03    what follows is old by this many beats                                               a count         the line's own      forward, home, key  -      -         in front
+04    strike my last sentence                                                              -               the line's own      forward, home, key  -      -         now
+05    and more: where I said few, read many                                                -               the line's own      forward, home, key  -      -         now
+06    all told: I have nothing waiting                                                     -               the line's own      forward, home, key  -      -         now
+07    some of my words waited too long and went unsaid                                     a count         the line's own      forward, home, key  -      -         now
+08    from my Stake at                                                                     a square        the line's own      home                -      -         in front
+09    held for relays                                                                      -               -                   -                   -      -         never
+0A    held for relays                                                                      -               -                   -                   -      -         never
+0B    held for relays                                                                      -               -                   -                   -      -         never
+0C    held for relays                                                                      -               -                   -                   -      -         never
+0D    held for relays                                                                      -               -                   -                   -      -         never
+0E    held for relays                                                                      -               -                   -                   -      -         never
+0F    held for relays                                                                      -               -                   -                   -      -         never
 
 #     Row 1: I am
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-10    I am quiet: nothing to tell                                      -               I am                forward, key        yes    -         now
-11    I am under attack                                                -               I am                forward, home, key  yes    yes       now
-12    I am breached: a wall of mine is down                            -               I am                forward, home       yes    yes       now
-13    I am hurt: my core is below half                                 -               I am                forward, home, key  yes    yes       now
-14    I am failing: I expect to fall                                   -               I am                forward, home, key  yes    yes       now
-15    I may go dark soon                                               -               I am                forward             yes    yes       now
-16    I am lit again                                                   -               I am                forward             yes    yes       now
-17    I am cut: my cable is cut                                        -               I am                forward             yes    yes       now
-18    I am whole again: my cable is mended                             -               I am                forward             yes    yes       now
-19    I am drowned in static                                           -               I am                nobody yet          -      -         from M9
-1A    I am in doubt: a stranger's hand was seen at my machines         -               I am                forward, home       yes    -         now
-1B    I am scanned, and clean                                          -               I am                forward, home       yes    yes       now
-1C    I am hunted: strangers are closing on me                         -               I am                key                 yes    -         now
-1D    I am shut in: I have no way out                                  -               I am                key                 yes    -         now
-1E    I am safe again                                                  -               I am                forward, home, key  yes    yes       now
-1F    I am nearly spent: only the go-codes' notches are left           -               the line's own      forward, home, key  -      -         now
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+10    I am quiet: nothing to tell                                                          -               I am                forward, key        yes    -         now
+11    I am under attack                                                                    -               I am                forward, home, key  yes    yes       now
+12    I am breached: a wall of mine is down                                                -               I am                forward, home       yes    yes       now
+13    I am hurt: my core is below half                                                     -               I am                forward, home, key  yes    yes       now
+14    I am failing: I expect to fall                                                       -               I am                forward, home, key  yes    yes       now
+15    I may go dark soon                                                                   -               I am                forward             yes    yes       now
+16    I am lit again                                                                       -               I am                forward             yes    yes       now
+17    I am cut: my cable is cut                                                            -               I am                forward             yes    yes       now
+18    I am whole again: my cable is mended                                                 -               I am                forward             yes    yes       now
+19    I am drowned in static                                                               -               I am                nobody yet          -      -         from M9
+1A    I am in doubt: a stranger's hand was seen at my machines                             -               I am                forward, home       yes    -         now
+1B    I am scanned, and clean                                                              -               I am                forward, home       yes    yes       now
+1C    I am hunted: strangers are closing on me                                             -               I am                key                 yes    -         now
+1D    I am shut in: I have no way out                                                      -               I am                key                 yes    -         now
+1E    I am safe again                                                                      -               I am                forward, home, key  yes    yes       now
+1F    I am nearly spent: only the notches kept back for go-codes are left                  -               the line's own      forward, home, key  -      -         now
 
 #     Row 2: machines at a square
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-20    scouts, few, the first stranger's                                a square        strangers in sight  forward, home, key  yes    -         now
-21    scouts, few, the second stranger's                               a square        strangers in sight  forward, home, key  yes    -         now
-22    scouts, many, the first stranger's                               a square        strangers in sight  forward, home, key  yes    -         now
-23    scouts, many, the second stranger's                              a square        strangers in sight  forward, home, key  yes    -         now
-24    raiders, few, the first stranger's                               a square        strangers in sight  forward, home, key  yes    -         now
-25    raiders, few, the second stranger's                              a square        strangers in sight  forward, home, key  yes    -         now
-26    raiders, many, the first stranger's                              a square        strangers in sight  forward, home, key  yes    -         now
-27    raiders, many, the second stranger's                             a square        strangers in sight  forward, home, key  yes    -         now
-28    drones, few, the first stranger's                                a square        strangers in sight  forward, home, key  yes    -         now
-29    drones, few, the second stranger's                               a square        strangers in sight  forward, home, key  yes    -         now
-2A    drones, many, the first stranger's                               a square        strangers in sight  forward, home, key  yes    -         now
-2B    drones, many, the second stranger's                              a square        strangers in sight  forward, home, key  yes    -         now
-2C    a Keybearer, alone, the first stranger's                         a square        strangers in sight  forward, home, key  yes    -         now
-2D    a Keybearer, alone, the second stranger's                        a square        strangers in sight  forward, home, key  yes    -         now
-2E    a Keybearer, escorted, the first stranger's                      a square        strangers in sight  forward, home, key  yes    -         now
-2F    a Keybearer, escorted, the second stranger's                     a square        strangers in sight  forward, home, key  yes    -         now
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+20    scouts, few, the first stranger's                                                    a square        strangers in sight  forward, home, key  yes    -         now
+21    scouts, few, the second stranger's                                                   a square        strangers in sight  forward, home, key  yes    -         now
+22    scouts, many, the first stranger's                                                   a square        strangers in sight  forward, home, key  yes    -         now
+23    scouts, many, the second stranger's                                                  a square        strangers in sight  forward, home, key  yes    -         now
+24    raiders, few, the first stranger's                                                   a square        strangers in sight  forward, home, key  yes    -         now
+25    raiders, few, the second stranger's                                                  a square        strangers in sight  forward, home, key  yes    -         now
+26    raiders, many, the first stranger's                                                  a square        strangers in sight  forward, home, key  yes    -         now
+27    raiders, many, the second stranger's                                                 a square        strangers in sight  forward, home, key  yes    -         now
+28    drones, few, the first stranger's                                                    a square        strangers in sight  forward, home, key  yes    -         now
+29    drones, few, the second stranger's                                                   a square        strangers in sight  forward, home, key  yes    -         now
+2A    drones, many, the first stranger's                                                   a square        strangers in sight  forward, home, key  yes    -         now
+2B    drones, many, the second stranger's                                                  a square        strangers in sight  forward, home, key  yes    -         now
+2C    a Keybearer, alone, the first stranger's                                             a square        strangers in sight  forward, home, key  yes    -         now
+2D    a Keybearer, alone, the second stranger's                                            a square        strangers in sight  forward, home, key  yes    -         now
+2E    a Keybearer, escorted, the first stranger's                                          a square        strangers in sight  forward, home, key  yes    -         now
+2F    a Keybearer, escorted, the second stranger's                                         a square        strangers in sight  forward, home, key  yes    -         now
 
 #     Row 3: works at a square
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-30    a Stake, the first stranger's                                    a square        works, and gone     forward, home, key  yes    -         now
-31    a Stake, the second stranger's                                   a square        works, and gone     forward, home, key  yes    -         now
-32    a gun, the first stranger's                                      a square        works, and gone     forward, home, key  yes    -         now
-33    a gun, the second stranger's                                     a square        works, and gone     forward, home, key  yes    -         now
-34    a mortar, the first stranger's                                   a square        works, and gone     forward, home, key  yes    -         now
-35    a mortar, the second stranger's                                  a square        works, and gone     forward, home, key  yes    -         now
-36    a Mast, the first stranger's                                     a square        works, and gone     forward, home, key  yes    -         now
-37    a Mast, the second stranger's                                    a square        works, and gone     forward, home, key  yes    -         now
-38    a Spire, the first stranger's                                    a square        works, and gone     forward, home, key  yes    -         now
-39    a Spire, the second stranger's                                   a square        works, and gone     forward, home, key  yes    -         now
-3A    a Link spar, the first stranger's                                a square        works, and gone     forward, home, key  yes    -         now
-3B    a Link spar, the second stranger's                               a square        works, and gone     forward, home, key  yes    -         now
-3C    a Static Mast, the first stranger's                              a square        works, and gone     nobody yet          -      -         from M9
-3D    a Static Mast, the second stranger's                             a square        works, and gone     nobody yet          -      -         from M9
-3E    other works: a tap, a House, a post, the first stranger's        a square        works, and gone     forward, home, key  yes    -         now
-3F    other works: a tap, a House, a post, the second stranger's       a square        works, and gone     forward, home, key  yes    -         now
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+30    a Stake, the first stranger's                                                        a square        works, and gone     forward, home, key  yes    -         now
+31    a Stake, the second stranger's                                                       a square        works, and gone     forward, home, key  yes    -         now
+32    a gun, the first stranger's                                                          a square        works, and gone     forward, home, key  yes    -         now
+33    a gun, the second stranger's                                                         a square        works, and gone     forward, home, key  yes    -         now
+34    a mortar, the first stranger's                                                       a square        works, and gone     forward, home, key  yes    -         now
+35    a mortar, the second stranger's                                                      a square        works, and gone     forward, home, key  yes    -         now
+36    a Mast, the first stranger's                                                         a square        works, and gone     forward, home, key  yes    -         now
+37    a Mast, the second stranger's                                                        a square        works, and gone     forward, home, key  yes    -         now
+38    a Spire, the first stranger's                                                        a square        works, and gone     forward, home, key  yes    -         now
+39    a Spire, the second stranger's                                                       a square        works, and gone     forward, home, key  yes    -         now
+3A    a Link spar, the first stranger's                                                    a square        works, and gone     forward, home, key  yes    -         now
+3B    a Link spar, the second stranger's                                                   a square        works, and gone     forward, home, key  yes    -         now
+3C    a Static Mast, the first stranger's                                                  a square        works, and gone     nobody yet          -      -         from M9
+3D    a Static Mast, the second stranger's                                                 a square        works, and gone     nobody yet          -      -         from M9
+3E    other works: a tap, a House, a post, the first stranger's                            a square        works, and gone     forward, home, key  yes    -         now
+3F    other works: a tap, a House, a post, the second stranger's                           a square        works, and gone     forward, home, key  yes    -         now
 
 #     Row 4: the same works, gone from a square
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-40    gone: a Stake, the first stranger's                              a square        works, and gone     forward, home, key  yes    -         now
-41    gone: a Stake, the second stranger's                             a square        works, and gone     forward, home, key  yes    -         now
-42    gone: a gun, the first stranger's                                a square        works, and gone     forward, home, key  yes    -         now
-43    gone: a gun, the second stranger's                               a square        works, and gone     forward, home, key  yes    -         now
-44    gone: a mortar, the first stranger's                             a square        works, and gone     forward, home, key  yes    -         now
-45    gone: a mortar, the second stranger's                            a square        works, and gone     forward, home, key  yes    -         now
-46    gone: a Mast, the first stranger's                               a square        works, and gone     forward, home, key  yes    -         now
-47    gone: a Mast, the second stranger's                              a square        works, and gone     forward, home, key  yes    -         now
-48    gone: a Spire, the first stranger's                              a square        works, and gone     forward, home, key  yes    -         now
-49    gone: a Spire, the second stranger's                             a square        works, and gone     forward, home, key  yes    -         now
-4A    gone: a Link spar, the first stranger's                          a square        works, and gone     forward, home, key  yes    -         now
-4B    gone: a Link spar, the second stranger's                         a square        works, and gone     forward, home, key  yes    -         now
-4C    gone: a Static Mast, the first stranger's                        a square        works, and gone     nobody yet          -      -         from M9
-4D    gone: a Static Mast, the second stranger's                       a square        works, and gone     nobody yet          -      -         from M9
-4E    gone: other works: a tap, a House, a post, the first stranger's  a square        works, and gone     forward, home, key  yes    -         now
-4F    gone: other works: a tap, a House, a post, the second stranger's a square        works, and gone     forward, home, key  yes    -         now
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+40    gone: a Stake, the first stranger's                                                  a square        works, and gone     forward, home, key  yes    -         now
+41    gone: a Stake, the second stranger's                                                 a square        works, and gone     forward, home, key  yes    -         now
+42    gone: a gun, the first stranger's                                                    a square        works, and gone     forward, home, key  yes    -         now
+43    gone: a gun, the second stranger's                                                   a square        works, and gone     forward, home, key  yes    -         now
+44    gone: a mortar, the first stranger's                                                 a square        works, and gone     forward, home, key  yes    -         now
+45    gone: a mortar, the second stranger's                                                a square        works, and gone     forward, home, key  yes    -         now
+46    gone: a Mast, the first stranger's                                                   a square        works, and gone     forward, home, key  yes    -         now
+47    gone: a Mast, the second stranger's                                                  a square        works, and gone     forward, home, key  yes    -         now
+48    gone: a Spire, the first stranger's                                                  a square        works, and gone     forward, home, key  yes    -         now
+49    gone: a Spire, the second stranger's                                                 a square        works, and gone     forward, home, key  yes    -         now
+4A    gone: a Link spar, the first stranger's                                              a square        works, and gone     forward, home, key  yes    -         now
+4B    gone: a Link spar, the second stranger's                                             a square        works, and gone     forward, home, key  yes    -         now
+4C    gone: a Static Mast, the first stranger's                                            a square        works, and gone     nobody yet          -      -         from M9
+4D    gone: a Static Mast, the second stranger's                                           a square        works, and gone     nobody yet          -      -         from M9
+4E    gone: other works: a tap, a House, a post, the first stranger's                      a square        works, and gone     forward, home, key  yes    -         now
+4F    gone: other works: a tap, a House, a post, the second stranger's                     a square        works, and gone     forward, home, key  yes    -         now
 
 #     Row 5: go
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-50    go 1                                                             -               go and not yet      home, key           yes    -         now
-51    go 2                                                             -               go and not yet      home, key           yes    -         now
-52    go 3                                                             -               go and not yet      home, key           yes    -         now
-53    go 4                                                             -               go and not yet      home, key           yes    -         now
-54    go 5                                                             -               go and not yet      home, key           yes    -         now
-55    go 6                                                             -               go and not yet      home, key           yes    -         now
-56    go 7                                                             -               go and not yet      home, key           yes    -         now
-57    go 8                                                             -               go and not yet      home, key           yes    -         now
-58    go 9                                                             -               go and not yet      home, key           yes    -         now
-59    go 10                                                            -               go and not yet      home, key           yes    -         now
-5A    go 11                                                            -               go and not yet      home, key           yes    -         now
-5B    go 12                                                            -               go and not yet      home, key           yes    -         now
-5C    go 13                                                            -               go and not yet      home, key           yes    -         now
-5D    go 14                                                            -               go and not yet      home, key           yes    -         now
-5E    go 15                                                            -               go and not yet      home, key           yes    -         now
-5F    go 16                                                            -               go and not yet      home, key           yes    -         now
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+50    go 1                                                                                 -               go and not yet      home, key           yes    -         now
+51    go 2                                                                                 -               go and not yet      home, key           yes    -         now
+52    go 3                                                                                 -               go and not yet      home, key           yes    -         now
+53    go 4                                                                                 -               go and not yet      home, key           yes    -         now
+54    go 5                                                                                 -               go and not yet      home, key           yes    -         now
+55    go 6                                                                                 -               go and not yet      home, key           yes    -         now
+56    go 7                                                                                 -               go and not yet      home, key           yes    -         now
+57    go 8                                                                                 -               go and not yet      home, key           yes    -         now
+58    go 9                                                                                 -               go and not yet      home, key           yes    -         now
+59    go 10                                                                                -               go and not yet      home, key           yes    -         now
+5A    go 11                                                                                -               go and not yet      home, key           yes    -         now
+5B    go 12                                                                                -               go and not yet      home, key           yes    -         now
+5C    go 13                                                                                -               go and not yet      home, key           yes    -         now
+5D    go 14                                                                                -               go and not yet      home, key           yes    -         now
+5E    go 15                                                                                -               go and not yet      home, key           yes    -         now
+5F    go 16                                                                                -               go and not yet      home, key           yes    -         now
 
 #     Row 6: not yet
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-60    not yet 1                                                        -               go and not yet      home, key           yes    -         now
-61    not yet 2                                                        -               go and not yet      home, key           yes    -         now
-62    not yet 3                                                        -               go and not yet      home, key           yes    -         now
-63    not yet 4                                                        -               go and not yet      home, key           yes    -         now
-64    not yet 5                                                        -               go and not yet      home, key           yes    -         now
-65    not yet 6                                                        -               go and not yet      home, key           yes    -         now
-66    not yet 7                                                        -               go and not yet      home, key           yes    -         now
-67    not yet 8                                                        -               go and not yet      home, key           yes    -         now
-68    not yet 9                                                        -               go and not yet      home, key           yes    -         now
-69    not yet 10                                                       -               go and not yet      home, key           yes    -         now
-6A    not yet 11                                                       -               go and not yet      home, key           yes    -         now
-6B    not yet 12                                                       -               go and not yet      home, key           yes    -         now
-6C    not yet 13                                                       -               go and not yet      home, key           yes    -         now
-6D    not yet 14                                                       -               go and not yet      home, key           yes    -         now
-6E    not yet 15                                                       -               go and not yet      home, key           yes    -         now
-6F    not yet 16                                                       -               go and not yet      home, key           yes    -         now
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+60    not yet 1                                                                            -               go and not yet      home, key           yes    -         now
+61    not yet 2                                                                            -               go and not yet      home, key           yes    -         now
+62    not yet 3                                                                            -               go and not yet      home, key           yes    -         now
+63    not yet 4                                                                            -               go and not yet      home, key           yes    -         now
+64    not yet 5                                                                            -               go and not yet      home, key           yes    -         now
+65    not yet 6                                                                            -               go and not yet      home, key           yes    -         now
+66    not yet 7                                                                            -               go and not yet      home, key           yes    -         now
+67    not yet 8                                                                            -               go and not yet      home, key           yes    -         now
+68    not yet 9                                                                            -               go and not yet      home, key           yes    -         now
+69    not yet 10                                                                           -               go and not yet      home, key           yes    -         now
+6A    not yet 11                                                                           -               go and not yet      home, key           yes    -         now
+6B    not yet 12                                                                           -               go and not yet      home, key           yes    -         now
+6C    not yet 13                                                                           -               go and not yet      home, key           yes    -         now
+6D    not yet 14                                                                           -               go and not yet      home, key           yes    -         now
+6E    not yet 15                                                                           -               go and not yet      home, key           yes    -         now
+6F    not yet 16                                                                           -               go and not yet      home, key           yes    -         now
 
 #     Row 7: vouching and warning
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-70    true: my last radio report                                       a check number  true, and not mine  forward             -      -         now
-71    I said nothing by radio on the beat when I queued this           -               true, and not mine  nobody yet          -      -         from M9
-72    believe nothing by radio in my name until a hand comes           -               true, and not mine  nobody yet          -      -         from M9
-73    voices crossed at                                                a square        voices and guns     forward, home, key  yes    -         now
-74    guns heard at                                                    a square        voices and guns     forward, home, key  yes    -         now
-75    a voice with a Keybearer's signature crossed at                  a square        voices and guns     forward, home, key  yes    -         now
-76    static's source crossed at                                       a square        voices and guns     nobody yet          -      -         from M9
-77    the air is clear again                                           -               voices and guns     nobody yet          -      -         from M9
-78    held for S5's warnings                                           -               -                   -                   -      -         never
-79    held for S5's warnings                                           -               -                   -                   -      -         never
-7A    held for S5's warnings                                           -               -                   -                   -      -         never
-7B    held for S5's warnings                                           -               -                   -                   -      -         never
-7C    held for S5's warnings                                           -               -                   -                   -      -         never
-7D    held for S5's warnings                                           -               -                   -                   -      -         never
-7E    held for S5's warnings                                           -               -                   -                   -      -         never
-7F    held for S5's warnings                                           -               -                   -                   -      -         never
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+70    true: my last radio report                                                           a check number  true, and not mine  forward             -      -         now
+71    I said nothing by radio on the beat when I queued this                               -               true, and not mine  nobody yet          -      -         from M9
+72    believe nothing by radio in my name until a hand comes                               -               true, and not mine  nobody yet          -      -         from M9
+73    voices crossed at                                                                    a square        voices and guns     forward, home, key  yes    -         now
+74    guns heard at                                                                        a square        voices and guns     forward, home, key  yes    -         now
+75    a voice with a Keybearer's signature crossed at                                      a square        voices and guns     forward, home, key  yes    -         now
+76    static's source crossed at                                                           a square        voices and guns     nobody yet          -      -         from M9
+77    the air is clear again                                                               -               voices and guns     nobody yet          -      -         from M9
+78    held for S5's warnings                                                               -               -                   -                   -      -         never
+79    held for S5's warnings                                                               -               -                   -                   -      -         never
+7A    held for S5's warnings                                                               -               -                   -                   -      -         never
+7B    held for S5's warnings                                                               -               -                   -                   -      -         never
+7C    held for S5's warnings                                                               -               -                   -                   -      -         never
+7D    held for S5's warnings                                                               -               -                   -                   -      -         never
+7E    held for S5's warnings                                                               -               -                   -                   -      -         never
+7F    held for S5's warnings                                                               -               -                   -                   -      -         never
 
 #     Row 8: scouts in my sight, that way
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-80    scouts, few, to my north                                         -               strangers in sight  forward, home, key  yes    yes       now
-81    scouts, few, to my north-east                                    -               strangers in sight  forward, home, key  yes    yes       now
-82    scouts, few, to my east                                          -               strangers in sight  forward, home, key  yes    yes       now
-83    scouts, few, to my south-east                                    -               strangers in sight  forward, home, key  yes    yes       now
-84    scouts, few, to my south                                         -               strangers in sight  forward, home, key  yes    yes       now
-85    scouts, few, to my south-west                                    -               strangers in sight  forward, home, key  yes    yes       now
-86    scouts, few, to my west                                          -               strangers in sight  forward, home, key  yes    yes       now
-87    scouts, few, to my north-west                                    -               strangers in sight  forward, home, key  yes    yes       now
-88    scouts, many, to my north                                        -               strangers in sight  forward, home, key  yes    yes       now
-89    scouts, many, to my north-east                                   -               strangers in sight  forward, home, key  yes    yes       now
-8A    scouts, many, to my east                                         -               strangers in sight  forward, home, key  yes    yes       now
-8B    scouts, many, to my south-east                                   -               strangers in sight  forward, home, key  yes    yes       now
-8C    scouts, many, to my south                                        -               strangers in sight  forward, home, key  yes    yes       now
-8D    scouts, many, to my south-west                                   -               strangers in sight  forward, home, key  yes    yes       now
-8E    scouts, many, to my west                                         -               strangers in sight  forward, home, key  yes    yes       now
-8F    scouts, many, to my north-west                                   -               strangers in sight  forward, home, key  yes    yes       now
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+80    scouts, few, to my north                                                             -               strangers in sight  forward, home, key  yes    yes       now
+81    scouts, few, to my north-east                                                        -               strangers in sight  forward, home, key  yes    yes       now
+82    scouts, few, to my east                                                              -               strangers in sight  forward, home, key  yes    yes       now
+83    scouts, few, to my south-east                                                        -               strangers in sight  forward, home, key  yes    yes       now
+84    scouts, few, to my south                                                             -               strangers in sight  forward, home, key  yes    yes       now
+85    scouts, few, to my south-west                                                        -               strangers in sight  forward, home, key  yes    yes       now
+86    scouts, few, to my west                                                              -               strangers in sight  forward, home, key  yes    yes       now
+87    scouts, few, to my north-west                                                        -               strangers in sight  forward, home, key  yes    yes       now
+88    scouts, many, to my north                                                            -               strangers in sight  forward, home, key  yes    yes       now
+89    scouts, many, to my north-east                                                       -               strangers in sight  forward, home, key  yes    yes       now
+8A    scouts, many, to my east                                                             -               strangers in sight  forward, home, key  yes    yes       now
+8B    scouts, many, to my south-east                                                       -               strangers in sight  forward, home, key  yes    yes       now
+8C    scouts, many, to my south                                                            -               strangers in sight  forward, home, key  yes    yes       now
+8D    scouts, many, to my south-west                                                       -               strangers in sight  forward, home, key  yes    yes       now
+8E    scouts, many, to my west                                                             -               strangers in sight  forward, home, key  yes    yes       now
+8F    scouts, many, to my north-west                                                       -               strangers in sight  forward, home, key  yes    yes       now
 
 #     Row 9: raiders in my sight, that way
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-90    raiders, few, to my north                                        -               strangers in sight  forward, home, key  yes    yes       now
-91    raiders, few, to my north-east                                   -               strangers in sight  forward, home, key  yes    yes       now
-92    raiders, few, to my east                                         -               strangers in sight  forward, home, key  yes    yes       now
-93    raiders, few, to my south-east                                   -               strangers in sight  forward, home, key  yes    yes       now
-94    raiders, few, to my south                                        -               strangers in sight  forward, home, key  yes    yes       now
-95    raiders, few, to my south-west                                   -               strangers in sight  forward, home, key  yes    yes       now
-96    raiders, few, to my west                                         -               strangers in sight  forward, home, key  yes    yes       now
-97    raiders, few, to my north-west                                   -               strangers in sight  forward, home, key  yes    yes       now
-98    raiders, many, to my north                                       -               strangers in sight  forward, home, key  yes    yes       now
-99    raiders, many, to my north-east                                  -               strangers in sight  forward, home, key  yes    yes       now
-9A    raiders, many, to my east                                        -               strangers in sight  forward, home, key  yes    yes       now
-9B    raiders, many, to my south-east                                  -               strangers in sight  forward, home, key  yes    yes       now
-9C    raiders, many, to my south                                       -               strangers in sight  forward, home, key  yes    yes       now
-9D    raiders, many, to my south-west                                  -               strangers in sight  forward, home, key  yes    yes       now
-9E    raiders, many, to my west                                        -               strangers in sight  forward, home, key  yes    yes       now
-9F    raiders, many, to my north-west                                  -               strangers in sight  forward, home, key  yes    yes       now
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+90    raiders, few, to my north                                                            -               strangers in sight  forward, home, key  yes    yes       now
+91    raiders, few, to my north-east                                                       -               strangers in sight  forward, home, key  yes    yes       now
+92    raiders, few, to my east                                                             -               strangers in sight  forward, home, key  yes    yes       now
+93    raiders, few, to my south-east                                                       -               strangers in sight  forward, home, key  yes    yes       now
+94    raiders, few, to my south                                                            -               strangers in sight  forward, home, key  yes    yes       now
+95    raiders, few, to my south-west                                                       -               strangers in sight  forward, home, key  yes    yes       now
+96    raiders, few, to my west                                                             -               strangers in sight  forward, home, key  yes    yes       now
+97    raiders, few, to my north-west                                                       -               strangers in sight  forward, home, key  yes    yes       now
+98    raiders, many, to my north                                                           -               strangers in sight  forward, home, key  yes    yes       now
+99    raiders, many, to my north-east                                                      -               strangers in sight  forward, home, key  yes    yes       now
+9A    raiders, many, to my east                                                            -               strangers in sight  forward, home, key  yes    yes       now
+9B    raiders, many, to my south-east                                                      -               strangers in sight  forward, home, key  yes    yes       now
+9C    raiders, many, to my south                                                           -               strangers in sight  forward, home, key  yes    yes       now
+9D    raiders, many, to my south-west                                                      -               strangers in sight  forward, home, key  yes    yes       now
+9E    raiders, many, to my west                                                            -               strangers in sight  forward, home, key  yes    yes       now
+9F    raiders, many, to my north-west                                                      -               strangers in sight  forward, home, key  yes    yes       now
 
 #     Row A: drones in my sight, that way
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-A0    drones, few, to my north                                         -               strangers in sight  forward, home, key  yes    yes       now
-A1    drones, few, to my north-east                                    -               strangers in sight  forward, home, key  yes    yes       now
-A2    drones, few, to my east                                          -               strangers in sight  forward, home, key  yes    yes       now
-A3    drones, few, to my south-east                                    -               strangers in sight  forward, home, key  yes    yes       now
-A4    drones, few, to my south                                         -               strangers in sight  forward, home, key  yes    yes       now
-A5    drones, few, to my south-west                                    -               strangers in sight  forward, home, key  yes    yes       now
-A6    drones, few, to my west                                          -               strangers in sight  forward, home, key  yes    yes       now
-A7    drones, few, to my north-west                                    -               strangers in sight  forward, home, key  yes    yes       now
-A8    drones, many, to my north                                        -               strangers in sight  forward, home, key  yes    yes       now
-A9    drones, many, to my north-east                                   -               strangers in sight  forward, home, key  yes    yes       now
-AA    drones, many, to my east                                         -               strangers in sight  forward, home, key  yes    yes       now
-AB    drones, many, to my south-east                                   -               strangers in sight  forward, home, key  yes    yes       now
-AC    drones, many, to my south                                        -               strangers in sight  forward, home, key  yes    yes       now
-AD    drones, many, to my south-west                                   -               strangers in sight  forward, home, key  yes    yes       now
-AE    drones, many, to my west                                         -               strangers in sight  forward, home, key  yes    yes       now
-AF    drones, many, to my north-west                                   -               strangers in sight  forward, home, key  yes    yes       now
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+A0    drones, few, to my north                                                             -               strangers in sight  forward, home, key  yes    yes       now
+A1    drones, few, to my north-east                                                        -               strangers in sight  forward, home, key  yes    yes       now
+A2    drones, few, to my east                                                              -               strangers in sight  forward, home, key  yes    yes       now
+A3    drones, few, to my south-east                                                        -               strangers in sight  forward, home, key  yes    yes       now
+A4    drones, few, to my south                                                             -               strangers in sight  forward, home, key  yes    yes       now
+A5    drones, few, to my south-west                                                        -               strangers in sight  forward, home, key  yes    yes       now
+A6    drones, few, to my west                                                              -               strangers in sight  forward, home, key  yes    yes       now
+A7    drones, few, to my north-west                                                        -               strangers in sight  forward, home, key  yes    yes       now
+A8    drones, many, to my north                                                            -               strangers in sight  forward, home, key  yes    yes       now
+A9    drones, many, to my north-east                                                       -               strangers in sight  forward, home, key  yes    yes       now
+AA    drones, many, to my east                                                             -               strangers in sight  forward, home, key  yes    yes       now
+AB    drones, many, to my south-east                                                       -               strangers in sight  forward, home, key  yes    yes       now
+AC    drones, many, to my south                                                            -               strangers in sight  forward, home, key  yes    yes       now
+AD    drones, many, to my south-west                                                       -               strangers in sight  forward, home, key  yes    yes       now
+AE    drones, many, to my west                                                             -               strangers in sight  forward, home, key  yes    yes       now
+AF    drones, many, to my north-west                                                       -               strangers in sight  forward, home, key  yes    yes       now
 
 #     Row B: a Keybearer in my sight, that way
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-B0    a Keybearer, alone, to my north                                  -               strangers in sight  forward, home, key  yes    yes       now
-B1    a Keybearer, alone, to my north-east                             -               strangers in sight  forward, home, key  yes    yes       now
-B2    a Keybearer, alone, to my east                                   -               strangers in sight  forward, home, key  yes    yes       now
-B3    a Keybearer, alone, to my south-east                             -               strangers in sight  forward, home, key  yes    yes       now
-B4    a Keybearer, alone, to my south                                  -               strangers in sight  forward, home, key  yes    yes       now
-B5    a Keybearer, alone, to my south-west                             -               strangers in sight  forward, home, key  yes    yes       now
-B6    a Keybearer, alone, to my west                                   -               strangers in sight  forward, home, key  yes    yes       now
-B7    a Keybearer, alone, to my north-west                             -               strangers in sight  forward, home, key  yes    yes       now
-B8    a Keybearer, escorted, to my north                               -               strangers in sight  forward, home, key  yes    yes       now
-B9    a Keybearer, escorted, to my north-east                          -               strangers in sight  forward, home, key  yes    yes       now
-BA    a Keybearer, escorted, to my east                                -               strangers in sight  forward, home, key  yes    yes       now
-BB    a Keybearer, escorted, to my south-east                          -               strangers in sight  forward, home, key  yes    yes       now
-BC    a Keybearer, escorted, to my south                               -               strangers in sight  forward, home, key  yes    yes       now
-BD    a Keybearer, escorted, to my south-west                          -               strangers in sight  forward, home, key  yes    yes       now
-BE    a Keybearer, escorted, to my west                                -               strangers in sight  forward, home, key  yes    yes       now
-BF    a Keybearer, escorted, to my north-west                          -               strangers in sight  forward, home, key  yes    yes       now
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+B0    a Keybearer, alone, to my north                                                      -               strangers in sight  forward, home, key  yes    yes       now
+B1    a Keybearer, alone, to my north-east                                                 -               strangers in sight  forward, home, key  yes    yes       now
+B2    a Keybearer, alone, to my east                                                       -               strangers in sight  forward, home, key  yes    yes       now
+B3    a Keybearer, alone, to my south-east                                                 -               strangers in sight  forward, home, key  yes    yes       now
+B4    a Keybearer, alone, to my south                                                      -               strangers in sight  forward, home, key  yes    yes       now
+B5    a Keybearer, alone, to my south-west                                                 -               strangers in sight  forward, home, key  yes    yes       now
+B6    a Keybearer, alone, to my west                                                       -               strangers in sight  forward, home, key  yes    yes       now
+B7    a Keybearer, alone, to my north-west                                                 -               strangers in sight  forward, home, key  yes    yes       now
+B8    a Keybearer, escorted, to my north                                                   -               strangers in sight  forward, home, key  yes    yes       now
+B9    a Keybearer, escorted, to my north-east                                              -               strangers in sight  forward, home, key  yes    yes       now
+BA    a Keybearer, escorted, to my east                                                    -               strangers in sight  forward, home, key  yes    yes       now
+BB    a Keybearer, escorted, to my south-east                                              -               strangers in sight  forward, home, key  yes    yes       now
+BC    a Keybearer, escorted, to my south                                                   -               strangers in sight  forward, home, key  yes    yes       now
+BD    a Keybearer, escorted, to my south-west                                              -               strangers in sight  forward, home, key  yes    yes       now
+BE    a Keybearer, escorted, to my west                                                    -               strangers in sight  forward, home, key  yes    yes       now
+BF    a Keybearer, escorted, to my north-west                                              -               strangers in sight  forward, home, key  yes    yes       now
 
 #     Row C: the check-in
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-C0    check-in: words sent since my last end in 0000                   -               check-in            nobody yet          -      -         from M9
-C1    check-in: words sent since my last end in 0001                   -               check-in            nobody yet          -      -         from M9
-C2    check-in: words sent since my last end in 0010                   -               check-in            nobody yet          -      -         from M9
-C3    check-in: words sent since my last end in 0011                   -               check-in            nobody yet          -      -         from M9
-C4    check-in: words sent since my last end in 0100                   -               check-in            nobody yet          -      -         from M9
-C5    check-in: words sent since my last end in 0101                   -               check-in            nobody yet          -      -         from M9
-C6    check-in: words sent since my last end in 0110                   -               check-in            nobody yet          -      -         from M9
-C7    check-in: words sent since my last end in 0111                   -               check-in            nobody yet          -      -         from M9
-C8    check-in: words sent since my last end in 1000                   -               check-in            nobody yet          -      -         from M9
-C9    check-in: words sent since my last end in 1001                   -               check-in            nobody yet          -      -         from M9
-CA    check-in: words sent since my last end in 1010                   -               check-in            nobody yet          -      -         from M9
-CB    check-in: words sent since my last end in 1011                   -               check-in            nobody yet          -      -         from M9
-CC    check-in: words sent since my last end in 1100                   -               check-in            nobody yet          -      -         from M9
-CD    check-in: words sent since my last end in 1101                   -               check-in            nobody yet          -      -         from M9
-CE    check-in: words sent since my last end in 1110                   -               check-in            nobody yet          -      -         from M9
-CF    check-in: words sent since my last end in 1111                   -               check-in            nobody yet          -      -         from M9
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+C0    check-in: the last four bits of my count of words since the last check-in are 0000   -               check-in            nobody yet          -      -         from M9
+C1    check-in: the last four bits of my count of words since the last check-in are 0001   -               check-in            nobody yet          -      -         from M9
+C2    check-in: the last four bits of my count of words since the last check-in are 0010   -               check-in            nobody yet          -      -         from M9
+C3    check-in: the last four bits of my count of words since the last check-in are 0011   -               check-in            nobody yet          -      -         from M9
+C4    check-in: the last four bits of my count of words since the last check-in are 0100   -               check-in            nobody yet          -      -         from M9
+C5    check-in: the last four bits of my count of words since the last check-in are 0101   -               check-in            nobody yet          -      -         from M9
+C6    check-in: the last four bits of my count of words since the last check-in are 0110   -               check-in            nobody yet          -      -         from M9
+C7    check-in: the last four bits of my count of words since the last check-in are 0111   -               check-in            nobody yet          -      -         from M9
+C8    check-in: the last four bits of my count of words since the last check-in are 1000   -               check-in            nobody yet          -      -         from M9
+C9    check-in: the last four bits of my count of words since the last check-in are 1001   -               check-in            nobody yet          -      -         from M9
+CA    check-in: the last four bits of my count of words since the last check-in are 1010   -               check-in            nobody yet          -      -         from M9
+CB    check-in: the last four bits of my count of words since the last check-in are 1011   -               check-in            nobody yet          -      -         from M9
+CC    check-in: the last four bits of my count of words since the last check-in are 1100   -               check-in            nobody yet          -      -         from M9
+CD    check-in: the last four bits of my count of words since the last check-in are 1101   -               check-in            nobody yet          -      -         from M9
+CE    check-in: the last four bits of my count of words since the last check-in are 1110   -               check-in            nobody yet          -      -         from M9
+CF    check-in: the last four bits of my count of words since the last check-in are 1111   -               check-in            nobody yet          -      -         from M9
 
 #     Row D: held
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-D0    held for S5's roster and captivity                               -               -                   -                   -      -         never
-D1    held for S5's roster and captivity                               -               -                   -                   -      -         never
-D2    held for S5's roster and captivity                               -               -                   -                   -      -         never
-D3    held for S5's roster and captivity                               -               -                   -                   -      -         never
-D4    held for S5's roster and captivity                               -               -                   -                   -      -         never
-D5    held for S5's roster and captivity                               -               -                   -                   -      -         never
-D6    held for S5's roster and captivity                               -               -                   -                   -      -         never
-D7    held for S5's roster and captivity                               -               -                   -                   -      -         never
-D8    held for S5's roster and captivity                               -               -                   -                   -      -         never
-D9    held for S5's roster and captivity                               -               -                   -                   -      -         never
-DA    held for S5's roster and captivity                               -               -                   -                   -      -         never
-DB    held for S5's roster and captivity                               -               -                   -                   -      -         never
-DC    held for S5's roster and captivity                               -               -                   -                   -      -         never
-DD    held for S5's roster and captivity                               -               -                   -                   -      -         never
-DE    held for S5's roster and captivity                               -               -                   -                   -      -         never
-DF    held for S5's roster and captivity                               -               -                   -                   -      -         never
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+D0    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+D1    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+D2    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+D3    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+D4    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+D5    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+D6    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+D7    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+D8    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+D9    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+DA    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+DB    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+DC    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+DD    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+DE    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
+DF    held for S5's roster and captivity                                                   -               -                   -                   -      -         never
 
 #     Row E: held
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-E0    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-E1    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-E2    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-E3    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-E4    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-E5    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-E6    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-E7    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-E8    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-E9    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-EA    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-EB    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-EC    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-ED    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-EE    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
-EF    held for later relays, satellite passes and beams                -               -                   -                   -      -         never
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+E0    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+E1    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+E2    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+E3    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+E4    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+E5    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+E6    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+E7    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+E8    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+E9    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+EA    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+EB    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+EC    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+ED    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+EE    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
+EF    held for later relays, satellite passes and beams                                    -               -                   -                   -      -         never
 
 #     Row F: held, and the other void
-#     meaning                                                          calls for       family              said by             age    by Stake  taken
-F0    held for nothing yet                                             -               -                   -                   -      -         never
-F1    held for nothing yet                                             -               -                   -                   -      -         never
-F2    held for nothing yet                                             -               -                   -                   -      -         never
-F3    held for nothing yet                                             -               -                   -                   -      -         never
-F4    held for nothing yet                                             -               -                   -                   -      -         never
-F5    held for nothing yet                                             -               -                   -                   -      -         never
-F6    held for nothing yet                                             -               -                   -                   -      -         never
-F7    held for nothing yet                                             -               -                   -                   -      -         never
-F8    held for nothing yet                                             -               -                   -                   -      -         never
-F9    held for nothing yet                                             -               -                   -                   -      -         never
-FA    held for nothing yet                                             -               -                   -                   -      -         never
-FB    held for nothing yet                                             -               -                   -                   -      -         never
-FC    held for nothing yet                                             -               -                   -                   -      -         never
-FD    held for nothing yet                                             -               -                   -                   -      -         never
-FE    held for nothing yet                                             -               -                   -                   -      -         never
-FF    void                                                             -               -                   -                   -      -         never
+#     meaning                                                                              calls for       family              said by             age    by Stake  taken
+F0    held for nothing yet                                                                 -               -                   -                   -      -         never
+F1    held for nothing yet                                                                 -               -                   -                   -      -         never
+F2    held for nothing yet                                                                 -               -                   -                   -      -         never
+F3    held for nothing yet                                                                 -               -                   -                   -      -         never
+F4    held for nothing yet                                                                 -               -                   -                   -      -         never
+F5    held for nothing yet                                                                 -               -                   -                   -      -         never
+F6    held for nothing yet                                                                 -               -                   -                   -      -         never
+F7    held for nothing yet                                                                 -               -                   -                   -      -         never
+F8    held for nothing yet                                                                 -               -                   -                   -      -         never
+F9    held for nothing yet                                                                 -               -                   -                   -      -         never
+FA    held for nothing yet                                                                 -               -                   -                   -      -         never
+FB    held for nothing yet                                                                 -               -                   -                   -      -         never
+FC    held for nothing yet                                                                 -               -                   -                   -      -         never
+FD    held for nothing yet                                                                 -               -                   -                   -      -         never
+FE    held for nothing yet                                                                 -               -                   -                   -      -         never
+FF    void                                                                                 -               -                   -                   -      -         never

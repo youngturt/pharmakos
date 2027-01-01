@@ -21,13 +21,17 @@
 //!
 //! On the link a square's first digit is its column from the west and its second its
 //! row **from the north**, as it is named on screen. [`Square::raw`] counts rows first,
-//! and from the south. [`square_byte`] and [`square_of`] go between them, and nothing
-//! else may: `C6` is square 156, not 198.
+//! and from the south: `C6` is square 156, not 198. [`square_byte`] and [`square_of`]
+//! go between them. The gateway's `square_name` makes the same turn for the screen,
+//! until `link5` has it read [`square_byte`].
+//!
+//! Every byte names a square, `00` and `FF` too. So an operand spoiled in a blind notch
+//! reads as a real square, which is M9's to answer if anything then spoils one.
 //!
 //! # Three words still asked about
 //!
 //! `02`, `08` and `15` are built as the plan recommends, and the owner has yet to rule
-//! on them (the plan, section 14.1). Each is an arm or a constant marked `question 1`,
+//! on them (the plan, section 14.1). Each is an arm or a variant marked `question 1`,
 //! `2` or `3` below.
 //!
 //! Pure functions over whole numbers: nothing here is state. The words are in English
@@ -800,15 +804,19 @@ pub struct PairingNumber(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct NotchesSpent(pub u32);
 
-/// The first byte of what [`check`] sums, which begins nothing else that is hashed: a
-/// canonical encoding begins with its version, and a fingerprint with text.
+/// The first byte of what [`check`] sums. It parts the sum from a canonical encoding's,
+/// which begins with its version, and from a fingerprint's, which begins with text.
 const CHECK_FIRST_BYTE: u8 = 0xC4;
 
 /// The check number of a radio report: the byte [`Word::True`] calls for.
 ///
-/// `report` is the report as the canonical encoding writes it, `beat` the beat it was
-/// said on, and `spent` the count of `pairing` **when it was made**. A listener knows no
-/// such count, so nobody can write a false report to fit a number.
+/// `report` is the report as the canonical encoding writes it. Home works the number out
+/// again from what it heard, so the encoding holds **only what a listener hears**, the
+/// claimed sender included, and nothing the speaker alone knows. `beat` is the beat it was
+/// said on, and `spent` the count of `pairing` **when it was made**.
+///
+/// A listener knows no such count, so nobody can steer a false report to a number. One
+/// still fits by chance, once in 256.
 ///
 /// It is the low byte of the project's one hash, over the first byte, the report and the
 /// three numbers. They are last and of fixed width, so no two of its inputs run into each
@@ -1023,7 +1031,7 @@ impl fmt::Display for Word {
         f.write_str(match *self {
             Word::At => "I am at",
             Word::StillThere => "what I last told of is still there",
-            Word::OldBy => "what follows is old by",
+            Word::OldBy => "what follows is old by this many beats",
             Word::Strike => "strike my last sentence",
             Word::AndMore => "and more: where I said few, read many",
             Word::AllTold => "all told: I have nothing waiting",
@@ -1065,7 +1073,7 @@ impl fmt::Display for Word {
             Word::CheckIn(count) => {
                 return write!(
                     f,
-                    "check-in: words sent since my last end in {:04b}",
+                    "check-in: the last four bits of my count of words since the last check-in are {:04b}",
                     count.0
                 );
             }
@@ -1091,7 +1099,9 @@ impl fmt::Display for State {
             State::Hunted => "I am hunted: strangers are closing on me",
             State::ShutIn => "I am shut in: I have no way out",
             State::Safe => "I am safe again",
-            State::NearlySpent => "I am nearly spent: only the go-codes' notches are left",
+            State::NearlySpent => {
+                "I am nearly spent: only the notches kept back for go-codes are left"
+            }
         })
     }
 }
