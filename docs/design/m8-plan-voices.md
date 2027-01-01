@@ -668,6 +668,9 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 | 9 apart | 159 | 0.55 ms | 0.16 ms |
 | 26 apart | 318 | 0.51 ms | 0.15 ms |
 
+  These were taken before the two reviews' fixes, which change how often a set speaks: the same three scenes now make
+  130, 149 and 318 calls. They have not been timed again on an idle machine.
+
   The bar is 2 ms and 0.5. No Mast listens before `voice2b`, and no wall stands beside the lines here. With scouts in
   the raiders' place, and put back in their places every tick, the two matches differ by up to 1.4, 4.0 and 12.3 ms on
   ticks when scouts decide, in the programs phase. That is not the voices' own work: it is the pricing of scouts'
