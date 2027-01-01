@@ -11037,6 +11037,10 @@ mod tests {
             if let Some(hp) = snapshot.beacon_hp.get_mut(row) {
                 *hp = 0;
             }
+            // A Stake that does not stand is of no group.
+            if let Some(holder) = snapshot.pictures.group_of.get_mut(row) {
+                *holder = pharmakos_sim::picture::NO_HOLDER;
+            }
         };
         let surface = resumed_with(FogPolicy::fogged(), dead);
         let scope = surface.verifier_scope(SeatId::new(0)).expect("a scope");

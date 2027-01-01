@@ -3808,8 +3808,9 @@ impl Snapshot {
 
     /// The pictures' two holder columns hold what a run writes: every named
     /// row is one the save has, of the seat that names it, and a unit's Stake
-    /// stands. A group's rows are not asked to stand: the next tick's
-    /// regroup writes that column whole.
+    /// stands. So does every Stake with a group: each tick's regroup writes
+    /// that column whole, after the tick's falls and frees, and gives a row
+    /// that does not stand none. M8's `voice1` reads it before the next one.
     ///
     /// # Errors
     ///
@@ -3864,6 +3865,14 @@ impl Snapshot {
         });
         if mixed_stake {
             return Err(SnapshotError::OutOfRange("picture_at_stake"));
+        }
+        let fallen_member = file.group_of.iter().enumerate().any(|(row, holder)| {
+            *holder != NO_HOLDER
+                && (self.beacon_hp.get(row).is_none_or(|hp| *hp <= 0)
+                    || self.beacon_free.get(row) != Some(&0))
+        });
+        if fallen_member {
+            return Err(SnapshotError::OutOfRange("picture_group_of"));
         }
         Ok(())
     }

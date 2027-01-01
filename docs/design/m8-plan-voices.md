@@ -426,8 +426,10 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 - **Lenses:** determinism, rooms and refusals; what a set in the field knows, against what is true.
 - **Owns:** the sim lane's list, and the goldens the snapshot's version moves.
 - **Builds:**
-  - **The key**, on each Stake's row: on the air or not, how many key presses it has had, the page's length, the
-    beats it has used and the beats home has heard, a 64-bit word each. A fresh press clears both words.
+  - **The key**, on each Stake's row: on the air or not, how many key presses it has had, and the page's length.
+    Beside it, for each Stake of its seat whose page it has word of, the latest press it knows and the beats it knows
+    used, a 64-bit word. A fresh press gives the Stake itself a fresh word. What others know of the older page stays
+    until they are told of the new one.
   - **The set**, on each unit's row: which press of its Stake's its page is from, its copy of the used beats,
     and the beat, tick and square of each of its last two calls (section 2). A Stake keeps those too. A unit takes its page
     when in touch with its Stake, and their used beats are joined only when both are of the same press.
@@ -496,7 +498,7 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
     that counts is.
   - **Cost, counted as it is done** (`World::air_rows`; `a_tick_at_the_limits_goes_through_no_more_than_this` holds it
     to a bound): at 42 Stakes on the air, each seat's all joined, and 308 units, each set with two calls behind it,
-    29,803 bytes hashed, 4,424 rows gone through on a tick and 43,232 on a decision tick, most of those
+    29,803 bytes hashed, 4,760 rows gone through on a tick and 43,568 on a decision tick, most of those
     a unit held against a Stake, as its report already is.
   - **Left to `voice2b`:** the last touch a Stake takes from the one whose Mast answered its key.
   - **A machine that falls** hears and tells nothing from then on. What it told while in touch is known.

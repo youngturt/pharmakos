@@ -341,7 +341,10 @@ impl OnTheAir {
         self.unit_touch.resize(units, Tick::ZERO);
     }
 
-    /// Whether any key was ever pressed in the match.
+    /// Whether any key was ever pressed in the match, by any seat. From then on the
+    /// passes look at every seat's pages and all of this is hashed, for the rest of the
+    /// match: one seat's press starts the work for all. A seat with no page holds no word
+    /// and no copy, so what is done for it is one look at each of its Stakes and units.
     #[must_use]
     pub const fn has_begun(&self) -> bool {
         self.begun

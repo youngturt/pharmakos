@@ -23,6 +23,7 @@ use pharmakos_sim::interpreter::Plan;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Damage;
 use pharmakos_sim::on_the_air::{KeyRefused, Mute, OnTheAirFile, Page, PageCopy, Set};
+use pharmakos_sim::picture::{HOLDER_SEAT, NO_HOLDER};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
@@ -884,6 +885,71 @@ fn nobody_tells_a_fallen_stake_anything() {
                 let fell = fell.raw() & 0xfff;
                 assert!(save.on_the_air.words.iter().all(|word| word.0 != fell));
             }
+        }
+    }
+}
+
+/// Two groups that each have word of a third Stake's page are joined: of one press the
+/// beats are put together, and of two the later counts, whichever group's row is lower.
+#[test]
+fn two_groups_word_of_a_third_page_is_joined_either_way_round() {
+    for (keyed_anew, swapped) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut game = Match::new();
+        let posts = [0, 1].map(|away| game.post(away));
+        let third = game.post(2);
+        let home = column(game.world(), third);
+        let out = [game.field(1)[0], game.field(1)[1] + 60];
+        let [one_goes, two_goes] = if swapped { [posts[1], posts[0]] } else { posts };
+        let [one_at, two_at] = [one_goes, two_goes].map(|post| column(game.world(), post));
+        game.key(third);
+        let [one, two] = [0, 1].map(|_| game.unit(third, home));
+        game.hold(&[(one, out), (two, out)], ARRIVES);
+        game.speak(Set::Unit(one));
+        game.hold(&[(one, one_at), (two, home)], ARRIVES);
+        if keyed_anew {
+            game.key(third);
+            game.hold(&[(one, out), (two, home)], ARRIVES);
+        }
+        game.next_beat(&[(one, out), (two, out)]);
+        game.speak(Set::Unit(two));
+        game.hold(&[(one, out), (two, two_at)], ARRIVES);
+        game.hold(&[(one, out), (two, out)], ARRIVES);
+        let (older, later) = (Some((1, 0b01)), Some((1 + u32::from(keyed_anew), 0b10)));
+        assert_eq!(game.word(one_goes, third), older);
+        assert_eq!(game.word(two_goes, third), later);
+        game.join(posts[0], posts[1]);
+        game.hold(&[(one, out), (two, out)], ARRIVES);
+        let both = if keyed_anew { later } else { Some((1, 0b11)) };
+        for post in posts {
+            assert_eq!(game.word(post, third), both, "{keyed_anew} {swapped}");
+        }
+        assert_eq!(game.word(game.core(), third), None);
+    }
+}
+
+/// A fallen core, or the free row of a fallen post, said to speak for its seat or to be a
+/// group by itself: the first pass would share word with it, so a restore refuses it.
+#[test]
+fn a_restore_refuses_a_group_for_a_stake_that_does_not_stand() {
+    for core_falls in [false, true] {
+        let mut game = Match::new();
+        let (core, post) = (game.core(), game.post(0));
+        game.key(post);
+        let fell = if core_falls { core } else { post };
+        let row = game.row(fell);
+        game.play(1);
+        game.strike_down(DamageTarget::Beacon(fell));
+        game.play(SETTLES);
+        let save = game.save();
+        let mut loaded = world_of(600_000);
+        assert_eq!(save.restore_into(&mut loaded), Ok(()));
+        for holder in [HOLDER_SEAT, u32::try_from(row).unwrap()] {
+            let mut kept = save.clone();
+            let column = &mut kept.pictures.group_of;
+            column.resize(column.len().max(row + 1), NO_HOLDER);
+            column[row] = holder;
+            let refused = kept.restore_into(&mut loaded);
+            assert_eq!(refused, Err(SnapshotError::OutOfRange("picture_group_of")));
         }
     }
 }
@@ -1991,11 +2057,18 @@ fn a_tick_at_the_limits_goes_through_no_more_than_this() {
     let mut ticks = Vec::new();
     for joined in [false, true] {
         if joined {
-            for pair in apart.windows(2) {
-                let [(seat, one), (of, other)] = [pair[0], pair[1]];
-                if seat == of {
-                    game.seat = seat;
-                    game.join(one, other);
+            // Each to the nearest after it, the core first of its seat's, so that no cable
+            // runs under another Stake.
+            for (at, (seat, stake)) in apart.iter().enumerate() {
+                let [x, y] = column(game.world(), *stake);
+                let after = apart[at + 1..].iter().filter(|(of, _)| of == seat);
+                let nearest = after.min_by_key(|(_, other)| {
+                    let [u, v] = column(game.world(), *other);
+                    (x - u).pow(2) + (y - v).pow(2)
+                });
+                if let Some((_, other)) = nearest {
+                    game.seat = *seat;
+                    game.join(*stake, *other);
                 }
             }
             game.play(20);
@@ -2004,6 +2077,11 @@ fn a_tick_at_the_limits_goes_through_no_more_than_this() {
             game.play(1);
             ticks.push(game.world().air_rows());
         }
+    }
+    for (seat, stake) in &apart {
+        let holder = game.world().pictures().group_of(game.row(*stake));
+        let at = column(game.world(), *stake);
+        assert_eq!(holder, HOLDER_SEAT, "{seat:?} {stake:?} {at:?}");
     }
     // Two ticks of each ten are decision ticks, which hold each unit against each Stake.
     for ten in ticks.chunks_mut(10) {
@@ -2018,15 +2096,16 @@ fn a_tick_at_the_limits_goes_through_no_more_than_this() {
         ticks[17], ticks[19]
     );
     let words = u32::try_from(words).unwrap();
-    assert!(
-        words > 400,
-        "joined, each of a seat's knows every page: {words}"
-    );
     // Twice a tick, each Stake and each word is gathered and handed back, and each unit
     // tells and hears; the third pass does the first again and holds each pair thrice.
     let twice = 2 * (2 * stakes + 2 * words + 2 * units);
     assert!(ticks[7].max(ticks[17]) <= twice, "{ticks:?} past {twice}");
     assert!(ticks[0] > 2 * units, "the work is counted: {ticks:?}");
+    // Exactly so, but for the words of the one in each seat that gathers them: with more
+    // groups than one a seat it would be less.
+    let (seats, each) = (2, stakes.div_euclid(2));
+    assert_eq!(words, seats * each * each, "each knows every page");
+    assert_eq!(ticks[17], twice - 4 * seats * each, "{ticks:?}");
     let third = 2 * stakes + 2 * words + 3 * units * stakes;
     let most = twice + third;
     assert!(ticks[9].max(ticks[19]) <= most, "{ticks:?} past {most}");
