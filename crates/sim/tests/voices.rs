@@ -1948,6 +1948,146 @@ fn who_spoke_changes_nothing() {
     assert_eq!(heard(0), heard(1));
 }
 
+/// Two rivals speak on one tick, and then each from where the other did: what we hear is the
+/// same, the hidden numbers their rows go by included.
+#[test]
+fn of_two_on_one_tick_nothing_says_whose_is_which() {
+    let heard = |swapped: bool| {
+        let mut runner = Runner::new(world_with(rules_for_a_crowd(), 3, 600_000)).unwrap();
+        runner.begin_push().unwrap();
+        let [x, y] = middle(runner.world());
+        let post = posted(&mut runner, OURS, [x, y]);
+        let world = runner.world_mut();
+        world.put_on_the_air(post, PageLength::Sixteen).unwrap();
+        let places = [[x + 4, y], [x + OUT, y]];
+        let units = [1, 2].map(|seat| {
+            let world = runner.world_mut();
+            let seat = SeatId::new(seat);
+            let core = core_of(world, seat);
+            for press in [Press::Vouch, Press::Commission] {
+                world.press_directly(core, press);
+            }
+            world.put_on_the_air(core, PageLength::Sixteen).unwrap();
+            let says = Says {
+                stake: SayList::SILENT,
+                units: at_once(&[What::UnderAttack]),
+            };
+            world.set_say_directly(core, says).unwrap();
+            let home = column(world, core);
+            let unit = world
+                .field_unit(seat, core, UnitKind::Scout, stand(world, home))
+                .unwrap();
+            let first = usize::from(seat.raw()) - 1;
+            (unit, home, places[if swapped { 1 - first } else { first }])
+        });
+        let play = |runner: &mut Runner, ticks: u32, out: bool| {
+            for _ in 0..ticks {
+                for (unit, home, place) in units {
+                    let at = stand(runner.world(), if out { place } else { home });
+                    assert!(runner.world_mut().place_unit_directly(unit, at));
+                }
+                runner.step().unwrap().unwrap();
+                runner.clear_events();
+            }
+        };
+        play(&mut runner, 8, false);
+        play(&mut runner, 7, true);
+        let gun = AssetId::of_beacon(core_of(runner.world(), OURS)).unwrap();
+        for (unit, _, _) in units {
+            runner
+                .world_mut()
+                .request_damage(DamageOrder {
+                    target: DamageTarget::Unit(unit),
+                    amount: Damage::new(1).unwrap(),
+                    by: OURS,
+                    source: Some(gun),
+                })
+                .unwrap();
+        }
+        play(&mut runner, 14, true);
+        let calls = [1, 2].map(|seat| runner.world().voices().log_of(seat).to_vec());
+        assert_eq!([calls[0].len(), calls[1].len()], [1, 1]);
+        assert_eq!(calls[0][0].tick, calls[1][0].tick, "on one tick");
+        let rows = Air::voices(runner.world().beacon_heard(post));
+        assert_eq!(rows.len(), 2);
+        rows
+    };
+    assert_eq!(heard(false), heard(true));
+}
+
+/// Whose turn comes first is drawn anew for every beat: of two that always have something to
+/// say, it is not always the same one.
+#[test]
+fn the_first_turn_is_not_always_one_sets() {
+    let mut air = Air::telling(by_the_stake(&[What::UnderAttack]));
+    // Half the map to the north, so a fair share of the beats begin between the two.
+    let at = {
+        let [x, y] = air.off(0, 0);
+        let size = air.world().surface().size()[1];
+        [x, if 2 * y > size { y - 90 } else { y + 90 }]
+    };
+    let other = posted(&mut air.runner, OURS, at);
+    let world = air.runner.world_mut();
+    world.put_on_the_air(other, PageLength::Sixteen).unwrap();
+    let says = by_the_stake(&[What::UnderAttack]);
+    world.set_say_directly(other, says).unwrap();
+    let post = air.post;
+    let mut first = Vec::new();
+    for _ in 0..12 {
+        air.next_beat();
+        air.play(2);
+        let before = air.calls(OURS).len();
+        air.hit(DamageTarget::Beacon(post), 1);
+        air.hit(DamageTarget::Beacon(other), 1);
+        air.play(4);
+        let calls = air.calls(OURS);
+        assert_eq!(calls.len(), before + 2, "both speak, one after the other");
+        first.push(calls[before].1);
+    }
+    for stake in [post, other] {
+        assert!(first.contains(&AssetId::of_beacon(stake).unwrap().raw()));
+    }
+}
+
+/// A Stake that heard of a cut by radio does not say so itself.
+#[test]
+fn a_cut_told_by_radio_is_not_passed_on() {
+    let mut air = Air::telling(Says {
+        stake: at_once(&[What::CableCut]),
+        units: at_once(&[What::CableCut]),
+    });
+    let other = another(&mut air, 90, Says::SILENT);
+    let (post, out) = (air.post, air.out);
+    assert!(air.runner.world_mut().lay_cable_directly(OURS, post, other));
+    (air.held[0].1, air.held[1].1) = (air.off(24, 0), air.off(47, 0));
+    air.next_beat();
+    air.cut_the_cable(54);
+    air.play(30);
+    let news = air.world().beacon_news(post);
+    assert!(news.iter().any(|news| news.medium == Medium::Radio));
+    air.next_beat();
+    air.play(40);
+    let who: Vec<u32> = air.calls(OURS).iter().map(|call| call.1).collect();
+    assert_eq!(who, [Air::raw(out)]);
+}
+
+/// What a Stake may say falls with it.
+#[test]
+fn a_stake_that_falls_says_nothing_more() {
+    let mut air = Air::telling(Says::SILENT);
+    let core = core_of(air.world(), OURS);
+    let world = air.runner.world_mut();
+    // A core keeps its row for the whole match.
+    let says = by_the_stake(&[What::UnderAttack]);
+    world.set_say_directly(core, says).expect("its lists");
+    let row = world.beacons().row_of(core).expect("a core").index();
+    assert_eq!(world.beacons().says()[row], says);
+    air.hit(DamageTarget::Beacon(core), 1_000_000);
+    air.play(2);
+    assert!(!air.world().beacons().hit_points()[row].is_alive());
+    assert_eq!(air.world().beacons().says()[row], Says::SILENT);
+}
+
 /// No rule can ask who truly spoke: the field is the board's own file's, which keeps and
 /// hashes it, and neither `Debug` shows it.
 #[test]

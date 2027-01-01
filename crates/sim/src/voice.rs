@@ -8,8 +8,8 @@
 //! has no second one: the loudness of a call is found by asking the sum itself
 //! ([`Call::home`]).
 //!
-//! Pure functions over whole numbers: nothing here is state, and nothing in a tick
-//! calls them yet.
+//! Pure functions over whole numbers: nothing here is state. The passes that call them
+//! each tick are `World`'s (`crates/sim/src/world/voices.rs`).
 
 use core::num::NonZeroU32;
 
@@ -146,9 +146,22 @@ pub const COVER_PART: NonZeroU32 = NonZeroU32::MIN.saturating_add(3);
 
 /// What is left of one seat's share of [`TICK_WORK`] in a tick.
 ///
-/// A line that is begun is finished, and what it brings is taken in: whoever spends
-/// asks [`Share::is_spent`] before each line. So a seat may pass its share by one line
-/// and one listener's rooms, and never by more.
+/// Whoever spends asks [`Share::is_spent`] before a listener's turn and before each voice
+/// after its first. So a seat may pass its share by the beginning of one turn (the
+/// listener's rooms) and one voice: its line, and then the row it is written in or the
+/// whole report it is taken in as. A report is a row an item, and a pass over the beacon
+/// rows, the reader's rows of sound and the calls of the Push, which it is charged for.
+/// It never passes it by more.
+///
+/// Outside it, each once a tick and bounded by the match's own rooms:
+///
+/// * **Who has news** (`World::note_who_has_news`): every set out of touch is asked
+///   whether it knows a thing its list names and that it has not told. It goes through no
+///   more than its own rooms, and stops at the first such thing.
+/// * **The calls of whoever is back in touch** (`World::tell_of_own_calls`): one pass over
+///   the calls of the Push, `radio.call_log_room` a seat.
+/// * **The calls a unit brings** (`World::tell_of_its_calls`): its last two, on the tick it
+///   comes to a Stake.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Share {
     left: u32,

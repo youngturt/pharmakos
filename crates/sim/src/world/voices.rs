@@ -954,7 +954,7 @@ impl World {
     /// Whether `holder`, whose Stakes are `theirs`, knows `voice` for its own side's: its
     /// own call, one a unit brought word of, or for a unit in the field one its home Stake
     /// knew as it left.
-    fn is_known_to(&self, voice: &Voice, (holder, theirs): (Holder, Marks)) -> bool {
+    pub(super) fn is_known_to(&self, voice: &Voice, (holder, theirs): (Holder, Marks)) -> bool {
         let Holder::Unit(row) = holder else {
             return voice.known & theirs != 0;
         };
@@ -1050,8 +1050,13 @@ impl World {
                 self.tell_of_a_report(seat, item);
             }
         }
+        // What is gone through once more to take it in: the Stakes, for its page and for who
+        // knows it, the rows of sound, and for home the calls of the Push.
+        let stakes = self.beacons.len().saturating_mul(2);
+        share.spend(stakes.saturating_add(count(self.heard_by(holder).len())));
         self.know_for_its_own(holder, voice.tick, voice.square);
         if holder == Holder::Seat(seat) {
+            share.spend(count(self.voices.logged_mut().len()));
             let (caller, tick) = (voice.claimed, voice.tick);
             let from = self.bearing_of(who, voice, strength);
             self.tell_of_own_calls(Some((caller, tick, from)));

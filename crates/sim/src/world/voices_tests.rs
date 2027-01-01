@@ -719,6 +719,60 @@ fn a_busy_air_pushes_no_gunfire_out() {
     );
 }
 
+/// A unit tells its Stake which target it saw go, as it comes to it, and the Stake tells
+/// its own group by its list.
+#[test]
+fn a_target_seen_gone_is_handed_to_the_stake() {
+    let mut scene = Scene::new();
+    let unit = scene.crowds[0][0];
+    let post = scene.posts[0];
+    let target = some(AssetId::of_beacon(scene.posts[1]).ok()).raw();
+    let world = scene.runner.world_mut();
+    let row = some(world.units.row_of(unit).ok()).index();
+    let stake = some(world.beacons.row_of(post).ok());
+    let at = world.beacons.positions()[stake.index()];
+    let place = world.standing_point([40, 40, 0]);
+    world.a_target_is_gone(row, target, place);
+    assert!(scene.voices().stake_gone.is_empty());
+    let home = [at[0].floor_voxels(), at[1].floor_voxels()];
+    some(scene.held.iter_mut().find(|held| held.0 == unit)).1 = home;
+    scene.play(12);
+    let held = scene.voices();
+    let told: Vec<(usize, u32)> = held
+        .stake_gone
+        .iter()
+        .map(|row| (crate::math::index::row(row.0), row.1))
+        .collect();
+    assert_eq!(told, [(stake.index(), target)]);
+    assert!(held.unit_gone.is_empty(), "and keeps it no more");
+}
+
+/// A unit in the field knows a voice for its own side's that its Stake knew as it left, and
+/// none said since.
+#[test]
+fn a_unit_knows_the_voices_its_stake_knew_as_it_left() {
+    let mut scene = Scene::new();
+    scene.burst(0);
+    SHARE.set(Some(0));
+    scene.play(3);
+    let world = scene.runner.world_mut();
+    let mut voice = world.voices.board[0];
+    let row = some(world.units.row_of(scene.crowds[0][1]).ok()).index();
+    let post = some(world.beacons.row_of(scene.posts[0]).ok()).index();
+    let holder = some(world.holder_of_unit_row(row));
+    assert!(matches!(holder, Holder::Unit(_)));
+    for (parted, known, knows) in [
+        (voice.tick, crate::voices::mark_of(post), true),
+        (voice.tick - 1, crate::voices::mark_of(post), false),
+        (voice.tick, crate::voices::mark_of(post + 1), false),
+        (voice.tick, 0, false),
+    ] {
+        voice.known = known;
+        world.voices.parted[row] = parted;
+        assert_eq!(world.is_known_to(&voice, (holder, 0)), knows, "{parted}");
+    }
+}
+
 /// A raider that finds its target gone on tick after tick was told so once, on the first.
 #[test]
 fn a_target_is_told_gone_once() {
