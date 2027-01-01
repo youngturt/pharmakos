@@ -539,8 +539,8 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 | Kind | Said when, since this set last spoke |
 |---|---|
 | Enemy near | its holder has a new look at an enemy, by its own machines' eyes or a Sensor Spire's pulse |
-| Under attack | it was hit, by the window `combat.under_attack_window_ms` already sets |
-| Cable cut | its holder learnt of a cut (`NewsKind::CableCut`) |
+| Under attack | it was hit. There is no window: a hit waits for the set's next fresh beat, and is told with the tick it was seen (**decided**; the window of `combat.under_attack_window_ms` is 10 s and a beat 15, so a hit soon after a call was never told) |
+| Cable cut | its holder learnt of a cut (`NewsKind::CableCut`), the cut that parts it from home among them. A cut comes late in a tick, so it is said from the tick after |
 | Target gone | a raider of its saw that its Attack's target Stake is gone, and struck it off. A raider in the field keeps the one it saw, and hands it to the Stake it reports at, until a Push opens |
 | Commander hunted | it sees its own Keybearer, and an armed enemy unit or building within that enemy's weapon range of it. An enemy Stake is none: nobody knows which carries a gun |
 
@@ -554,7 +554,12 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
   - **The budget** of section 2: a `voice::Share` a seat, `Surface::walk`'s count and the four weights charged
     against it, and the order there. What is kept for each listener is kept beside its row, and by section 2's
     rules for one that is no listener and for a second ear. This lane has no cover, and gives that quarter to its
-    listeners.
+    listeners. A seat may pass its share by the beginning of one turn and one voice: its line, and then the row it
+    is written in or the report it is taken in as, with the rows that goes through. Who has news is asked
+    outside the share, once a tick, within each set's own rooms.
+  - **A reader with no word of a page reads the call**, as section 2 says, and learns the page from it with that
+    beat used, so a second call on it is not read. A Stake learns the page of any Stake of its seat; a unit in the
+    field keeps only the page it left with.
   - **One listener's rows, and the looks and news its calls bring, are written one by one** (**decided**, by what
     was measured). `voice0`'s bench read 1.7 ms more that way than in one pass over each room. Built, all of step
     B stays far under its bar without that pass (0.55 ms of the dearest
@@ -565,7 +570,14 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
     both.
   - **The medium**: `Medium::{Told, Radio}`, one bit in each look and piece of news, zero while nothing came by
     radio. Step C adds the link. A look by radio is unconfirmed whoever said
-    it, and becomes confirmed when the thing is seen or a unit brings the same look home.
+    it, and becomes confirmed when the thing is seen or a unit brings the same look home. A cut heard by radio is
+    told as a report and not as a cut found, and stays one when a unit carries it home.
+  - **What an unconfirmed word still sets off**, which `M9` must settle before a report can be false: a cut known
+    by radio alone can send a build crew (`known_cut` does not ask how the cut is known), and a playbook's
+    conditions count a look by radio as they count any other unconfirmed look. Nothing fires on either.
+  - **Three small limits**: a cut a drone finds on the very tick its Stake is parted from home is told once more;
+    a Stake joined by cable to one parted later takes that one's last touch, so older news it had not said counts
+    as told; and a cut known by radio that a machine then sees for itself stays a report.
   - **The air page's counts**, hashed, for each Stake with its units: calls made, beats used, and calls that
     carried, at least faintly, to an enemy Mast its seat knew of, as it knew it **when the call was counted**. That
     is in the same tick, or later while the budget is spent. A Mast found or lost in between counts as it is then
@@ -578,8 +590,9 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
   - Events, private to a seat: a Stake put on the air; an own call the seat knows of; a report taken; a voice
     placed, by `ear_tight_squares`, as event 96 is for guns.
   - **The Ledger's words:** `W0726`, nothing is sent: this Stake is off the air, and no row here keys it, or one
-    does and the seat has no Mast and queues none, so the press fails. A Stake already on the air murmurs with no
-    Mast, and is not warned of. And `W0721`'s beginner text says that a Stake with no cable home hears
+    does and the press fails, since the seat has no Mast and queues none or nobody commissions the Stake. A `KEY`
+    at a Stake the snapshot shows off the roll, and that no row commissions, is warned of by itself. A Stake
+    already on the air murmurs with no Mast, and is not warned of. And `W0721`'s beginner text says that a Stake with no cable home hears
     only what reaches it on foot **or, on the air, by radio**. Both are FULL's.
 - **Does not build:** `CALL`, `SHOUT` and `FROM_COVER`, refused by name; a Mast's ear; a used beat that is
   anything but silent. `HeardPatch` has no voice yet, so the gateway leaves voice rows out and never calls one
@@ -588,16 +601,16 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 
 | State | Room | Full | A restore refuses |
 |---|---|---|---|
-| The board, each row a call or, from `voice5`, a tag's murmur, with the aerial left out while every set speaks through a plain one, in the order of tick and hidden number, with the marks of the Stakes that know it for their own | 1,800: a beat of ticks, at 3 calls and 3 murmurs each. The fullest seen is 648. A row goes when every listener is past it, and at 300 ticks old, before anybody speaks, whatever is left to ask, which is counted | cannot be | over room; six items; a row 300 ticks old or in the future; rows out of order; a claimed sender that is not the true one; a mark for a beacon row with no Stake; and, among rows of one kind, two of a seat on a tick, or two of a set on one beat. Two of a set on two beats are right: a burst can cross the turn |
+| The board, each row a call or, from `voice5`, a tag's murmur, with the aerial left out while every set speaks through a plain one, in the order of tick and hidden number, with the marks of the Stakes that know it for their own | 1,800: a beat of ticks, at 3 calls and 3 murmurs each. The fullest seen is 648. A row goes when every listener is past it, and at 300 ticks old, before anybody speaks, whatever is left to ask, which is counted | cannot be | over room; six items; a row 300 ticks old or in the future; rows out of order; a claimed sender that is not the true one; a mark for a beacon row with no Stake; an item that could not be kept as the look or news it becomes; a page no Stake of its seat had, or of another length than somebody knows it to be; and, among rows of one kind, two of a seat on a tick, or two of a set on one beat. Two of a set on two beats are right: a burst can cross the turn |
 | For each listener, the tick its last turn was done on | one a beacon row, one a unit row, and from `voice2b` one a structure row | cannot be | a tick in the future |
 | For each listener, the last voice asked since, by tick and hidden number, or none | the same | cannot be | one in the future, or not after the tick above. That it is not on the board is no fault: a voice goes once everybody is past it |
 | Since when a set has had something to say; whether it is held over follows from that and its last call's beat | one a beacon row, one a unit row | cannot be | a tick in the future; one in a row where no Stake stands or no unit lives. That the set has nothing to say is no fault: a save is made after the tick, and what it had to say may have been struck off since |
-| When each unit last left a Stake, and the target each Stake or unit was told is gone | one a unit row; one a beacon row and a unit row | cannot be | a tick in the future; one in a free row; a place off the map |
+| When each unit last left a Stake, and the target each Stake or unit was told is gone | one a unit row; one a beacon row and a unit row | cannot be | a tick in the future; one in a free row; a place off the map; a target that is no Stake |
 | Calls waiting to be counted for the air page: tick, Stake, place, loudness and aerial, and the asset id of the last enemy Mast asked about | 300 a seat, a beat of calls | at a beat old a call makes way, and the page says how many were not counted | over room; a tick in the future or a beat old; out of order; two on a tick; a place off the map; a Stake with no air counts |
 | Voice rows | 16 a unit, 64 a group, 128 a seat | the oldest makes way, counted | as `ears1`'s, and a kind of set on a faint row |
 | The medium bits | one a row of what they mark | cannot be | a look by radio that is confirmed |
-| The air counts | for each seat, twice its share of the beacon table, for one Push | a Stake with no row is not counted, and that is counted | over room; a Stake twice; more beats than calls |
-| The call log | 128 a seat, for one Push | the oldest makes way, counted | over room; a place off the map |
+| The air counts | for each seat, twice its share of the beacon table, for one Push | a Stake with no row is not counted, and that is counted | over room; a Stake twice, or one that is not and was not the seat's; more beats than calls |
+| The call log | 128 a seat, for one Push | the oldest makes way, counted | over room; a place off the map; a kind of set its sender does not carry; home's bearing that misses the place |
 | What may be said | two lists of five on a Stake, one on a kept record | cannot be | a kind twice; an unknown value |
 
 - **Acceptance** (`crates/sim/tests/voices.rs`, new; `licence.rs`, `list_rooms.rs`):
@@ -606,6 +619,11 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
   - `a_cut_cable_is_told_by_radio`, `a_hunted_commander_is_told_by_radio`, and a target gone in
     `a_force_that_finds_its_stake_gone_strikes_it_off` (`attack.rs`); `a_look_is_told_once`;
     `what_came_by_radio_is_not_passed_on`; `what_was_brought_is_not_said`; `what_is_told_at_home_holds_up_no_call`;
+  - `home_reads_a_call_on_a_page_it_had_no_word_of`; `a_unit_reads_another_stakes_call_in_the_field`;
+    `the_cut_that_parts_a_stake_is_told`; `a_hit_after_a_call_is_told_on_the_next_beat`;
+    `what_is_seen_as_it_leaves_is_told`; `a_cut_heard_by_radio_comes_home_as_a_report`;
+    `a_report_of_a_cut_mended_since_is_none`; `a_cut_told_by_radio_is_not_passed_on`;
+    `a_target_seen_gone_is_handed_to_the_stake`; `a_stake_that_falls_says_nothing_more`;
   - `silence_is_the_default`; `a_cabled_stake_says_nothing`; `a_dark_stake_says_and_hears_nothing`;
     `one_stake_speaks_for_a_cut_off_group`;
     `the_lowest_id_speaks_for_its_group_on_every_beat`;
@@ -631,6 +649,9 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
     `an_enemy_mast_struck_from_the_list_skips_no_other`; `a_mast_out_of_reach_does_not_end_the_count`;
   - `who_spoke_changes_nothing`: the speakers' seats swapped between two enemies, and then the speakers' rows,
     and the listener's rows and feed are byte-identical;
+  - `of_two_on_one_tick_nothing_says_whose_is_which`; `the_first_turn_is_not_always_one_sets`;
+    `what_a_saved_call_tells_could_be_kept`; `a_save_of_news_no_call_brings_is_refused`;
+    `a_unit_knows_the_voices_its_stake_knew_as_it_left`;
   - `the_true_sender_is_read_by_no_rule`; `an_own_voice_is_dropped_by_the_marks_of_its_square_and_tick`;
     `an_own_voice_out_of_touch_has_no_label`;
   - `a_strangers_voice_is_only_heard`, with no kind where it is faint; `a_voice_has_no_disc`; `a_busy_air_pushes_no_gunfire_out`;
@@ -649,9 +670,13 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 
   The bar is 2 ms and 0.5. No Mast listens before `voice2b`, and no wall stands beside the lines here. With scouts in
   the raiders' place, and put back in their places every tick, the two matches differ by up to 1.4, 4.0 and 12.3 ms on
-  ticks when scouts decide, in the programs phase. That is not the voices' own work: full rooms of voices add 0.01 to
-  0.04 ms to what 300 scouts' looking takes in the mean (`the_scouts_figures`). The likely cause, not shown by
-  itself, is that scouts who know other things choose other walks, whose cost `main` has already.
+  ticks when scouts decide, in the programs phase. That is not the voices' own work: it is the pricing of scouts'
+  walks. Every 40 ticks (`REPRICE_DECISIONS`) `survey::list_leaves_time` has `served_walk_ticks` price each scout's
+  whole list, every scout on one shared decision. `main` has those ticks already; radio lengthens the lists. Nodes
+  searched at the dearest tick, silent to said: 578,054 to 642,235 with 96 scouts a seat at 9 apart, 464,202 to
+  751,157 at 26, and 82,203 to 155,402 with 24 scouts a seat at 26. Putting the scouts back does not cause it, and a
+  real match can reach it. Its own lane, `survey-turns`, mends it right after this one: each scout has a pricing turn
+  of its own, and a tick a cap of nodes, with the rest waiting in order.
 - **The determinism chain:** the award moves every scenario in which a seat holds three Stakes at a settlement.
   No behaviour moves until a playbook names a key press, and the pull request shows it.
 - **Contract PR:** yes. **Package:** yes. **PLACEHOLDERs** — owner, at S4's close: 3 Stakes; the press, 3 s and
@@ -959,6 +984,7 @@ Next is `voice3`, because a machine that walks to be unheard is a new reason to 
 | A broadcast | That it was said, or `NotOnAir` | Whether anybody heard it | It succeeds, heard or not |
 | A go-code | That a Stake in touch took it | Which Stakes out of touch did | Told with that Stake's next report |
 | The Mast's licence | Its own award | Another seat's, or its count of Stakes | As the other licences |
+| No Mast at a settlement, to a seat that believes it holds three Stakes | That one of them has fallen, which it can work out | Which, where, or by whom | Nothing is sent: the licence is simply not there. Not new in kind: every award already tells its seat what was counted |
 | A Mast, seen | That it stands, and its aerial | Its page, whom it hears, or that home is deaf | No such field |
 | The tag's murmur | "A tagged machine", with a patch | Its owner, or that it answered a challenge | Its own kind, once a beat whatever the unit is doing |
 
