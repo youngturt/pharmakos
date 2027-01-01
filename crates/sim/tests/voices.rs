@@ -1161,6 +1161,26 @@ fn a_cut_heard_by_radio_comes_home_as_a_report() {
     assert_eq!(air.told_of(EventKind::ReportTaken), 1);
 }
 
+/// A hit that only a machine in the field heard of is told home as it comes there.
+#[test]
+fn a_hit_heard_in_the_field_is_told_as_it_comes_home() {
+    let mut air = Air::telling(Says {
+        stake: SayList::SILENT,
+        units: at_once(&[What::UnderAttack]),
+    });
+    (air.held[0].1, air.held[1].1) = (air.off(40, 0), air.off(60, 0));
+    air.next_beat();
+    let out = air.out;
+    air.hit(DamageTarget::Unit(out), 1);
+    air.play(14);
+    let news = air.world().unit_news(air.near);
+    assert!(news.iter().any(|news| news.kind == NewsKind::UnderAttack));
+    assert_eq!(air.told_of(EventKind::ReportTaken), 0, "not home yet");
+    air.held[0].1 = column(air.world(), core_of(air.world(), OURS));
+    air.play(24);
+    assert_eq!(air.told_of(EventKind::ReportTaken), 1);
+}
+
 /// Home is told of no report that tells it nothing: a cut mended while the call of it was
 /// on the air.
 #[test]
