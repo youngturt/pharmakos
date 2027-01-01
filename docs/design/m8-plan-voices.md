@@ -180,7 +180,7 @@ seat an equal share that no other seat can touch (`voice::Share`). In a tick a s
    their own. When a Push ends, what still waits is counted before the recap is made, outside any tick.
 
 A line that is begun is finished. A listener that is not done goes on from the same voice on the next tick. So
-the true ceiling is 275,000, and for each seat one line and one listener's rooms more.
+the true ceiling is 275,000, and for each seat the beginning of one turn, and one voice taken in, more.
 
 - **Nothing is lost by waiting.** A call stays on the board until every listener has been asked, for up to a whole
   beat. Past that it makes way, and how many had not been asked is counted. The longest wait measured is
