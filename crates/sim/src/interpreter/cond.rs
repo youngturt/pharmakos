@@ -432,6 +432,7 @@ pub(crate) fn evaluate(view: &View<'_>, walks: &mut Walks<'_>, condition: &Cond)
 fn heard_within(view: &View<'_>, centre: [Fx; 3], radius: u32, fresh: Freshness) -> bool {
     let world = view.world;
     let now = world.tick().raw();
+    let mut asked = Asked::default();
     world
         .heard_by(world.commander_picture(view.seat))
         .iter()
@@ -440,25 +441,52 @@ fn heard_within(view: &View<'_>, centre: [Fx; 3], radius: u32, fresh: Freshness)
             heard.sounds_like == SoundKind::Gunfire
                 && was_just_heard(fresh, heard.last, now)
                 && !heard.patch.is_empty()
-                && lies_within(view, heard.patch, centre, radius)
+                && asked.holds_whole(view, heard.patch, centre, radius)
         })
 }
 
-/// Whether every square of `patch` has its middle within `radius` whole voxels of
-/// `centre`, on the map. It stops at the first that has not, and each square it asks
-/// after is one unit of the decision's work.
-fn lies_within(view: &View<'_>, patch: Patch, [x, y, _]: [Fx; 3], radius: u32) -> bool {
-    let grid = view.world.rules().squares();
-    patch.squares().all(|square| {
-        view.meter.rows(1);
-        let (mx, my) = grid.middle(square);
-        // E7: cannot miss: a map's columns fit an `i16`, and a middle is one of them
-        let (Ok(mx), Ok(my)) = (i16::try_from(mx), i16::try_from(my)) else {
+/// The squares one [`heard_within`] has asked after, by whether their middles are near
+/// enough. Many rows hold the same squares, and the answer is the same in each: so a
+/// square is asked after once, and the whole reading asks after no more than the map has.
+#[derive(Default)]
+struct Asked {
+    within: Patch,
+    outside: Patch,
+}
+
+impl Asked {
+    /// Whether every square of `patch` has its middle within `radius` whole voxels of
+    /// `centre`, on the map. It stops at the first that has not, and each square not
+    /// asked after before is one unit of the decision's work.
+    fn holds_whole(
+        &mut self,
+        view: &View<'_>,
+        patch: Patch,
+        [x, y, _]: [Fx; 3],
+        radius: u32,
+    ) -> bool {
+        if !patch.crossed(self.outside).is_empty() {
             return false;
-        };
-        let middle = [Fx::from_voxels(mx), Fx::from_voxels(my), Fx::ZERO];
-        within_radius(middle, [x, y, Fx::ZERO], radius)
-    })
+        }
+        let grid = view.world.rules().squares();
+        patch.less(self.within).squares().all(|square| {
+            view.meter.rows(1);
+            let (mx, my) = grid.middle(square);
+            // E7: cannot miss: a map's columns fit an `i16`, and a middle is one of them
+            let (Ok(mx), Ok(my)) = (i16::try_from(mx), i16::try_from(my)) else {
+                return false;
+            };
+            let middle = [Fx::from_voxels(mx), Fx::from_voxels(my), Fx::ZERO];
+            let is_near = within_radius(middle, [x, y, Fx::ZERO], radius);
+            let side = if is_near {
+                &mut self.within
+            } else {
+                &mut self.outside
+            };
+            *side = side.joined(Patch::only(square));
+            is_near
+        })
+    }
 }
 
 /// Whether a sound last heard on tick `last` passes `fresh` on tick `now`.

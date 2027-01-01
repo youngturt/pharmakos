@@ -147,6 +147,12 @@ impl Asked {
 
     /// [`Asked::told`], with `first` done to the match as the Push begins.
     fn told_after(&self, condition: &str, first: impl Fn(&mut Runner)) -> (bool, u32) {
+        self.told_of(&[], condition, first)
+    }
+
+    /// [`Asked::told_after`], where noises from `more` were heard as well as its own,
+    /// each later in the list than the one before.
+    fn told_of(&self, more: &[Patch], condition: &str, first: impl Fn(&mut Runner)) -> (bool, u32) {
         let mut runner = Runner::new(world()).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
         first(&mut runner);
@@ -164,11 +170,16 @@ impl Asked {
 
         let mut save = Snapshot::capture(runner.world()).expect("between ticks");
         let last = save.tick - self.ago;
-        let source = self.patch.squares().next().expect("a square").raw();
-        let words = self.patch.words();
-        let row: HeardRow = (
-            7, source, 1, 1, words, 1, last, last, last, false, [0; 4], false,
-        );
+        let rows: Vec<HeardRow> = (7..)
+            .zip(std::iter::once(&self.patch).chain(more))
+            .map(|(noise, patch)| {
+                let source = patch.squares().next().expect("a square").raw();
+                let words = patch.words();
+                (
+                    noise, source, 1, 1, words, 1, last, last, last, false, [0; 4], false,
+                )
+            })
+            .collect();
         save.ears.next = 100;
         let world = runner.world();
         let seat = u32::from(OURS.raw());
@@ -182,7 +193,7 @@ impl Asked {
             }
         };
         file.retain(|(held, _, _)| *held != at);
-        file.push((at, key, vec![row]));
+        file.push((at, key, rows));
         file.sort_unstable_by_key(|(held, _, _)| *held);
         runner
             .restore(&save)
@@ -365,6 +376,34 @@ fn one_square_outside_is_enough() {
         assert!(!both.answers(radius, NOW), "{close:?}");
         assert!(both.answers(radius + 3, NOW), "{close:?}");
     }
+}
+
+/// A square is asked after once for every noise that may have come from it, and each
+/// noise still gets its own answer.
+#[test]
+fn noises_from_the_same_squares_are_told_apart() {
+    let stands = field(&world());
+    let squares = squares_by(&world(), stands);
+    let (off, far) = squares[40];
+    let radius = reach(off) - 2;
+    let [a, b, c] = [squares[0].1, squares[1].1, squares[2].1];
+    let rough = patch(&[a, b, far]);
+    let answers = |more: &[Patch]| {
+        let asked = Asked {
+            stands,
+            who: Who::Commander,
+            patch: rough,
+            ago: 0,
+        };
+        asked.told_of(more, &near(ME, radius, NOW), |_| {}).0
+    };
+    // Each holds the square outside, asked after by then or not.
+    assert!(!answers(&[patch(&[a, far]), patch(&[far]), rough]));
+    assert!(!answers(&[patch(&[b, c, far])]));
+    // One that does not is near, whether its squares were asked after before or not.
+    assert!(answers(&[patch(&[b, c, far]), patch(&[a, b])]));
+    assert!(answers(&[rough, patch(&[c])]));
+    assert!(answers(&[patch(&[a, c])]));
 }
 
 /// Nothing is near a Stake that fell, so what asks after it is false, and `not` of that
