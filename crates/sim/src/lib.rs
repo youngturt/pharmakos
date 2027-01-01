@@ -97,6 +97,7 @@ pub mod knowledge;
 pub mod known;
 mod layout;
 pub mod licence;
+pub mod link;
 pub mod mandate;
 pub mod mapgen;
 pub mod marks;
