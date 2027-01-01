@@ -118,11 +118,11 @@ use pharmakos_proto::gp::v1::feature_ref::{self, Coverage, Rank};
 use pharmakos_proto::gp::v1::{
     AttackSettings, BeaconFilter, BeaconRef, BuildSettings, Condition, DefendSettings, Fallback,
     FeatureRef, Freshness, Handler, InterfaceRow, Location, MandateSettings, MineSettings,
-    NearPlace, Options, Playbook, Step, SurveySettings, Voxel, attack_settings, attack_target,
-    beacon_filter, beacon_ref, beacon_units_by_role, build_settings, cmdr_hp_pct, condition,
-    defend_settings, enemy_structure_near, fallback, freshness, handler, heard_near, int_compare,
-    interface_row, kin_tag_row, location, mandate_settings, meta, mine_settings, near_place,
-    on_fail, playbook, protected_asset, step, tamper_row,
+    NearPlace, Options, Playbook, SayRow, Step, SurveySettings, Voxel, attack_settings,
+    attack_target, beacon_filter, beacon_ref, beacon_units_by_role, build_settings, cmdr_hp_pct,
+    condition, defend_settings, enemy_structure_near, fallback, freshness, handler, heard_near,
+    int_compare, interface_row, kin_tag_row, location, mandate_settings, meta, mine_settings,
+    near_place, on_fail, playbook, protected_asset, say_row, step, tamper_row,
 };
 use pharmakos_proto::json::grammar::escaped;
 
@@ -1341,6 +1341,85 @@ fn press_sentence(press: pharmakos_proto::gp::v1::PressRow) -> Text {
     }
 }
 
+/// A `set_say` row at `here`: both its lists, first first.
+fn say_sentence(say: &SayRow, here: &str) -> Text {
+    cat!(
+        s::ROW_SAY_STAKE,
+        " ",
+        say_list(&say.stake, &at(here, "stake")),
+        "; ",
+        s::ROW_SAY_UNITS,
+        " ",
+        say_list(&say.units, &at(here, "units"))
+    )
+}
+
+fn say_list(entries: &[say_row::Entry], here: &str) -> Text {
+    if entries.is_empty() {
+        return cat!(s::SAY_NOTHING);
+    }
+    let said = entries.iter().enumerate().map(|(index, entry)| {
+        let here = at(here, index);
+        cat!(
+            say_what(entry.what, at(&here, "what")),
+            " ",
+            say_for_whom(entry.for_whom, at(&here, "for_whom")),
+            " ",
+            say_when(entry.when, at(&here, "when"))
+        )
+    });
+    separated(said.collect(), s::SAY_THEN)
+}
+
+fn say_what(value: i32, pointer: String) -> Text {
+    let title =
+        |what: say_row::What| crate::shape::choice_title("gp.v1.SayRow.What", what.as_str_name());
+    // A value this build does not name is shown as its number, in the chip.
+    let words = match say_row::What::try_from(value).map(title) {
+        Ok(Some(words)) => words,
+        Ok(None) | Err(_) => s::SAY_WHAT_UNSET,
+    };
+    enum_chip(words, value, pointer, "gp.v1.SayRow.What")
+}
+
+fn say_for_whom(value: i32, pointer: String) -> Text {
+    use say_row::ForWhom;
+    let shape = Shape::say_for_whom();
+    let (words, named) = match ForWhom::try_from(value) {
+        Ok(named @ ForWhom::Murmur) => (s::SAY_MURMUR, named),
+        Ok(named @ ForWhom::Call) => (s::SAY_CALL, named),
+        Ok(named @ ForWhom::Shout) => (s::SAY_SHOUT, named),
+        Ok(named @ ForWhom::Unspecified) => {
+            let value = Value::name(named.as_str_name());
+            return default_chip(s::SAY_LOUDNESS_UNSET, pointer, Spec::Ready(shape), value);
+        }
+        Err(_) => {
+            let value = Value::int(value);
+            return chip(s::SAY_LOUDNESS_UNSET, pointer, Spec::Ready(shape), value);
+        }
+    };
+    named_chip(words, pointer, shape, named.as_str_name())
+}
+
+fn say_when(value: i32, pointer: String) -> Text {
+    use say_row::When;
+    let shape = Shape::say_when();
+    let (words, named) = match When::try_from(value) {
+        Ok(named @ When::AtOnce) => (s::SAY_AT_ONCE, named),
+        Ok(named @ When::OnlyAtHome) => (s::SAY_ONLY_AT_HOME, named),
+        Ok(named @ When::FromCover) => (s::SAY_FROM_COVER, named),
+        Ok(named @ When::Unspecified) => {
+            let value = Value::name(named.as_str_name());
+            return default_chip(s::SAY_WHEN_UNSET, pointer, Spec::Ready(shape), value);
+        }
+        Err(_) => {
+            let value = Value::int(value);
+            return chip(s::SAY_WHEN_UNSET, pointer, Spec::Ready(shape), value);
+        }
+    };
+    named_chip(words, pointer, shape, named.as_str_name())
+}
+
 /// A row of a visit that carries no settings clause, as a sentence.
 fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
     match row.row.as_ref() {
@@ -1358,6 +1437,7 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
             " ",
             kin_tag_chip(kin_tag.tagging, at(&at(here, "set_kin_tag"), "tagging"))
         ),
+        Some(interface_row::Row::SetSay(say)) => say_sentence(say, &at(here, "set_say")),
         Some(interface_row::Row::Recycle(_)) => cat!(s::ROW_RECYCLE),
         Some(interface_row::Row::AddBuildTarget(add)) => add_target_words(add, here),
         Some(interface_row::Row::RemoveBuildTarget(remove)) => {

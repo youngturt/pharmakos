@@ -876,6 +876,8 @@ fn orders(
                         // beacon makes: priced with the scouts the visit
                         // orders ([`Tagging`]), and nothing of its own.
                         | interface_row::Row::SetKinTag(_)
+                        // Words by radio cost nothing.
+                        | interface_row::Row::SetSay(_)
                         // Installing a rote buys nothing: the cards are data.
                         | interface_row::Row::InstallRote(_)
                         // A structure's recycle buys nothing, and its refund

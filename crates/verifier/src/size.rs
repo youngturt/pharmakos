@@ -111,6 +111,10 @@ fn carried_units(row: &InterfaceRow) -> u32 {
             // A row that only turns a Sentry carries no card.
             None => 0,
         },
+        // Every entry counts, as `gp.v1.SayRow` says: each is read at every beat.
+        Some(interface_row::Row::SetSay(say)) => {
+            count(say.stake.len()).saturating_add(count(say.units.len()))
+        }
         Some(
             interface_row::Row::SetPriority(_)
             | interface_row::Row::SetKinTag(_)

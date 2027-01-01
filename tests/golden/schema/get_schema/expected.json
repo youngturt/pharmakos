@@ -3169,6 +3169,9 @@
         },
         "tamper": {
           "$ref": "#/$defs/TamperRow"
+        },
+        "set_say": {
+          "$ref": "#/$defs/SayRow"
         }
       },
       "allOf": [
@@ -3263,6 +3266,14 @@
         {
           "not": {
             "required": [
+              "set_mandate",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_mandate_settings",
               "set_priority"
             ]
@@ -3343,6 +3354,14 @@
         {
           "not": {
             "required": [
+              "set_mandate_settings",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_priority",
               "recycle"
             ]
@@ -3415,6 +3434,14 @@
         {
           "not": {
             "required": [
+              "set_priority",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "recycle",
               "add_build_target"
             ]
@@ -3479,6 +3506,14 @@
         {
           "not": {
             "required": [
+              "recycle",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "add_build_target",
               "remove_build_target"
             ]
@@ -3535,6 +3570,14 @@
         {
           "not": {
             "required": [
+              "add_build_target",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "remove_build_target",
               "queue_structure"
             ]
@@ -3583,6 +3626,14 @@
         {
           "not": {
             "required": [
+              "remove_build_target",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "queue_structure",
               "install_rote"
             ]
@@ -3623,6 +3674,14 @@
         {
           "not": {
             "required": [
+              "queue_structure",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "install_rote",
               "press"
             ]
@@ -3655,6 +3714,14 @@
         {
           "not": {
             "required": [
+              "install_rote",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "press",
               "recycle_structure"
             ]
@@ -3679,6 +3746,14 @@
         {
           "not": {
             "required": [
+              "press",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "recycle_structure",
               "set_kin_tag"
             ]
@@ -3695,8 +3770,32 @@
         {
           "not": {
             "required": [
+              "recycle_structure",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_kin_tag",
               "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "set_kin_tag",
+              "set_say"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "tamper",
+              "set_say"
             ]
           }
         }
@@ -4810,6 +4909,73 @@
       "description": "gp.v1.Safest",
       "additionalProperties": false,
       "properties": {}
+    },
+    "SayRow": {
+      "type": "object",
+      "description": "gp.v1.SayRow",
+      "additionalProperties": false,
+      "properties": {
+        "stake": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SayRow.Entry"
+          }
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SayRow.Entry"
+          }
+        }
+      }
+    },
+    "SayRow.Entry": {
+      "type": "object",
+      "description": "gp.v1.SayRow.Entry",
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "$ref": "#/$defs/SayRow.What"
+        },
+        "for_whom": {
+          "$ref": "#/$defs/SayRow.ForWhom"
+        },
+        "when": {
+          "$ref": "#/$defs/SayRow.When"
+        }
+      }
+    },
+    "SayRow.ForWhom": {
+      "type": "string",
+      "description": "`gp.v1.SayRow.ForWhom`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "FOR_WHOM_UNSPECIFIED",
+        "MURMUR",
+        "CALL",
+        "SHOUT"
+      ]
+    },
+    "SayRow.What": {
+      "type": "string",
+      "description": "`gp.v1.SayRow.What`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "WHAT_UNSPECIFIED",
+        "ENEMY_NEAR",
+        "UNDER_ATTACK",
+        "CABLE_CUT",
+        "TARGET_GONE",
+        "COMMANDER_HUNTED"
+      ]
+    },
+    "SayRow.When": {
+      "type": "string",
+      "description": "`gp.v1.SayRow.When`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "WHEN_UNSPECIFIED",
+        "AT_ONCE",
+        "ONLY_AT_HOME",
+        "FROM_COVER"
+      ]
     },
     "SchemaVersion": {
       "type": "object",

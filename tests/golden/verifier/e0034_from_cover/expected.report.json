@@ -1,0 +1,33 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0034",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/set_say/units/0/when",
+      "message": "`set_say` says something FROM_COVER, which no set does in this build; it may ask for AT_ONCE or ONLY_AT_HOME.",
+      "beginner": "Going to cover before speaking comes later in the game. Say it at once, or only at home."
+    }
+  ],
+  "report_hash": "l0DbyrvDtZs=",
+  "rules_hash": "SzgI1HNO6bI=",
+  "plan_fingerprint": "rClX77PtDhI=",
+  "verifier_version": "0.1.0-s4.26",
+  "size_units": 2,
+  "size_budget": 128
+}
+

@@ -127,6 +127,7 @@ const SIM_FIXTURES: &[(&str, &str)] = &[
     ("press_directly", "a Stake is pressed on site, by a visit"),
     ("scan_directly", "a Stake is scanned on site, by a visit"),
     ("set_kin_tag_directly", "a machine's mark is its beacon's"),
+    ("set_say_directly", "what is said by radio is the seat's"),
     (
         "compare_ground_directly",
         "a seat's ground is compared as its sensors look",

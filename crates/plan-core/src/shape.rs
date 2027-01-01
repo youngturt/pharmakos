@@ -356,6 +356,27 @@ impl Shape {
         }
     }
 
+    /// Whom a `set_say` entry may be for: the one loudness of `gp.v1.SayRow.ForWhom`
+    /// the verifier takes. `CALL` and `SHOUT` are `E0033` until M8's `voice2b`.
+    #[must_use]
+    pub fn say_for_whom() -> Shape {
+        Shape::Choice {
+            options: vec![Choice::new("\"MURMUR\"", s::SAY_MURMUR)],
+        }
+    }
+
+    /// When a `set_say` entry may be said: `gp.v1.SayRow.When` less `FROM_COVER`, which
+    /// is `E0034` until M8's `voice3`.
+    #[must_use]
+    pub fn say_when() -> Shape {
+        Shape::Choice {
+            options: vec![
+                Choice::new("\"AT_ONCE\"", s::SAY_AT_ONCE),
+                Choice::new("\"ONLY_AT_HOME\"", s::SAY_ONLY_AT_HOME),
+            ],
+        }
+    }
+
     /// A Build arm's `repair_threshold_pct`: a percentage whose 0 never
     /// repairs a structure (decision 38; the sim's `repair_work` counts no
     /// structure under a threshold of 0, and its units are still repaired).
@@ -994,6 +1015,14 @@ fn setting_title(full_name: &str, value: &str) -> Option<&'static str> {
             "HIGH" => Some(s::PRIORITY_HIGH),
             _ => None,
         },
+        "gp.v1.SayRow.What" => match value {
+            "ENEMY_NEAR" => Some(s::SAY_ENEMY_NEAR),
+            "UNDER_ATTACK" => Some(s::SAY_UNDER_ATTACK),
+            "CABLE_CUT" => Some(s::SAY_CABLE_CUT),
+            "TARGET_GONE" => Some(s::SAY_TARGET_GONE),
+            "COMMANDER_HUNTED" => Some(s::SAY_COMMANDER_HUNTED),
+            _ => None,
+        },
         "gp.v1.KinTagRow.Tagging" => match value {
             "ON" => Some(s::KIN_TAG_ON),
             "OFF" => Some(s::KIN_TAG_OFF),
@@ -1005,7 +1034,7 @@ fn setting_title(full_name: &str, value: &str) -> Option<&'static str> {
 
 /// Every enum a chip or a vocabulary parameter offers as a choice: the ones
 /// [`choice_title`] has words for, which `tests` hold to the schema.
-pub const CHOICE_ENUMS: [&str; 14] = [
+pub const CHOICE_ENUMS: [&str; 15] = [
     "gp.v1.IntCompare.Op",
     "gp.v1.CmdrHpPct.Cmp",
     "gp.v1.BeaconUnitsByRole.Role",
@@ -1020,6 +1049,7 @@ pub const CHOICE_ENUMS: [&str; 14] = [
     "gp.v1.MoveStep.Pace",
     "gp.v1.InterfaceRow.QuartermasterPriority",
     "gp.v1.KinTagRow.Tagging",
+    "gp.v1.SayRow.What",
 ];
 
 /// The arms of a `gp.v1.BeaconRef`.
@@ -1295,6 +1325,15 @@ mod tests {
         assert_eq!(
             names(&Shape::sound()),
             declared("gp.v1.HeardNear.Sound", &["VOICE"])
+        );
+        // A `set_say` entry's two are offered so too.
+        assert_eq!(
+            names(&Shape::say_for_whom()),
+            declared("gp.v1.SayRow.ForWhom", &["CALL", "SHOUT"])
+        );
+        assert_eq!(
+            names(&Shape::say_when()),
+            declared("gp.v1.SayRow.When", &["FROM_COVER"])
         );
     }
 

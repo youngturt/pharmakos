@@ -506,6 +506,20 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
     },
+    // M8's `voice2a`: the values of `set_say` its later lanes give an effect
+    // ([`crate::refusals`]).
+    Entry {
+        code: "E0033",
+        family: Family::DecodeAndVersion,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    Entry {
+        code: "E0034",
+        family: Family::DecodeAndVersion,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
     // --- E01xx: limits and required blocks -----------------------------------
     Entry {
         code: "E0101",
@@ -1141,6 +1155,14 @@ pub const CATALOGUE: &[Entry] = &[
     // the file and the rules table.
     Entry {
         code: "E0533",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    // M8's `voice2a`: a `set_say` list that names one kind of news twice
+    // (`PlanError::SaidTwice`).
+    Entry {
+        code: "E0534",
         family: Family::SettingsAndRecycle,
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),

@@ -539,6 +539,9 @@ pub struct Orders {
     /// The `retreat_hp_pct` it left with, held as `roe` is: a raider with a
     /// smaller share of its hit points retreats.
     pub retreat_hp_pct: u8,
+    /// What its raiders may say by radio (M8's `voice2a`). The snapshot carries it beside
+    /// the rows ([`crate::say::SayColumns`]).
+    pub say: crate::say::SayList,
 }
 
 /// One Attack beacon's settings and its force's state.
@@ -912,6 +915,19 @@ impl AttackTable {
     pub fn row_mut(&mut self, beacon: BeaconId) -> Option<&mut AttackRow> {
         let at = self.index_of(beacon).ok()?;
         self.rows.get_mut(at)
+    }
+
+    /// The raiders of `party` that go by orders of their own may say `list`. `false`
+    /// where they have none.
+    pub(crate) fn set_orders_say(&mut self, party: Party, list: crate::say::SayList) -> bool {
+        let row = match party {
+            Party::Stake(beacon) => self.row_mut(beacon),
+            Party::Force(key) => self.force_mut(key).map(|force| &mut force.row),
+            Party::Kept(_) => None,
+        };
+        row.and_then(|row| row.orders.as_mut())
+            .map(|orders| orders.say = list)
+            .is_some()
     }
 
     /// Give `beacon` a fresh row, or leave the one it has.
@@ -1865,7 +1881,7 @@ pub(crate) fn keep_the_orders(
     if !would_keep_orders(world, beacon) {
         return;
     }
-    let Some(common) = common_of(world, beacon) else {
+    let (Some(common), Some(say)) = (common_of(world, beacon), say_of(world, beacon)) else {
         return;
     };
     let attack = world.attack_mut();
@@ -1876,6 +1892,7 @@ pub(crate) fn keep_the_orders(
         settings: row.settings,
         roe: common.roe,
         retreat_hp_pct: common.retreat_hp_pct,
+        say,
     });
     attack.keep_avoid(beacon, meter);
 }
@@ -1936,6 +1953,7 @@ pub(crate) fn settle_the_orders(
             && common_of(world, beacon).is_some_and(|held| {
                 held.roe == orders.roe && held.retreat_hp_pct == orders.retreat_hp_pct
             })
+            && say_of(world, beacon) == Some(orders.say)
             && world.attack().keeps_the_same(beacon, meter)
     });
     if !same {
@@ -1948,6 +1966,12 @@ pub(crate) fn settle_the_orders(
     if !attack.kept.is_empty() {
         attack.drop_kept(beacon, meter);
     }
+}
+
+/// What the units of the Stake `beacon` may say by radio.
+fn say_of(world: &World, beacon: BeaconId) -> Option<crate::say::SayList> {
+    let row = world.beacons().row_of(beacon).ok()?.index();
+    world.beacons().says().get(row).map(|says| says.units)
 }
 
 /// The Common settings the Stake `beacon` holds.
@@ -4329,6 +4353,7 @@ impl RaidColumns {
                 settings: order.settings,
                 roe: *roe,
                 retreat_hp_pct: *retreat,
+                say: crate::say::SayList::SILENT,
             });
         }
         if !rows.iter().all(AttackRow::holds_more) {
@@ -4778,6 +4803,7 @@ mod tests {
                 settings: left,
                 roe,
                 retreat_hp_pct,
+                say: crate::say::SayList::SILENT,
             })
         );
         assert_eq!(told.force_settings(), left);
@@ -5017,6 +5043,7 @@ mod tests {
                 settings: base.settings,
                 roe: 3,
                 retreat_hp_pct,
+                say: crate::say::SayList::SILENT,
             })
         };
         for change in 0..9 {
@@ -5085,6 +5112,7 @@ mod tests {
                 settings: slot.settings,
                 roe: 3,
                 retreat_hp_pct: 40,
+                say: crate::say::SayList::SILENT,
             });
         }
         world

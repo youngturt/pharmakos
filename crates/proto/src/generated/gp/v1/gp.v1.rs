@@ -403,6 +403,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MoveStep".into() }fn t
 ///    recycle_structure     recycle one of the        recycle_structure_ms, 2.5 s
 ///                          beacon's structures
 ///    set_kin_tag           the kin-tag setting       set_kin_tag_ms, 1.5 s
+///    set_say               what may be said by       set_say_ms, 2.5 s
+///                          radio
 ///    tamper                strip an enemy machine    tamper.strip_machine_ms 8 s,
 ///                          or a whole enemy Stake    or tamper.strip_core_ms 20,
 ///                                                    30 or 40 s by its grade
@@ -453,7 +455,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.InterfaceStep".into() 
 /// press row and so took the number after the one held.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InterfaceRow {
-    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12")]
+    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13")]
     pub row: ::core::option::Option<interface_row::Row>,
 }
 /// Nested message and enum types in `InterfaceRow`.
@@ -553,6 +555,11 @@ pub mod interface_row {
         /// its step, at an enemy beacon (InterfaceStep above).
         #[prost(message, tag="12")]
         Tamper(super::TamperRow),
+        /// Write what the beacon and its units may say by radio — 2.5 s (M8's
+        /// `voice2a`; docs/design/signals.md, section 4). A setting of the beacon,
+        /// as its priority is: it survives a mandate switch.
+        #[prost(message, tag="13")]
+        SetSay(super::SayRow),
     }
 }
 impl ::prost::Name for InterfaceRow {
@@ -627,6 +634,167 @@ impl ::prost::Name for KinTagRow {
 const NAME: &'static str = "KinTagRow";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.KinTagRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.KinTagRow".into() }}
+/// What a beacon and its units say by radio when they are out of touch with home:
+/// two lists, and this row writes both whole. An empty list is silence, which is how
+/// every beacon starts. A unit in the field goes by the list it left with. Nothing is
+/// said by a beacon that is off the air (`PressRow.KEY`) or by its units, whatever is
+/// listed here.
+///
+/// What is said reaches whoever is in reach, friend or not. A friend that hears it
+/// takes it as an unconfirmed report; nothing fires on one. Each entry counts towards the
+/// size of the playbook.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SayRow {
+    /// What the beacon says, for itself and the beacons cabled to it, while no cable
+    /// joins them to the core.
+    #[prost(message, repeated, tag="1")]
+    pub stake: ::prost::alloc::vec::Vec<say_row::Entry>,
+    /// What each unit homed here says while it is out of touch.
+    #[prost(message, repeated, tag="2")]
+    pub units: ::prost::alloc::vec::Vec<say_row::Entry>,
+}
+/// Nested message and enum types in `SayRow`.
+pub mod say_row {
+    /// One kind of news, and how it is sent. A list names each kind once (`E0534`),
+    /// and earlier entries are said first.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Entry {
+        /// Which news. Required.
+        #[prost(enumeration="What", tag="1")]
+        pub what: i32,
+        /// Whom it is meant to reach, and so how loud it is said. Required.
+        #[prost(enumeration="ForWhom", tag="2")]
+        pub for_whom: i32,
+        /// When it is said. Required.
+        #[prost(enumeration="When", tag="3")]
+        pub when: i32,
+    }
+impl ::prost::Name for Entry {
+const NAME: &'static str = "Entry";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SayRow.Entry".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SayRow.Entry".into() }}
+    /// Nested, as `InterfaceRow.QuartermasterPriority` is, so the bare names stay out
+    /// of the package scope.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum What {
+        Unspecified = 0,
+        /// An enemy its own machines see, or a Sensor Spire's pulse shows.
+        EnemyNear = 1,
+        /// It was hit.
+        UnderAttack = 2,
+        /// A cable of the seat's was found cut.
+        CableCut = 3,
+        /// The target of its attack was seen gone.
+        TargetGone = 4,
+        /// An armed enemy has the seat's commander in range, both in sight.
+        CommanderHunted = 5,
+    }
+    impl What {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "WHAT_UNSPECIFIED",
+                Self::EnemyNear => "ENEMY_NEAR",
+                Self::UnderAttack => "UNDER_ATTACK",
+                Self::CableCut => "CABLE_CUT",
+                Self::TargetGone => "TARGET_GONE",
+                Self::CommanderHunted => "COMMANDER_HUNTED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "WHAT_UNSPECIFIED" => Some(Self::Unspecified),
+                "ENEMY_NEAR" => Some(Self::EnemyNear),
+                "UNDER_ATTACK" => Some(Self::UnderAttack),
+                "CABLE_CUT" => Some(Self::CableCut),
+                "TARGET_GONE" => Some(Self::TargetGone),
+                "COMMANDER_HUNTED" => Some(Self::CommanderHunted),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum ForWhom {
+        Unspecified = 0,
+        /// Friends close by: a plain set hears it clearly within 24 voxels.
+        Murmur = 1,
+        /// The nearest Radio Mast known, and no louder than that takes. On the wire for
+        /// M8's `voice2b`; until then the verifier refuses it (`E0033`).
+        Call = 2,
+        /// Anyone at all, as loud as a set goes. As `CALL`.
+        Shout = 3,
+    }
+    impl ForWhom {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "FOR_WHOM_UNSPECIFIED",
+                Self::Murmur => "MURMUR",
+                Self::Call => "CALL",
+                Self::Shout => "SHOUT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "FOR_WHOM_UNSPECIFIED" => Some(Self::Unspecified),
+                "MURMUR" => Some(Self::Murmur),
+                "CALL" => Some(Self::Call),
+                "SHOUT" => Some(Self::Shout),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum When {
+        Unspecified = 0,
+        /// On the first beat it may use.
+        AtOnce = 1,
+        /// Never by radio: it is told at home, as all news is.
+        OnlyAtHome = 2,
+        /// First to ground that hides the sender. On the wire for M8's `voice3`; until
+        /// then the verifier refuses it (`E0034`).
+        FromCover = 3,
+    }
+    impl When {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "WHEN_UNSPECIFIED",
+                Self::AtOnce => "AT_ONCE",
+                Self::OnlyAtHome => "ONLY_AT_HOME",
+                Self::FromCover => "FROM_COVER",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "WHEN_UNSPECIFIED" => Some(Self::Unspecified),
+                "AT_ONCE" => Some(Self::AtOnce),
+                "ONLY_AT_HOME" => Some(Self::OnlyAtHome),
+                "FROM_COVER" => Some(Self::FromCover),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for SayRow {
+const NAME: &'static str = "SayRow";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SayRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SayRow".into() }}
 /// The commander works by hand at another seat's machine or key-core (M6's
 /// `tamp0`; docs/design/study.md, section 3.5). Only a commander tampers: no
 /// unit, drone or machine carries this row.

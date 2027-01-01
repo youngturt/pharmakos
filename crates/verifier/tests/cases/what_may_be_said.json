@@ -1,0 +1,66 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "both",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "set_say": {
+                "stake": [
+                  {
+                    "what": "UNDER_ATTACK",
+                    "for_whom": "MURMUR",
+                    "when": "AT_ONCE"
+                  },
+                  {
+                    "what": "CABLE_CUT",
+                    "for_whom": "MURMUR",
+                    "when": "ONLY_AT_HOME"
+                  }
+                ],
+                "units": [
+                  {
+                    "what": "ENEMY_NEAR",
+                    "for_whom": "MURMUR",
+                    "when": "AT_ONCE"
+                  },
+                  {
+                    "what": "TARGET_GONE",
+                    "for_whom": "MURMUR",
+                    "when": "AT_ONCE"
+                  },
+                  {
+                    "what": "COMMANDER_HUNTED",
+                    "for_whom": "MURMUR",
+                    "when": "AT_ONCE"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

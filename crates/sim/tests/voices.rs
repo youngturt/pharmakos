@@ -14,10 +14,15 @@
 use pharmakos_proto::gp;
 use pharmakos_sim::events::EventKind;
 use pharmakos_sim::holdfast::{FirstRound, Press};
-use pharmakos_sim::interpreter::{InterfaceTimes, Plan, StepFailed, StepFailure};
+use pharmakos_sim::interpreter::{
+    InterfaceTimes, Plan, PlanError, REFUSE_SAY_FROM_COVER, REFUSE_SAY_LOUD, StepFailed,
+    StepFailure,
+};
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::runner::Runner;
+use pharmakos_sim::say::{EntryRow, ForWhom, SayColumns, SayEntry, SayList, Says, What, When};
 use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, SeatId, StructureKind};
 use pharmakos_sim::voice::PageLength;
 use pharmakos_sim::voxels::{Material, VoxelEdit};
@@ -309,5 +314,181 @@ fn a_longer_page_is_a_longer_press() {
             ),
             "{refused}"
         );
+    }
+}
+
+fn entry(what: What, when: When) -> SayEntry {
+    SayEntry {
+        what,
+        for_whom: ForWhom::Murmur,
+        when,
+    }
+}
+
+/// A list of these, in this order.
+fn listing(entries: &[(What, When)]) -> SayList {
+    let mut list = SayList::SILENT;
+    for (what, when) in entries {
+        assert_eq!(list.add(entry(*what, *when)), Ok(()));
+    }
+    list
+}
+
+const SAY: &str = concat!(
+    r#"{"set_say":{"stake":[{"what":"UNDER_ATTACK","for_whom":"MURMUR","when":"AT_ONCE"},"#,
+    r#"{"what":"CABLE_CUT","for_whom":"MURMUR","when":"ONLY_AT_HOME"}],"#,
+    r#""units":[{"what":"ENEMY_NEAR","for_whom":"MURMUR","when":"AT_ONCE"},"#,
+    r#"{"what":"TARGET_GONE","for_whom":"MURMUR","when":"AT_ONCE"},"#,
+    r#"{"what":"COMMANDER_HUNTED","for_whom":"MURMUR","when":"AT_ONCE"}]}}"#
+);
+
+fn says_of(world: &World, stake: BeaconId) -> Says {
+    world.beacons().says()[world.beacons().row_of(stake).expect("it stands").index()]
+}
+
+/// Nobody is told to say anything until a visit does; what the visit writes is what the
+/// Stake and its units may say, whatever its writ is, and it takes the time the rules give.
+#[test]
+fn a_visit_writes_what_may_be_said() {
+    let mut visit = Visit::of(SAY);
+    for row in 0..3 {
+        assert_eq!(visit.runner.world().beacons().says()[row], Says::SILENT);
+    }
+    assert_eq!(visit.ends(), Ok(()));
+    let written = Says {
+        stake: listing(&[
+            (What::UnderAttack, When::AtOnce),
+            (What::CableCut, When::OnlyAtHome),
+        ]),
+        units: listing(&[
+            (What::EnemyNear, When::AtOnce),
+            (What::TargetGone, When::AtOnce),
+            (What::CommanderHunted, When::AtOnce),
+        ]),
+    };
+    assert_eq!(says_of(visit.runner.world(), visit.post), written);
+    let world = visit.runner.world_mut();
+    let row = world.beacons().row_of(visit.post).unwrap().index();
+    world.switch_mandate_directly(row, MandateKind::Mine);
+    assert_eq!(says_of(world, visit.post), written, "it is the Stake's");
+    let times = InterfaceTimes::from_rules(&rules()).expect("the rate card");
+    let row = pharmakos_sim::interpreter::Row::Say { says: written };
+    assert_eq!(row.duration_ms(&times), Ok(2_500));
+
+    // A row with nothing in it is silence again.
+    let mut silence = Visit::of(r#"{"set_say":{}}"#);
+    let post = silence.post;
+    let world = silence.runner.world_mut();
+    assert_eq!(world.set_say_directly(post, written), Ok(()));
+    assert_eq!(silence.ends(), Ok(()));
+    assert_eq!(says_of(silence.runner.world(), post), Says::SILENT);
+}
+
+/// What a set cannot do yet is refused by name, and so is a list that leaves something out
+/// or names a kind twice.
+#[test]
+fn what_no_set_can_do_is_refused() {
+    let compile = |entries: &str| {
+        let row = format!(r#"{{"set_say":{{"units":[{entries}]}}}}"#);
+        Plan::compile(&visiting(&row), &rules()).err()
+    };
+    let one = |what: &str, whom: &str, when: &str| {
+        format!(r#"{{"what":"{what}","for_whom":"{whom}","when":"{when}"}}"#)
+    };
+    let fine = one("ENEMY_NEAR", "MURMUR", "AT_ONCE");
+    assert_eq!(compile(&fine), None);
+    for (entry, refusal) in [
+        (one("ENEMY_NEAR", "CALL", "AT_ONCE"), REFUSE_SAY_LOUD),
+        (one("ENEMY_NEAR", "SHOUT", "AT_ONCE"), REFUSE_SAY_LOUD),
+        (
+            one("ENEMY_NEAR", "MURMUR", "FROM_COVER"),
+            REFUSE_SAY_FROM_COVER,
+        ),
+    ] {
+        assert_eq!(compile(&entry), Some(refusal.error()));
+    }
+    for (entry, field) in [
+        (r#"{"for_whom":"MURMUR","when":"AT_ONCE"}"#, "set_say.what"),
+        (
+            r#"{"what":"CABLE_CUT","when":"AT_ONCE"}"#,
+            "set_say.for_whom",
+        ),
+        (
+            r#"{"what":"CABLE_CUT","for_whom":"MURMUR"}"#,
+            "set_say.when",
+        ),
+    ] {
+        assert_eq!(compile(entry), Some(PlanError::UnsetEnum(field)));
+    }
+    let twice = format!("{fine},{}", one("ENEMY_NEAR", "MURMUR", "ONLY_AT_HOME"));
+    let what = "ENEMY_NEAR";
+    assert_eq!(compile(&twice), Some(PlanError::SaidTwice { what }));
+}
+
+fn resumed(save: &Snapshot) -> Result<Runner, SnapshotError> {
+    let bytes = save.to_bytes().expect("the save encodes");
+    let save = Snapshot::from_bytes(&bytes).expect("the save decodes");
+    let mut runner = Runner::new(world_of(600_000)).unwrap_or_else(|error| panic!("{error}"));
+    runner.restore(&save)?;
+    Ok(runner)
+}
+
+/// What a Stake may say is hashed and saved, and a list no run writes is refused. A Stake
+/// that falls takes its lists with it.
+#[test]
+fn what_may_be_said_is_saved() {
+    let mut visit = Visit::of(KEY);
+    let quiet = visit.runner.world().state_hash();
+    let lists = Says {
+        stake: listing(&[(What::EnemyNear, When::AtOnce)]),
+        units: listing(&[
+            (What::CableCut, When::AtOnce),
+            (What::EnemyNear, When::AtOnce),
+        ]),
+    };
+    let post = visit.post;
+    assert_eq!(
+        visit.runner.world_mut().set_say_directly(post, lists),
+        Ok(())
+    );
+    assert_ne!(visit.runner.world().state_hash(), quiet);
+    let save = visit.runner.capture().expect("between ticks");
+    let copy = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(says_of(copy.world(), post), lists);
+    assert_eq!(copy.world().state_hash(), visit.runner.world().state_hash());
+    let spoils: [fn(&mut SayColumns); 8] = [
+        |say| say.stakes[0].0 = 9,
+        |say| say.stakes[0].0 = 9_999,
+        |say| say.stakes.push(say.stakes[0].clone()),
+        |say| {
+            say.stakes[0].1.clear();
+            say.stakes[0].2.clear();
+        },
+        |say| say.stakes[0].2[1].0 = 3,
+        |say| say.stakes[0].1[0].0 = 0,
+        |say| say.stakes[0].1[0].1 = 2,
+        |say| say.stakes[0].1[0].2 = 3,
+    ];
+    for (at, spoil) in spoils.into_iter().enumerate() {
+        let mut save = save.clone();
+        spoil(&mut save.say);
+        let refused = resumed(&save).err();
+        assert_eq!(
+            refused,
+            Some(SnapshotError::OutOfRange("say_stake")),
+            "{at}"
+        );
+    }
+    let row: EntryRow = (3, 1, 1);
+    for change in [0, 1] {
+        let mut save = save.clone();
+        let (_, stake, units) = &mut save.say.stakes[0];
+        if change == 0 {
+            stake.push(row);
+        } else {
+            units.pop();
+        }
+        let other = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
+        assert_ne!(other.world().state_hash(), copy.world().state_hash());
     }
 }

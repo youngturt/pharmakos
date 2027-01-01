@@ -29,7 +29,7 @@ use pharmakos_proto::gp::v1::{
     Location, MandateSettings, Playbook, Step, attack_settings, beacon_filter,
     beacon_units_by_role, build_settings, build_target, cmdr_hp_pct, condition, defend_settings,
     feature_ref, freshness, handler, heard_near, int_compare, interface_row, location,
-    mandate_settings, meta, mine_settings, move_step, on_fail, playbook, step,
+    mandate_settings, meta, mine_settings, move_step, on_fail, playbook, say_row, step,
 };
 
 use crate::pointer;
@@ -98,6 +98,16 @@ impl Enums<'_> {
         self.raw::<feature_ref::Coverage>(at, &[arm, "coverage"], "coverage", coverage);
     }
 
+    /// The entries of one list of a `set_say` row, at `at` (M8's `voice2a`).
+    fn says(&mut self, at: &str, entries: &[say_row::Entry]) {
+        for (index, entry) in entries.iter().enumerate() {
+            let here = pointer::at(at, index);
+            self.raw::<say_row::What>(&here, &["what"], "what", entry.what);
+            self.raw::<say_row::ForWhom>(&here, &["for_whom"], "for_whom", entry.for_whom);
+            self.raw::<say_row::When>(&here, &["when"], "when", entry.when);
+        }
+    }
+
     /// A feature reference's pick, if it holds one.
     fn feature(&mut self, at: &str, reference: &FeatureRef) {
         match reference.r#ref.as_ref() {
@@ -160,6 +170,11 @@ impl Visit for Enums<'_> {
                     "tagging",
                     kin_tag.tagging,
                 );
+            }
+            if let Some(interface_row::Row::SetSay(say)) = row.row.as_ref() {
+                let here = pointer::at(&pointer::child(at, "rows"), index);
+                self.says(&pointer::join(&here, &["set_say", "stake"]), &say.stake);
+                self.says(&pointer::join(&here, &["set_say", "units"]), &say.units);
             }
             if let Some(interface_row::Row::Press(press)) = row.row.as_ref()
                 && pharmakos_proto::gp::v1::press_row::Kind::try_from(press.kind).is_err()

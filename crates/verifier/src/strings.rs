@@ -268,6 +268,21 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   GUNFIRE is the only sound it can ask after.",
         beginner: "Voices on the radio come later in the game. Ask about gunfire instead.",
     },
+    // M8's `voice2a`: what `set_say` may not ask for yet.
+    Text {
+        code: "E0033",
+        message: "`set_say` says something for a Mast or for anyone at all, which no set does \
+                  in this build; MURMUR is the only loudness it may ask for.",
+        beginner: "Loud calls come later in the game, with Radio Masts that listen. Murmur \
+                   instead: friends close by will hear it.",
+    },
+    Text {
+        code: "E0034",
+        message: "`set_say` says something FROM_COVER, which no set does in this build; it may \
+                  ask for AT_ONCE or ONLY_AT_HOME.",
+        beginner: "Going to cover before speaking comes later in the game. Say it at once, or \
+                   only at home.",
+    },
     // --- E01xx: limits and required blocks -----------------------------------
     Text {
         code: "E0101",
@@ -794,6 +809,12 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Putting a Stake on the air gives it a page of 16, 32 or 64 beats. Each \
                    beat is used once, and a longer page takes longer to write. No other press \
                    has a page.",
+    },
+    Text {
+        code: "E0534",
+        message: "this list names `{what}` twice.",
+        beginner: "Each kind of news goes once in a list: how loud it is said, and when, is \
+                   decided there.",
     },
     Text {
         code: "W0501",
@@ -1950,6 +1971,9 @@ pub const TAMPER_AT_YOUR_OWN: &str = "this one is the seat's own";
 
 /// `E0529`'s `why` at a selector, which ranks the seat's own beacons.
 pub const TAMPER_AT_A_SELECTOR: &str = "a description picks one of the seat's own";
+
+/// `E0534`'s Fix (M8's `voice2a`).
+pub const FIX_DROP_THE_ENTRY: &str = "Leave the second one out";
 
 /// `E0533`'s `why` at a key press (M8's `voice2a`).
 pub const PAGE_OF_NO_LENGTH: &str = "a fresh page has one of the lengths the rules list";

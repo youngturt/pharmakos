@@ -34,6 +34,7 @@
 //! | Visit handshake, once per visit | `interface_times.visit_handshake_ms` |
 //! | Set Quartermaster priority | `interface_times.set_priority_ms` |
 //! | Set the kin tag on or off (M5) | `interface_times.set_kin_tag_ms` |
+//! | Write what may be said by radio (M8) | `interface_times.set_say_ms` |
 //! | Edit mandate settings | `edit_settings_base_ms` + `edit_settings_per_field_ms` per **extra** field, capped at `edit_settings_max_ms` |
 //! | Add or remove a build target | `interface_times.build_target_ms`, each |
 //! | Queue a capability structure | `interface_times.queue_structure_ms` (plus the fabricator's own construction time, which is the mandate's and not counted here) |
@@ -177,6 +178,7 @@ pub struct Rates {
     visit_handshake: Ms,
     set_priority: Ms,
     set_kin_tag: Ms,
+    set_say: Ms,
     edit_settings_base: Ms,
     edit_settings_per_field: Ms,
     edit_settings_max: Ms,
@@ -225,6 +227,7 @@ impl Rates {
             )?,
             set_priority: rate("interface_times.set_priority_ms", times.set_priority_ms)?,
             set_kin_tag: rate("interface_times.set_kin_tag_ms", times.set_kin_tag_ms)?,
+            set_say: rate("interface_times.set_say_ms", times.set_say_ms)?,
             edit_settings_base: rate(
                 "interface_times.edit_settings_base_ms",
                 times.edit_settings_base_ms,
@@ -409,6 +412,7 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
         Some(interface_row::Row::SetMandateSettings(settings)) => settings_ms(settings, rates),
         Some(interface_row::Row::SetPriority(_)) => WideMs::of(rates.set_priority),
         Some(interface_row::Row::SetKinTag(_)) => WideMs::of(rates.set_kin_tag),
+        Some(interface_row::Row::SetSay(_)) => WideMs::of(rates.set_say),
         Some(interface_row::Row::Recycle(_)) => WideMs::of(rates.recycle),
         Some(interface_row::Row::AddBuildTarget(_) | interface_row::Row::RemoveBuildTarget(_)) => {
             WideMs::of(rates.build_target)

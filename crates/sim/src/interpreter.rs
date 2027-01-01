@@ -376,6 +376,8 @@ pub struct InterfaceTimes {
     press_underwrite: i32,
     /// The kin-tag setting's row, `interface_times.set_kin_tag_ms` (M5).
     set_kin_tag: i32,
+    /// `interface_times.set_say_ms` (M8's `voice2a`).
+    set_say: i32,
     /// A scan's base time, `scan.base_ms` (M5): what a scan that finds
     /// nothing takes, and all a scan takes until tampering gives it depth.
     press_scan: i32,
@@ -455,6 +457,7 @@ impl InterfaceTimes {
                 times.press_underwrite_ms,
             )?,
             set_kin_tag: rate("interface_times.set_kin_tag_ms", times.set_kin_tag_ms)?,
+            set_say: rate("interface_times.set_say_ms", times.set_say_ms)?,
             press_scan: rate("scan.base_ms", rules.study().scan_ms())?,
             press_key: rate("interface_times.press_key_ms", times.press_key_ms)?,
             press_key_beat: rate("interface_times.press_key_beat_ms", times.press_key_beat_ms)?,
@@ -656,6 +659,12 @@ pub enum Row {
         /// `gp.v1.InterfaceRow.QuartermasterPriority`'s wire value.
         priority: u8,
     },
+    /// Write what the beacon and its units may say by radio, both lists whole --
+    /// `interface_times.set_say_ms` (M8's `voice2a`; `gp.v1.SayRow`).
+    Say {
+        /// The two lists.
+        says: crate::say::Says,
+    },
     /// Set the beacon's kin tag on or off -- `interface_times.set_kin_tag_ms`
     /// (M5's `study1k`; `gp.v1.KinTagRow`). Setting it on needs the seat to
     /// hold the kin tag when the row commits
@@ -770,6 +779,7 @@ impl Row {
             }
             Row::Priority { .. } => i64::from(times.set_priority),
             Row::KinTag { .. } => i64::from(times.set_kin_tag),
+            Row::Say { .. } => i64::from(times.set_say),
             Row::Recycle => i64::from(times.recycle),
             Row::AddTarget { .. } | Row::RemoveTarget { .. } => i64::from(times.build_target),
             Row::QueueStructure { .. } => i64::from(times.queue_structure),
@@ -806,6 +816,7 @@ impl Row {
             Row::Mandate { .. }
             | Row::Priority { .. }
             | Row::KinTag { .. }
+            | Row::Say { .. }
             | Row::Recycle
             | Row::AddTarget { .. }
             | Row::RemoveTarget { .. }
@@ -832,6 +843,7 @@ impl Row {
             }
             Row::Priority { .. }
             | Row::KinTag { .. }
+            | Row::Say { .. }
             | Row::Recycle
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
@@ -1691,6 +1703,12 @@ fn compile_row(
         gp::v1::interface_row::Row::SetKinTag(kin_tag) => Ok(Row::KinTag {
             on: compile_kin_tag("set_kin_tag.tagging", kin_tag.tagging)?,
         }),
+        gp::v1::interface_row::Row::SetSay(say) => Ok(Row::Say {
+            says: crate::say::Says {
+                stake: compile_say(&say.stake)?,
+                units: compile_say(&say.units)?,
+            },
+        }),
         gp::v1::interface_row::Row::Recycle(_) => Ok(Row::Recycle),
         gp::v1::interface_row::Row::AddBuildTarget(add) => {
             let target = add
@@ -1933,6 +1951,50 @@ fn compile_switch_settings(
     }
     let row = compile_settings_row(settings, names, covering, Carrier::Fresh)?;
     Ok(row.writes().then(|| Box::new(row)))
+}
+
+/// A list of a `set_say` row: each entry whole, each kind of news once, and nothing this
+/// build gives no effect.
+fn compile_say(entries: &[gp::v1::say_row::Entry]) -> Result<crate::say::SayList, PlanError> {
+    use crate::say::{ForWhom, SayEntry, SayList, What, When};
+    use gp::v1::say_row as wire;
+    let unknown = |field: &'static str, value: i32| PlanError::UnknownEnum { field, value };
+    let mut list = SayList::SILENT;
+    for entry in entries {
+        let what = match wire::What::try_from(entry.what) {
+            Ok(wire::What::EnemyNear) => What::EnemyNear,
+            Ok(wire::What::UnderAttack) => What::UnderAttack,
+            Ok(wire::What::CableCut) => What::CableCut,
+            Ok(wire::What::TargetGone) => What::TargetGone,
+            Ok(wire::What::CommanderHunted) => What::CommanderHunted,
+            Ok(wire::What::Unspecified) => return Err(PlanError::UnsetEnum("set_say.what")),
+            Err(_) => return Err(unknown("set_say.what", entry.what)),
+        };
+        let for_whom = match wire::ForWhom::try_from(entry.for_whom) {
+            Ok(wire::ForWhom::Murmur) => ForWhom::Murmur,
+            Ok(wire::ForWhom::Call | wire::ForWhom::Shout) => {
+                return Err(REFUSE_SAY_LOUD.error());
+            }
+            Ok(wire::ForWhom::Unspecified) => {
+                return Err(PlanError::UnsetEnum("set_say.for_whom"));
+            }
+            Err(_) => return Err(unknown("set_say.for_whom", entry.for_whom)),
+        };
+        let when = match wire::When::try_from(entry.when) {
+            Ok(wire::When::AtOnce) => When::AtOnce,
+            Ok(wire::When::OnlyAtHome) => When::OnlyAtHome,
+            Ok(wire::When::FromCover) => return Err(REFUSE_SAY_FROM_COVER.error()),
+            Ok(wire::When::Unspecified) => return Err(PlanError::UnsetEnum("set_say.when")),
+            Err(_) => return Err(unknown("set_say.when", entry.when)),
+        };
+        list.add(SayEntry {
+            what,
+            for_whom,
+            when,
+        })
+        .map_err(|what| PlanError::SaidTwice { what: what.name() })?;
+    }
+    Ok(list)
 }
 
 /// A kin-tag setting's wire value (`gp.v1.KinTagRow.Tagging`): on or off,
@@ -3596,6 +3658,12 @@ pub enum PlanError {
         /// What the playbook wrote.
         found: u32,
     },
+    /// A `set_say` list that names one kind of news twice (M8's `voice2a`). The verifier
+    /// refuses it as E0534 at the seal.
+    SaidTwice {
+        /// The kind, as the schema spells it.
+        what: &'static str,
+    },
     /// An Attack target's `enemy_commander.seat` past any seat a match can
     /// hold, a byte (S2's `atk`; the owner's answer of 2026-10-26), which the
     /// verifier refuses as E0419 at the seal.
@@ -3929,15 +3997,31 @@ pub const REFUSE_HEARD_VOICE: Refusal = Refusal {
     stage: "M8's step B (voices on the radio; nothing speaks yet, so none is heard)",
 };
 
+/// A `set_say` entry meant for a Mast or for anyone at all: M8's `voice2b`.
+pub const REFUSE_SAY_LOUD: Refusal = Refusal {
+    name: "say_loud",
+    construct: "a `set_say` entry for `CALL` or `SHOUT`",
+    stage: "M8's `voice2b` (Radio Masts that hear; until then a set only murmurs)",
+};
+
+/// A `set_say` entry that waits for cover: M8's `voice3`.
+pub const REFUSE_SAY_FROM_COVER: Refusal = Refusal {
+    name: "say_from_cover",
+    construct: "a `set_say` entry to say `FROM_COVER`",
+    stage: "M8's `voice3` (machines that go to ground to speak)",
+};
+
 /// Every construct the compile refuses for its stage, in the order
 /// [`PlanError::NotAtThisStage`]'s documentation lists them (E8).
-pub const REFUSALS: [Refusal; 6] = [
+pub const REFUSALS: [Refusal; 8] = [
     REFUSE_QUEUE_STRUCTURE,
     REFUSE_BUILD_BLUEPRINT,
     REFUSE_BUILD_BEACON_ANCHOR,
     REFUSE_ENEMY_KNOWN,
     REFUSE_FILTER_TAGS,
     REFUSE_HEARD_VOICE,
+    REFUSE_SAY_LOUD,
+    REFUSE_SAY_FROM_COVER,
 ];
 
 /// [`PlanError::WallBoxOffAWall`]'s words, apart so that `Display`'s match
@@ -4043,6 +4127,9 @@ impl core::fmt::Display for PlanError {
                 "a `press` row's `page_beats` of {found} is no length of a page, or stands beside \
                  a press that issues none"
             ),
+            PlanError::SaidTwice { what } => {
+                write!(f, "a `set_say` list names `{what}` twice")
+            }
             PlanError::CommanderSeatOutOfRange { found } => write!(
                 f,
                 "an `enemy_commander.seat` of {found} is past any seat a match holds"

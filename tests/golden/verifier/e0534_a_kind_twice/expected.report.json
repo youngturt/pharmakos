@@ -1,0 +1,40 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0534",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/set_say/units/2/what",
+      "message": "this list names `ENEMY_NEAR` twice.",
+      "beginner": "Each kind of news goes once in a list: how loud it is said, and when, is decided there.",
+      "suggestions": [
+        {
+          "title": "Leave the second one out",
+          "json_patch": "[{\"op\":\"remove\",\"path\":\"/declarative/route/0/interface/rows/0/set_say/units/2\"}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    }
+  ],
+  "report_hash": "cB0z64XZ4RE=",
+  "rules_hash": "SzgI1HNO6bI=",
+  "plan_fingerprint": "Pz2YHTXmuY8=",
+  "verifier_version": "0.1.0-s4.26",
+  "size_units": 4,
+  "size_budget": 128
+}
+

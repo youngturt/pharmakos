@@ -558,7 +558,9 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// longer than a sound is kept that it reaches no farther (`W0725`). Its reports are
 /// not comparable with `0.1.0-s4.24`'s. `0.1.0-s4.26` knows the key of the air (M8's
 /// `voice2a`): a press that puts a Stake on the air, priced by its page, whose length is
-/// one the rules list (`E0533`). Its reports are not comparable with `0.1.0-s4.25`'s.
+/// one the rules list (`E0533`); and what a Stake and its units may say by radio
+/// (`gp.v1.SayRow`), each kind once (`E0534`), a murmur and nothing louder (`E0033`), and
+/// never from cover (`E0034`). Its reports are not comparable with `0.1.0-s4.25`'s.
 pub const VERIFIER_VERSION: &str = "0.1.0-s4.26";
 
 /// Everything one verification is a function of, apart from the depth.

@@ -2807,6 +2807,26 @@ fn an_unset_kin_tag_row_is_refused() {
     );
 }
 
+/// A `set_say` row names each kind of news once in each of its lists, says all three things
+/// of it, and asks nothing no set can do yet (M8's `voice2a`).
+#[test]
+fn a_say_row_is_refused_where_no_set_could_keep_to_it() {
+    let row = |entries: &str| {
+        let row = format!(r#"{{"set_say":{{"stake":[{entries}],"units":[]}}}}"#);
+        found_in(&one_visit("b_01", &row), &fixture_scope())
+    };
+    let here = "/declarative/route/0/interface/rows/0/set_say/stake";
+    let one = r#"{"what":"CABLE_CUT","for_whom":"MURMUR","when":"AT_ONCE"}"#;
+    let twice = row(&format!("{one},{one}"));
+    assert_eq!(with_code(&twice, "E0534"), [format!("{here}/1/what")]);
+    let blank = row("{}");
+    assert_eq!(with_code(&blank, "E0111"), vec![format!("{here}/0"); 3]);
+    let loud = row(&one.replace("MURMUR", "SHOUT"));
+    assert_eq!(with_code(&loud, "E0033"), [format!("{here}/0/for_whom")]);
+    let covered = row(&one.replace("AT_ONCE", "FROM_COVER"));
+    assert_eq!(with_code(&covered, "E0034"), [format!("{here}/0/when")]);
+}
+
 /// Where a `tamper` row may stand (M6's `tamp0`): alone in a visit to an
 /// enemy's beacon the seat has seen. Every other row there is `E0405`'s, the
 /// scan among them, and each mistake is told once.
@@ -3804,6 +3824,8 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0030", Carries::Engine),
     ("E0031", Carries::Engine),
     ("E0032", Carries::Engine),
+    ("E0033", Carries::Engine),
+    ("E0034", Carries::Engine),
     ("E0101", Carries::Engine),
     ("E0102", Carries::Engine),
     ("E0103", Carries::Engine),
@@ -3923,6 +3945,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0531", Carries::Engine),
     ("E0532", Carries::Engine),
     ("E0533", Carries::Engine),
+    ("E0534", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",

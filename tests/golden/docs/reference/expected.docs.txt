@@ -62,7 +62,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-181 messages. A field's name is the one the canonical form writes, which is
+183 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -394,6 +394,7 @@ gp.v1.InterfaceRow
   recycle_structure            10  gp.v1.RecycleStructureRow
   set_kin_tag                  11  gp.v1.KinTagRow
   tamper                       12  gp.v1.TamperRow
+  set_say                      13  gp.v1.SayRow
 
 gp.v1.InterfaceStep
   beacon                       1   gp.v1.BeaconRef
@@ -881,6 +882,15 @@ gp.v1.RulesTable.Weapon.Projectile
 
 gp.v1.Safest
 
+gp.v1.SayRow
+  stake                        1   repeated gp.v1.SayRow.Entry
+  units                        2   repeated gp.v1.SayRow.Entry
+
+gp.v1.SayRow.Entry
+  what                         1   gp.v1.SayRow.What
+  for_whom                     2   gp.v1.SayRow.ForWhom
+  when                         3   gp.v1.SayRow.When
+
 gp.v1.SchemaVersion
   major                        1   uint32
   minor                        2   uint32
@@ -1109,7 +1119,7 @@ gp.v1.Weakest
 
 ## The enumerations (gp.v1)
 
-35 of them. JSON spells an enum by value name.
+38 of them. JSON spells an enum by value name.
 
 
 gp.v1.AttackSettings.AfterAction
@@ -1295,6 +1305,26 @@ gp.v1.RulesTable.Match.FirstRound
   HOME_VOUCHED                     2
   WARM_START                       3
 
+gp.v1.SayRow.ForWhom
+  FOR_WHOM_UNSPECIFIED             0
+  MURMUR                           1
+  CALL                             2
+  SHOUT                            3
+
+gp.v1.SayRow.What
+  WHAT_UNSPECIFIED                 0
+  ENEMY_NEAR                       1
+  UNDER_ATTACK                     2
+  CABLE_CUT                        3
+  TARGET_GONE                      4
+  COMMANDER_HUNTED                 5
+
+gp.v1.SayRow.When
+  WHEN_UNSPECIFIED                 0
+  AT_ONCE                          1
+  ONLY_AT_HOME                     2
+  FROM_COVER                       3
+
 gp.v1.StewardPlay.Chooser.Kind
   KIND_UNSPECIFIED                 0
   NEAREST                          1
@@ -1330,7 +1360,7 @@ gp.v1.TamperRow.Act
 
 ## Diagnostics
 
-172 codes. A code is language-neutral, append-only and never
+175 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1462,6 +1492,14 @@ E0031  ERROR  decode and version  raised at: none at the skeleton (retired by S4
 E0032  ERROR  decode and version  raised at: structure
   `heard_near` asks after a VOICE, and no voice can be heard in this build; GUNFIRE is the only sound it can ask after.
   Voices on the radio come later in the game. Ask about gunfire instead.
+
+E0033  ERROR  decode and version  raised at: structure
+  `set_say` says something for a Mast or for anyone at all, which no set does in this build; MURMUR is the only loudness it may ask for.
+  Loud calls come later in the game, with Radio Masts that listen. Murmur instead: friends close by will hear it.
+
+E0034  ERROR  decode and version  raised at: structure
+  `set_say` says something FROM_COVER, which no set does in this build; it may ask for AT_ONCE or ONLY_AT_HOME.
+  Going to cover before speaking comes later in the game. Say it at once, or only at home.
 
 E0101  ERROR  limits and required blocks  raised at: structure
   {what} is required and is missing.
@@ -1806,6 +1844,10 @@ E0532  ERROR  settings and recycle  raised at: structure
 E0533  ERROR  settings and recycle  raised at: structure
   this press has `page_beats` {found}; {why}.
   Putting a Stake on the air gives it a page of 16, 32 or 64 beats. Each beat is used once, and a longer page takes longer to write. No other press has a page.
+
+E0534  ERROR  settings and recycle  raised at: structure
+  this list names `{what}` twice.
+  Each kind of news goes once in a list: how loud it is said, and when, is decided there.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

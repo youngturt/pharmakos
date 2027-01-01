@@ -114,6 +114,7 @@ pub mod reserved;
 pub mod rote;
 pub mod rules;
 pub mod runner;
+pub mod say;
 pub mod seams;
 pub mod sensor_spire;
 pub mod sight;

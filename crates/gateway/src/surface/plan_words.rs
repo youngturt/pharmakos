@@ -170,6 +170,7 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
              that issues none",
             *found
         ),
+        E::SaidTwice { what } => said!("a `set_say` list names `{}` twice", *what),
         E::AreaInsideOut => "an area's `min` exceeds its `max` in x or y".into(),
         E::RepairThresholdOutOfRange { found } => said!(
             "a `repair_threshold_pct` of {} is past 100 percent of a structure's hit points",

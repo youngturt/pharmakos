@@ -3871,6 +3871,7 @@ pub struct BeaconTable {
     dormant: Reserved<bool>,
     priority: Reserved<u8>,
     kin_tag: Reserved<bool>,
+    says: Reserved<crate::say::Says>,
     stripped: Reserved<bool>,
     in_doubt: Reserved<bool>,
     scouts: Reserved<u8>,
@@ -3934,6 +3935,7 @@ impl BeaconTable {
             dormant: Reserved::with_capacity(n),
             priority: Reserved::with_capacity(n),
             kin_tag: Reserved::with_capacity(n),
+            says: Reserved::with_capacity(n),
             stripped: Reserved::with_capacity(n),
             in_doubt: Reserved::with_capacity(n),
             scouts: Reserved::with_capacity(n),
@@ -4062,6 +4064,7 @@ impl BeaconTable {
         put(&mut self.dormant, row, start.dormant);
         put(&mut self.priority, row, PRIORITY_NORMAL);
         put(&mut self.kin_tag, row, false);
+        put(&mut self.says, row, crate::say::Says::SILENT);
         put(&mut self.stripped, row, false);
         put(&mut self.in_doubt, row, false);
         put(&mut self.scouts, row, 0);
@@ -4263,6 +4266,7 @@ impl BeaconTable {
         self.dormant.reserve(n);
         self.priority.reserve(n);
         self.kin_tag.reserve(n);
+        self.says.reserve(n);
         self.stripped.reserve(n);
         self.in_doubt.reserve(n);
         self.scouts.reserve(n);
@@ -4420,6 +4424,20 @@ impl BeaconTable {
     #[must_use]
     pub fn kin_tags(&self) -> &[bool] {
         &self.kin_tag
+    }
+
+    /// What each Stake and its units may say by radio (M8's `voice2a`;
+    /// `gp.v1.SayRow`). A mandate switch keeps it; a beacon starts silent, and one that
+    /// falls is silent from there.
+    #[must_use]
+    pub fn says(&self) -> &[crate::say::Says] {
+        &self.says
+    }
+
+    /// Mutable says column: the committed `set_say` row's write
+    /// ([`crate::world::World::set_beacon_say`]), a fall, and a restore.
+    pub(crate) fn says_mut(&mut self) -> &mut [crate::say::Says] {
+        &mut self.says
     }
 
     /// Mutable kin-tag column: the committed `set_kin_tag` row's write
@@ -4752,6 +4770,8 @@ impl BeaconTable {
         self.dormant = columns.dormant.into();
         self.priority = columns.priority.into();
         self.kin_tag = columns.kin_tag.into();
+        // The save lays these in after ([`crate::say::SayColumns::restore`]).
+        self.says = vec![crate::say::Says::SILENT; n].into();
         self.stripped = columns.stripped.into();
         self.in_doubt = columns.in_doubt.into();
         self.scouts = columns.scouts.into();

@@ -25,6 +25,7 @@ use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Damage;
 use pharmakos_sim::runner::Runner;
+use pharmakos_sim::say::{EntryRow, ForWhom, SayColumns, SayEntry, SayList, Says, What, When};
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 use pharmakos_sim::tables::{
@@ -793,6 +794,85 @@ fn a_save_in_mid_raid_restores_the_same() {
         }
     }
 }
+
+/// A list that says these at once, in a murmur, in this order.
+fn says(kinds: &[What]) -> SayList {
+    let mut list = SayList::SILENT;
+    for what in kinds {
+        let entry = SayEntry {
+            what: *what,
+            for_whom: ForWhom::Murmur,
+            when: When::AtOnce,
+        };
+        assert_eq!(list.add(entry), Ok(()));
+    }
+    list
+}
+
+/// M8's `voice2a`: a raid says by radio what it left to say, and so does a force whose
+/// Stake has other work by now; a save keeps both, and refuses what no run writes.
+#[test]
+fn a_raid_out_of_touch_says_by_the_list_it_left_with() {
+    let (left, now) = (says(&[What::TargetGone, What::EnemyNear]), says(&[]));
+    let (mut runner, post, raider, out) = a_raid_out(LONG);
+    let home = on(runner.world(), column(runner.world(), post));
+    let tell = |runner: &mut Runner, units| {
+        let lists = Says {
+            stake: SayList::SILENT,
+            units,
+        };
+        assert_eq!(runner.world_mut().set_say_directly(post, lists), Ok(()));
+    };
+    let list = |runner: &Runner| {
+        let world = runner.world();
+        let row = world.units().row_of(raider).expect("alive").index();
+        world.say_of_unit(row)
+    };
+    held(&mut runner, (raider, home), A_DECISION, &mut Vec::new());
+    tell(&mut runner, left);
+    held(&mut runner, (raider, out), A_DECISION, &mut Vec::new());
+    assert_eq!(row(&runner, post).orders, None, "nothing to keep yet");
+    assert_eq!(list(&runner), Some(left), "its Stake's");
+    tell(&mut runner, now);
+    assert_eq!(
+        row(&runner, post).orders.map(|orders| orders.say),
+        Some(left)
+    );
+    assert_eq!(list(&runner), Some(left), "what it left with");
+
+    let rows: Vec<EntryRow> = vec![(4, 1, 1), (1, 1, 1)];
+    let holds = |runner: &Runner, column: &'static str, of: fn(&mut SayColumns) -> &mut Lists| {
+        let mut save = runner.capture().expect("between ticks");
+        let copy = resumed(&save, None).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(copy.world().attack(), runner.world().attack());
+        assert_eq!(copy.world().state_hash(), runner.world().state_hash());
+        let lists = of(&mut save.say).clone();
+        assert_eq!(lists.len(), 1);
+        assert_eq!(lists[0].1, rows);
+        let spoils: [fn(&mut Lists); 4] = [
+            |lists| lists[0].0 += 40,
+            |lists| lists[0].1.clear(),
+            |lists| lists[0].1[1] = lists[0].1[0],
+            |lists| lists.push(lists[0].clone()),
+        ];
+        for (at, spoil) in spoils.into_iter().enumerate() {
+            let mut save = save.clone();
+            spoil(of(&mut save.say));
+            let refused = resumed(&save, None).err();
+            assert_eq!(refused, Some(SnapshotError::OutOfRange(column)), "{at}");
+        }
+        of(&mut save.say)[0].1.pop();
+        let other = resumed(&save, None).unwrap_or_else(|error| panic!("{error}"));
+        assert_ne!(other.world().state_hash(), copy.world().state_hash());
+    };
+    holds(&runner, "say_raid", |say| &mut say.raids);
+    switch(&mut runner, post, MandateKind::Build);
+    assert_eq!(list(&runner), Some(left), "a force of its own");
+    holds(&runner, "say_force", |say| &mut say.forces);
+}
+
+/// The lists of a [`SayColumns`] that goes by a key.
+type Lists = Vec<(u32, Vec<EntryRow>)>;
 
 /// A save has a Stake wait only for word of raiders the match made that have
 /// fallen, each once and in order, and of no more than its seat's room.

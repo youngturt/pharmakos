@@ -114,6 +114,14 @@ pub const ROW_SET_SETTINGS: &str = "change its mandate settings";
 pub const ROW_SET_PRIORITY: &str = "set its Quartermaster priority to";
 /// `set_kin_tag` (M5's `study1k`), before the setting's chip.
 pub const ROW_SET_KIN_TAG: &str = "set its kin tag";
+/// `set_say` (M8's `voice2a`), before the Stake's own list.
+pub const ROW_SAY_STAKE: &str = "let it say by radio";
+/// Before its units' list.
+pub const ROW_SAY_UNITS: &str = "and its units";
+/// An empty list of a `set_say` row.
+pub const SAY_NOTHING: &str = "nothing";
+/// Between two entries of a list, the first of which is said first.
+pub const SAY_THEN: &str = ", then ";
 /// `recycle`.
 pub const ROW_RECYCLE: &str = "recycle it and its structures";
 /// `recycle_structure`, before the structure's column (decisions-log item
@@ -460,6 +468,34 @@ pub const PRIORITY_NORMAL: &str = "normal";
 pub const PRIORITY_HIGH: &str = "high";
 /// The priority left unspecified, which the verifier rejects.
 pub const PRIORITY_UNSET: &str = "unset";
+/// `SayRow.What.ENEMY_NEAR`.
+pub const SAY_ENEMY_NEAR: &str = "an enemy near";
+/// `SayRow.What.UNDER_ATTACK`.
+pub const SAY_UNDER_ATTACK: &str = "an attack on itself";
+/// `SayRow.What.CABLE_CUT`.
+pub const SAY_CABLE_CUT: &str = "a cable cut";
+/// `SayRow.What.TARGET_GONE`.
+pub const SAY_TARGET_GONE: &str = "its target gone";
+/// `SayRow.What.COMMANDER_HUNTED`.
+pub const SAY_COMMANDER_HUNTED: &str = "the commander hunted";
+/// A `SayRow` entry's news left unspecified, which the verifier rejects.
+pub const SAY_WHAT_UNSET: &str = "news the row does not name";
+/// `SayRow.ForWhom.MURMUR`.
+pub const SAY_MURMUR: &str = "in a murmur";
+/// `SayRow.ForWhom.CALL`, which the verifier refuses until M8's `voice2b`.
+pub const SAY_CALL: &str = "to the nearest Mast";
+/// `SayRow.ForWhom.SHOUT`, as [`SAY_CALL`].
+pub const SAY_SHOUT: &str = "to anyone";
+/// The loudness left unspecified, which the verifier rejects.
+pub const SAY_LOUDNESS_UNSET: &str = "to nobody named";
+/// `SayRow.When.AT_ONCE`.
+pub const SAY_AT_ONCE: &str = "at once";
+/// `SayRow.When.ONLY_AT_HOME`.
+pub const SAY_ONLY_AT_HOME: &str = "only at home";
+/// `SayRow.When.FROM_COVER`, which the verifier refuses until M8's `voice3`.
+pub const SAY_FROM_COVER: &str = "from cover";
+/// The moment left unspecified, which the verifier rejects.
+pub const SAY_WHEN_UNSET: &str = "at no moment named";
 /// `KinTagRow.Tagging.ON`.
 pub const KIN_TAG_ON: &str = "on";
 /// `KinTagRow.Tagging.OFF`.

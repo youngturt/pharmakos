@@ -252,6 +252,27 @@ fn a_tamper_row_says_what_it_strips_and_how_long_at_most() {
     }
 }
 
+/// A `set_say` row renders both its lists, each entry as three chips, whatever it names;
+/// an empty list is said to be nothing (M8's `voice2a`).
+#[test]
+fn what_may_be_said_renders_as_a_row() {
+    let all = r#"[{"set_say":{"stake":[{"what":"UNDER_ATTACK","for_whom":"MURMUR","when":"AT_ONCE"},{"what":"CABLE_CUT","for_whom":"CALL","when":"FROM_COVER"},{}],"units":[{"what":"ENEMY_NEAR","for_whom":"SHOUT","when":"ONLY_AT_HOME"}]}}]"#;
+    let said = prose(&visit(all));
+    assert!(
+        said.contains(
+            "let it say by radio an attack on itself in a murmur at once, then a cable cut to \
+             the nearest Mast from cover, then news the row does not name to nobody named at no \
+             moment named; and its units an enemy near to anyone only at home"
+        ),
+        "{said:?}"
+    );
+    let silent = prose(&visit(r#"[{"set_say":{}}]"#));
+    assert!(
+        silent.contains("let it say by radio nothing; and its units nothing"),
+        "{silent:?}"
+    );
+}
+
 /// A kin-tag row and a new beacon's kin-tag setting render, each as its word
 /// in a chip, on and off alike (M5's `study1k`; the review of its pull
 /// request: a choice with no words refused the whole rendering).

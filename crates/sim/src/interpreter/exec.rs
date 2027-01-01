@@ -803,6 +803,7 @@ fn bind_rows(
             Row::Mandate { .. }
             | Row::Priority { .. }
             | Row::KinTag { .. }
+            | Row::Say { .. }
             | Row::Recycle
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
@@ -1658,6 +1659,7 @@ fn commit_row_resolved(
         }
         Row::Priority { priority } => world.set_beacon_priority(row, *priority),
         Row::KinTag { on } => world.set_beacon_kin_tag(seat, row, *on)?,
+        Row::Say { says } => world.set_beacon_say(row, *says, units)?,
         Row::Recycle => {
             world.recycle_beacon_metered(seat, beacon, units);
         }

@@ -7748,6 +7748,10 @@ impl World {
                 // picture is whole, and before the row can be freed.
                 self.stake_fell(index);
                 self.on_the_air.stake_fell(index);
+                // Its units that did not hear have theirs on their records.
+                if let Some(says) = self.beacons.says_mut().get_mut(index) {
+                    *says = crate::say::Says::SILENT;
+                }
                 // X-08's "beacons lost", counted at the edge: the row will be
                 // freed once the death settles, so the count cannot be read
                 // off the table afterwards (S2's plan, E1).
@@ -8773,6 +8777,8 @@ impl World {
         // M8's `voice1`: the keys, the sets and the last touches, all three writing
         // nothing while no key was ever pressed (item 136's block rule).
         self.on_the_air.encode(enc);
+        // M8's `voice2a`: what may be said, writing nothing while nothing may.
+        self.encode_says(enc);
     }
 
     /// The Stakes' last-scan block (M7's `sense1b3`): nothing while no Stake

@@ -2109,6 +2109,20 @@ fn the_refusal_table_and_the_arms_agree() {
             r#"{"label": "h", "hold": {"ms": 1000}, "skip_if": {"heard_near": {"near": {"my_commander": {}}, "radius_voxels": 48, "freshness": {"kind": "VISIBLE_NOW"}, "sound": "VOICE"}}}"#.to_owned(),
             String::new(),
         ),
+        (
+            "say_loud",
+            interface(
+                r#"{"set_say": {"units": [{"what": "ENEMY_NEAR", "for_whom": "CALL", "when": "AT_ONCE"}]}}"#,
+            ),
+            String::new(),
+        ),
+        (
+            "say_from_cover",
+            interface(
+                r#"{"set_say": {"stake": [{"what": "ENEMY_NEAR", "for_whom": "MURMUR", "when": "FROM_COVER"}]}}"#,
+            ),
+            String::new(),
+        ),
     ];
     let named: Vec<&str> = cases.iter().map(|(name, _, _)| *name).collect();
     let table: Vec<&str> = pharmakos_sim::interpreter::REFUSALS
