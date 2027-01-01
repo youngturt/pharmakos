@@ -1107,7 +1107,8 @@ impl NewsFile {
     /// this build does not define, a tick not yet played, a hand of no seat of
     /// the match's `seats`, of the Stake's own seat (`owner_of` a Stake, by its
     /// raw id), at anything but a Stake, or marked in a block that is no group's,
-    /// a cut whose ends are not Stakes, an actor named by news that has none, or
+    /// a cut whose ends are not Stakes, a hit on neither a Stake nor a unit, a target gone
+    /// that is no Stake, a Keybearer hunted that is no unit, an actor named by news that has none, or
     /// news by radio that is never said by it, or by no radio that only is.
     fn columns(
         &self,
@@ -1124,6 +1125,7 @@ impl NewsFile {
             0
         };
         let stake = |asset: u32| AssetId::new(asset).tag() == AssetId::TAG_BEACON;
+        let unit = |asset: u32| AssetId::new(asset).tag() == AssetId::TAG_UNIT;
         let mut rows = Vec::with_capacity(self.rows.len());
         for (kind, subject, actor, detail, at, seen, by_radio) in &self.rows {
             let kind = NewsKind::from_id(*kind).ok_or(SnapshotError::OutOfRange(what))?;
@@ -1138,8 +1140,11 @@ impl NewsFile {
                 }
                 NewsKind::CableCut => *actor == NO_ACTOR && stake(*subject) && stake(*detail),
                 NewsKind::Lost => *actor == NO_ACTOR && u8::try_from(*detail).is_ok(),
-                NewsKind::UnderAttack | NewsKind::TargetGone => *actor == NO_ACTOR && *detail == 0,
-                NewsKind::Hunted => u32::from(*actor) < seats && *detail == 0,
+                NewsKind::UnderAttack => {
+                    *actor == NO_ACTOR && *detail == 0 && (stake(*subject) || unit(*subject))
+                }
+                NewsKind::TargetGone => *actor == NO_ACTOR && *detail == 0 && stake(*subject),
+                NewsKind::Hunted => u32::from(*actor) < seats && *detail == 0 && unit(*subject),
             };
             let can_come_so = match kind {
                 NewsKind::HandSeen | NewsKind::Lost => !*by_radio,
@@ -1175,7 +1180,7 @@ impl NewsFile {
 /// Whether `blueprint` is what a look of a thing of kind `kind`
 /// ([`crate::knowledge::AssetKind::id`]) names: a structure's its row's kind, a
 /// unit's its own (M7's `sense1b3`), and any other nothing.
-fn names_its_kind(blueprint: u8, kind: u8) -> bool {
+pub(crate) fn names_its_kind(blueprint: u8, kind: u8) -> bool {
     use crate::knowledge::AssetKind;
     use crate::tables::StructureKind;
     match AssetKind::from_id(kind) {
@@ -3484,6 +3489,7 @@ impl Snapshot {
                     tick: self.tick,
                     next: ears.board.next(),
                     squares: world.rules().squares(),
+                    air: &on_the_air,
                 },
             )
             .map_err(|refused| SnapshotError::OutOfRange(refused.0))?;

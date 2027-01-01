@@ -382,6 +382,23 @@ impl OnTheAir {
         })
     }
 
+    /// Whether the page of `press` at `stake` can be `length` long: a press its key had,
+    /// while it is there, and no other length than anybody here knows it by.
+    pub(crate) fn could_be(
+        &self,
+        (stake, press, length): (BeaconId, u32, PageLength),
+        beacons: &BeaconTable,
+    ) -> bool {
+        let is_to_come = beacons.row_of(stake).is_ok_and(|row| {
+            let key = self.key(row.index());
+            key.is_none_or(|key| press > key.presses)
+        });
+        let copies = self.words.iter().chain(self.copies.iter()).flatten();
+        let agrees =
+            |copy: &PageCopy| (copy.stake, copy.press) != (stake, press) || copy.length == length;
+        !is_to_come && copies.into_iter().all(agrees)
+    }
+
     /// What the Stake in `reader` knows of `stake`'s page: the latest press it was told
     /// of, which may not be the latest there was. `None` where it knows of none.
     ///

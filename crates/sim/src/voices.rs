@@ -28,10 +28,10 @@ use serde::{Deserialize, Serialize};
 use crate::air::{Loudness, Patch, Square};
 use crate::ears::SoundKind;
 use crate::encoding::{Enc, StreamingDigest};
-use crate::knowledge::AssetId;
+use crate::knowledge::{AssetId, AssetKind};
 use crate::math::fixed::Fx;
 use crate::math::index::count;
-use crate::news::{News, NewsKind};
+use crate::news::{NO_ACTOR, News, NewsKind};
 use crate::picture::{Look, Medium, Word};
 use crate::reserved::Reserved;
 use crate::say::What;
@@ -199,28 +199,50 @@ impl Item {
         )
     }
 
-    /// What `row` says of something seen by `tick`, or `None` where no set says that.
+    /// What `row` says of something seen by `tick`, said by a set of `seat`'s in a match of
+    /// `seats`, or `None` where no set says that. Whoever takes it in keeps it as a look or
+    /// as news, so it is held to what a save of either is.
     fn read(
         (what, subject, [whose, kind, blueprint], detail, at, seen): ItemRow,
-        tick: u32,
+        (tick, seat, seats): (u32, u8, u32),
+        holders: VoiceHolders<'_>,
     ) -> Option<Item> {
         let what = What::from_id(what)?;
         let asset = AssetId::new(subject).tag();
+        let at = at.map(Fx::from_raw);
+        let an_enemy = whose != seat && u32::from(whose) < seats;
         let fits = match what {
-            What::EnemyNear => crate::knowledge::AssetKind::from_id(kind).is_some() && detail == 0,
-            What::CableCut => asset == AssetId::TAG_BEACON && kind == 0 && blueprint == 0,
-            What::UnderAttack | What::TargetGone | What::CommanderHunted => {
-                kind == 0 && blueprint == 0 && detail == 0
+            What::EnemyNear => {
+                an_enemy
+                    && detail == 0
+                    && crate::snapshot::names_its_kind(blueprint, kind)
+                    && tag_of_a_look(kind) == Some(asset)
+            }
+            What::CableCut => {
+                let ends = [asset, AssetId::new(detail).tag()];
+                whose == NO_ACTOR && (kind, blueprint) == (0, 0) && ends == [AssetId::TAG_BEACON; 2]
+            }
+            What::UnderAttack => {
+                let hit = matches!(asset, AssetId::TAG_BEACON | AssetId::TAG_UNIT);
+                whose == NO_ACTOR && (kind, blueprint, detail) == (0, 0, 0) && hit
+            }
+            What::TargetGone => {
+                let is_a_stake = asset == AssetId::TAG_BEACON;
+                whose == NO_ACTOR && (kind, blueprint, detail) == (0, 0, 0) && is_a_stake
+            }
+            What::CommanderHunted => {
+                let is_a_unit = asset == AssetId::TAG_UNIT;
+                an_enemy && (kind, blueprint, detail) == (0, 0, 0) && is_a_unit
             }
         };
-        (fits && seen <= tick).then_some(Item {
+        (fits && seen <= tick && holders.square(at).is_some()).then_some(Item {
             what,
             subject,
             whose,
             kind,
             blueprint,
             detail,
-            at: at.map(Fx::from_raw),
+            at,
             seen,
         })
     }
@@ -238,6 +260,27 @@ impl Item {
         }
         sum.u32(seen);
     }
+}
+
+/// The tag of the asset a look of `kind` ([`AssetKind::id`]) is of, where a sensor notes
+/// such a thing.
+fn tag_of_a_look(kind: u8) -> Option<u8> {
+    match AssetKind::from_id(kind)? {
+        AssetKind::Commander | AssetKind::Unit => Some(AssetId::TAG_UNIT),
+        AssetKind::Beacon => Some(AssetId::TAG_BEACON),
+        AssetKind::Structure => Some(AssetId::TAG_STRUCTURE),
+        AssetKind::Unknown | AssetKind::Wreck => None,
+    }
+}
+
+/// Whether a set of `kind` is one `who` carries: a Stake's or a unit's.
+fn carries(who: Speaker, kind: SoundKind) -> bool {
+    let tag = if kind == SoundKind::Stake {
+        AssetId::TAG_BEACON
+    } else {
+        AssetId::TAG_UNIT
+    };
+    AssetId::new(who.asset).tag() == tag
 }
 
 /// What a call carries, first first, with no gap before the last.
@@ -1220,9 +1263,19 @@ pub struct VoiceHolders<'a> {
     pub next: u32,
     /// How the map is cut.
     pub squares: crate::air::Grid,
+    /// The restored pages, which a voice on the air is made on.
+    pub air: &'a crate::on_the_air::OnTheAir,
 }
 
 impl VoiceHolders<'_> {
+    /// Whether `stake` is one of `seat`'s, or one that stood and whose row another took.
+    fn is_of(&self, (seat, stake): (u8, BeaconId)) -> bool {
+        match self.beacons.row_of(stake) {
+            Ok(row) => self.beacons.seats().get(row.index()) == Some(&seat),
+            Err(_) => crate::snapshot::given(self.beacons.ids(), stake.raw()),
+        }
+    }
+
     /// The square `place` is in, or `None` off the map.
     fn square(&self, place: [Fx; 3]) -> Option<Square> {
         let [x, y] = crate::targeting::column_of(place);
@@ -1338,12 +1391,14 @@ impl VoicesFile {
     /// out of order, a voice a beat old or in the future or with a number not yet given,
     /// one whose sender is not who it says, or no set of its seat, one in no square, more
     /// items than a call carries or one no set says, a mark for a beacon row that holds no
-    /// Stake, two calls of a seat on a tick, and two of a set on a beat. Of the rest: a
+    /// Stake, a page no Stake of its seat had or of another length than somebody knows it
+    /// to be, two calls of a seat on a tick, and two of a set on a beat. Of the rest: a
     /// listener in the future, or asked of a voice no later than its last turn; one kept
     /// with no voice on the board; a set that is not there with something to say, that left
     /// a Stake or that was told of a target, or since a tick to come; a call waiting that is a beat old, two of a seat on a tick, or of a
     /// Stake with no counts; a Stake counted twice, or with more beats or carried calls
-    /// than calls; and a log or a room overfull, out of order or off the map.
+    /// than calls; a target gone that is no Stake; and a log or a room overfull, out of
+    /// order or off the map.
     pub fn restore(
         &self,
         rooms: VoiceRooms,
@@ -1406,6 +1461,7 @@ impl VoicesFile {
                     && frees.get(n) == Some(&false)
                     && seen <= told
                     && *told <= holders.tick
+                    && AssetId::new(*asset).tag() == AssetId::TAG_BEACON
                     && holders.square(at).is_some();
                 after = Some(*row);
                 let slot = column.get_mut(n).filter(|_| fits);
@@ -1433,6 +1489,8 @@ impl VoicesFile {
         let mut after: Option<(u32, u32)> = None;
         // Who called on which tick, and which set on which beat.
         let (mut ticks, mut beats) = (Vec::new(), Vec::new());
+        // The length of each page spoken on.
+        let mut lengths = std::collections::BTreeMap::new();
         for row in &self.board {
             let voice = row.read(rooms, holders).ok_or(refused)?;
             let place = (voice.tick, voice.number);
@@ -1440,6 +1498,10 @@ impl VoicesFile {
                 return Err(refused);
             }
             after = Some(place);
+            let (stake, press, length) = voice.page;
+            if *lengths.entry((stake.raw(), press)).or_insert(length) != length {
+                return Err(refused);
+            }
             let beat = Beat::at(crate::math::quantity::Tick::new(voice.tick), rooms.beat);
             ticks.push((voice.sender.seat, voice.tick));
             beats.push((voice.sender, beat.raw()));
@@ -1492,12 +1554,14 @@ impl VoicesFile {
         let running = Beat::at(crate::math::quantity::Tick::new(holders.tick), rooms.beat).raw();
         for (seat, stake, calls, beats, carried, uncounted, last_beat) in &self.counts {
             let counted = carried.checked_add(*uncounted).ok_or(refused)?;
+            let of_its_seat = holders.is_of((*seat, BeaconId::new(*stake)));
             let key = (*seat, *stake);
             let held = voices.counts.last();
             let fits = u32::from(*seat) < rooms.seats
                 && held.is_none_or(|last| (last.seat, last.stake.raw()) < key)
                 && (1..=*calls).contains(beats)
                 && counted <= *calls
+                && of_its_seat
                 && *last_beat <= running;
             if !fits || voices.counts_of(*seat).len() >= room {
                 return Err(refused);
@@ -1519,9 +1583,11 @@ impl VoicesFile {
                 *tick <= holders.tick && holders.tick.saturating_sub(*tick) < rooms.beat.get();
             let stake = BeaconId::new(*stake);
             let known = voices.count_mut(*seat, stake).is_some();
+            let asked = *after == 0 || AssetId::new(*after).tag() == AssetId::TAG_STRUCTURE;
             let fits = held.is_none_or(|last| (last.seat, last.tick) < (*seat, *tick))
                 && is_young
                 && known
+                && asked
                 && *reach > 0
                 && holders.squares.square_at(*x, *y).is_some();
             if !fits {
@@ -1554,6 +1620,12 @@ impl VoicesFile {
             let (claimed, sender) = (speaker(*claimed), speaker(*sender));
             let made_by = SoundKind::from_id(*kind).filter(|kind| kind.is_a_set());
             let place = place.map(Fx::from_raw);
+            let square = holders.square(place);
+            // Where home heard it from holds where it was made.
+            let from_there = |from: &Option<[u64; 4]>| {
+                let from = from.map(Patch::from_words);
+                from.is_none_or(|from| square.is_some_and(|square| from.holds(square)))
+            };
             let held = voices.log.last();
             let fits = u32::from(*seat) < rooms.seats
                 && held.is_none_or(|last| (last.seat, last.tick) < (*seat, *tick))
@@ -1561,8 +1633,11 @@ impl VoicesFile {
                 && claimed == sender
                 && sender.seat == *seat
                 && *reach > 0
-                && holders.square(place).is_some()
-                && told.is_none_or(|(told, _)| (*tick..=holders.tick).contains(&told));
+                && square.is_some()
+                && made_by.is_some_and(|kind| carries(sender, kind))
+                && told.as_ref().is_none_or(|(told, from)| {
+                    (*tick..=holders.tick).contains(told) && from_there(from)
+                });
             let room = crate::math::index::row(rooms.log);
             if !fits || voices.log_of(*seat).len() >= room {
                 return Err(refused);
@@ -1628,7 +1703,11 @@ impl VoiceRow {
         }
         let mut items = Items::default();
         for row in &self.items {
-            if !items.push(Item::read(*row, self.tick)?) {
+            if !items.push(Item::read(
+                *row,
+                (self.tick, sender.seat, rooms.seats),
+                holders,
+            )?) {
                 return None;
             }
         }
@@ -1639,7 +1718,12 @@ impl VoiceRow {
             && sender == claimed
             && made_by == sounds_like
             && u32::from(sender.seat) < rooms.seats
+            && carries(sender, made_by)
             && press > 0
+            && holders.is_of((sender.seat, BeaconId::new(stake)))
+            && holders
+                .air
+                .could_be((BeaconId::new(stake), press, length), holders.beacons)
             && self.loudness > 0
             && !items.is_empty()
             && known & !stands == 0

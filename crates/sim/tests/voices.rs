@@ -2055,6 +2055,14 @@ static SPOILS: &[Spoil] = &[
     }),
     ("voice_board", |it| it.board[0].items[0].0 = 9),
     ("voice_board", |it| it.board[0].items[0].5 = u32::MAX),
+    // A Stake's own set is no unit's, and no Stake of ours was raised or keyed so often.
+    ("voice_board", |it| {
+        it.board[0].kinds = (SoundKind::Scout.id(), SoundKind::Scout.id());
+    }),
+    ("voice_board", |it| it.board[0].page.0 = 9),
+    ("voice_board", |it| it.board[0].page.0 = 1),
+    ("voice_board", |it| it.board[0].page.1 += 1),
+    ("voice_board", |it| it.board[0].page.2 = 32),
     ("voice_board", |it| it.board[0].known[1] = 1 << 63),
     ("voice_board", |it| it.board[0].said = 1 << 5),
     ("voice_listeners", |it| {
@@ -2081,6 +2089,8 @@ static SPOILS: &[Spoil] = &[
     ("voice_stake_gone", |it| it.stake_gone[0].4 = u32::MAX),
     ("voice_stake_gone", |it| it.stake_gone[0].2 = [-1, 0, 0]),
     ("voice_stake_gone", |it| it.stake_gone[1].0 = 50),
+    ("voice_stake_gone", |it| it.stake_gone[0].1 = 1),
+    ("voice_unit_gone", |it| it.unit_gone[0].1 = 1),
     ("voice_unit_gone", |it| it.unit_gone[0].0 = 500),
     ("voice_unit_gone", |it| it.unit_gone[0].4 = 0),
     ("voice_counts", |it| it.counts.push(it.counts[0])),
@@ -2089,6 +2099,9 @@ static SPOILS: &[Spoil] = &[
     ("voice_counts", |it| it.counts[0].3 = 0),
     ("voice_counts", |it| it.counts[0].4 = it.counts[0].2 + 1),
     ("voice_counts", |it| it.counts[0].6 = u32::MAX),
+    ("voice_counts", |it| it.counts[0].1 = 1),
+    ("voice_counts", |it| it.counts[0].1 = 9),
+    ("voice_waiting", |it| it.waiting[0].5 = 1),
     ("voice_waiting", |it| it.waiting.push(it.waiting[0])),
     ("voice_waiting", |it| it.waiting[0].1 = u32::MAX),
     ("voice_waiting", |it| it.waiting[0].1 -= 300),
@@ -2099,6 +2112,10 @@ static SPOILS: &[Spoil] = &[
     ("voice_log", |it| it.log[0].1 = u32::MAX),
     ("voice_log", |it| it.log[0].2.1 += 1),
     ("voice_log", |it| it.log[0].4 = 250),
+    ("voice_log", |it| it.log[0].4 = SoundKind::Scout.id()),
+    ("voice_log", |it| {
+        it.log[0].7 = Some((it.log[0].1, Some([0; 4])));
+    }),
     ("voice_log", |it| it.log[0].5 = [-1, 0, 0]),
     ("voice_log", |it| it.log[0].6 = 0),
     ("voice_log", |it| it.log[0].7 = Some((0, None))),
@@ -2137,8 +2154,9 @@ fn a_save_no_run_writes_is_refused() {
     // What this air does not hold, as a run could have written it.
     save.voices.parted = vec![(8, 1), (9, 1)];
     let place = save.voices.board[0].place;
-    save.voices.stake_gone = vec![(0, 1, place, 1, 1), (1, 1, place, 1, 1)];
-    save.voices.unit_gone = vec![(8, 1, place, 1, 1)];
+    let target = a_stake(1);
+    save.voices.stake_gone = vec![(0, target, place, 1, 1), (1, target, place, 1, 1)];
+    save.voices.unit_gone = vec![(8, target, place, 1, 1)];
     save.voices.stake_since = vec![(0, 1), (2, 1)];
     save.voices.unit_since = vec![(8, 1), (9, 1)];
     let stake = post.raw();
@@ -2158,6 +2176,146 @@ fn a_save_no_run_writes_is_refused() {
     }
 }
 
+/// The raw asset id of beacon row `row`'s first Stake.
+fn a_stake(row: u32) -> u32 {
+    AssetId::of_beacon(BeaconId::new(row)).expect("an id").raw()
+}
+
+/// What a call may tell, and each way of it that no set says: what one is told becomes a
+/// look or news, so a save of a call is held to what a save of those is. A match played on
+/// from one that loads can be saved and loaded again.
+#[test]
+fn what_a_saved_call_tells_could_be_kept() {
+    use pharmakos_sim::news::NO_ACTOR;
+    let mut air = Air::telling(by_the_stake(&[What::UnderAttack]));
+    let (post, out) = (air.post, air.out);
+    // It is only waited for while nobody was asked of it.
+    let mut save = air.save();
+    air.next_beat();
+    air.hit(DamageTarget::Beacon(post), 1);
+    for _ in 0..12 {
+        air.play(1);
+        if save.voices.board.is_empty() {
+            save = air.save();
+        }
+    }
+    let [(_, _, _, _, place, seen)] = save.voices.board[0].items[..] else {
+        panic!("one item");
+    };
+    let (unit, stake, far) = (Air::raw(out), a_stake(0), a_stake(1));
+    let gun = {
+        let id = pharmakos_sim::tables::StructureId::new(0);
+        AssetId::of_structure(id).unwrap().raw()
+    };
+    let nothing = pharmakos_sim::tables::NO_BLUEPRINT;
+    let (scout, sentry, wall) = (
+        UnitKind::Scout.id(),
+        StructureKind::Sentry.id(),
+        StructureKind::Wall.id(),
+    );
+    // The thing seen: 1 a Keybearer, 2 another unit, 3 a Stake, 4 a building.
+    let lawful = [
+        (1, unit, [1, 1, nothing], 0),
+        (1, unit, [1, 2, scout], 0),
+        (1, far, [1, 3, nothing], 0),
+        (1, gun, [1, 4, sentry], 0),
+        (2, stake, [NO_ACTOR, 0, 0], 0),
+        (2, unit, [NO_ACTOR, 0, 0], 0),
+        (3, stake, [NO_ACTOR, 0, 0], far),
+        (4, far, [NO_ACTOR, 0, 0], 0),
+        (5, unit, [1, 0, 0], 0),
+    ];
+    let unlawful = [
+        // Of no kind this build names, or not as that kind is seen.
+        (1, unit, [1, 0, nothing], 0),
+        (1, unit, [1, 5, nothing], 0),
+        (1, unit, [1, 9, nothing], 0),
+        (1, unit, [1, 2, 99], 0),
+        (1, gun, [1, 4, wall], 0),
+        (1, far, [1, 3, 1], 0),
+        // Our own, or nobody's.
+        (1, unit, [0, 2, scout], 0),
+        (1, unit, [7, 2, scout], 0),
+        // Its id is of another kind of thing.
+        (1, far, [1, 2, scout], 0),
+        (1, unit, [1, 3, nothing], 0),
+        (1, far, [1, 4, sentry], 0),
+        (1, unit, [1, 2, scout], 1),
+        (2, gun, [NO_ACTOR, 0, 0], 0),
+        (2, stake, [1, 0, 0], 0),
+        (2, stake, [NO_ACTOR, 1, 0], 0),
+        (2, stake, [NO_ACTOR, 0, 1], 0),
+        (2, stake, [NO_ACTOR, 0, 0], 1),
+        (3, unit, [NO_ACTOR, 0, 0], far),
+        (3, stake, [NO_ACTOR, 0, 0], unit),
+        (3, stake, [1, 0, 0], far),
+        (4, unit, [NO_ACTOR, 0, 0], 0),
+        (4, far, [1, 0, 0], 0),
+        (5, unit, [NO_ACTOR, 0, 0], 0),
+        (5, unit, [0, 0, 0], 0),
+        (5, stake, [1, 0, 0], 0),
+    ];
+    for (rows, loads) in [(&lawful[..], true), (&unlawful[..], false)] {
+        for (what, subject, of, detail) in rows {
+            let mut save = save.clone();
+            save.voices.board[0].items = vec![(*what, *subject, *of, *detail, place, seen)];
+            let world = air.runner.world_mut();
+            let refused = save.restore_into(world);
+            let named = format!("{what} {subject} {of:?} {detail}");
+            if loads {
+                assert_eq!(refused, Ok(()), "{named}");
+                // Its own machines stand by, and hear it.
+                air.play(12);
+                let again = air.save().restore_into(&mut world_of(600_000));
+                assert_eq!(again, Ok(()), "{named}");
+            } else {
+                let board = Err(SnapshotError::OutOfRange("voice_board"));
+                assert_eq!(refused, board, "{named}");
+            }
+        }
+    }
+    save.voices.board[0].items[0].4 = [-1, 0, 0];
+    let refused = save.restore_into(&mut world_of(600_000));
+    assert_eq!(refused, Err(SnapshotError::OutOfRange("voice_board")));
+}
+
+/// News a call brought is held to what it is of as well.
+#[test]
+fn a_save_of_news_no_call_brings_is_refused() {
+    let mut air = Air::new(&[What::UnderAttack]);
+    let out = air.out;
+    air.hit(DamageTarget::Unit(out), 1);
+    air.play(14);
+    let save = air.save();
+    let (stake, unit) = (a_stake(1), Air::raw(out));
+    let gun = (2 << 28) | 1;
+    let none = pharmakos_sim::news::NO_ACTOR;
+    let mut loaded = world_of(600_000);
+    for (what, subject, actor, loads) in [
+        (NewsKind::UnderAttack, unit, none, true),
+        (NewsKind::UnderAttack, stake, none, true),
+        (NewsKind::UnderAttack, gun, none, false),
+        (NewsKind::TargetGone, stake, none, true),
+        (NewsKind::TargetGone, unit, none, false),
+        (NewsKind::Hunted, unit, 1, true),
+        (NewsKind::Hunted, stake, 1, false),
+    ] {
+        let mut save = save.clone();
+        let rows = &mut save.pictures.news_groups.rows;
+        let row = rows
+            .iter_mut()
+            .find(|row| row.0 == NewsKind::UnderAttack.id());
+        let row = row.expect("the post was told");
+        (row.0, row.1, row.2) = (what.id(), subject, actor);
+        let want = if loads {
+            Ok(())
+        } else {
+            Err(SnapshotError::OutOfRange("news_groups"))
+        };
+        assert_eq!(save.restore_into(&mut loaded), want, "{what:?} {subject}");
+    }
+}
+
 /// What a run could as well have written, one column changed at a time.
 static CHANGES: &[Spoil] = &[
     ("an item's subject", |it| it.board[0].items[0].1 += 1),
@@ -2169,7 +2327,7 @@ static CHANGES: &[Spoil] = &[
     ("a Stake's since", |it| it.stake_since = vec![(0, 1)]),
     ("when a unit left", |it| it.parted[0].1 -= 1),
     ("a target gone", |it| {
-        it.stake_gone.push((0, 1, [1 << 16; 3], 1, 1));
+        it.stake_gone.push((0, a_stake(1), [1 << 16; 3], 1, 1));
     }),
     ("a count's calls", |it| it.counts[0].2 += 1),
     ("a count's carried", |it| it.counts[0].4 += 1),
