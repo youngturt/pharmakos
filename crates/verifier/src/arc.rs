@@ -2062,7 +2062,7 @@ impl Visit for Written<'_> {
                 Ok(Kind::Underwrite) => self.underwrites.extend(beacon),
                 // A kind that moves no rote and wakes no card, and a kind
                 // the enum check refuses.
-                Ok(Kind::Strike | Kind::Unspecified) | Err(_) => {}
+                Ok(Kind::Strike | Kind::Key | Kind::Unspecified) | Err(_) => {}
             }
         }
         for (index, row) in interface.rows.iter().enumerate() {

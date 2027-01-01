@@ -379,6 +379,10 @@ pub struct InterfaceTimes {
     /// A scan's base time, `scan.base_ms` (M5): what a scan that finds
     /// nothing takes, and all a scan takes until tampering gives it depth.
     press_scan: i32,
+    /// A key press's own time, `interface_times.press_key_ms` (M8's `voice2a`).
+    press_key: i32,
+    /// What each beat of the page adds to it, `interface_times.press_key_beat_ms`.
+    press_key_beat: i32,
     /// What tampering takes, `tamper.*` (M6's `tamp0`).
     tamper: crate::tamper::TamperRows,
 }
@@ -452,6 +456,8 @@ impl InterfaceTimes {
             )?,
             set_kin_tag: rate("interface_times.set_kin_tag_ms", times.set_kin_tag_ms)?,
             press_scan: rate("scan.base_ms", rules.study().scan_ms())?,
+            press_key: rate("interface_times.press_key_ms", times.press_key_ms)?,
+            press_key_beat: rate("interface_times.press_key_beat_ms", times.press_key_beat_ms)?,
             tamper: *rules.tamper(),
         })
     }
@@ -510,12 +516,21 @@ impl InterfaceTimes {
         i64::from(self.switch_mandate).checked_add(edit_ms)
     }
 
+    /// A [`Row::PressKey`]'s milliseconds: the press, and more for each beat of its page.
+    /// `None` past an `i64`.
+    fn press_key_ms(&self, page: crate::voice::PageLength) -> Option<i64> {
+        i64::from(self.press_key_beat)
+            .checked_mul(i64::from(page.beats()))?
+            .checked_add(i64::from(self.press_key))
+    }
+
     /// The longest row a playbook within `budget` size units can write, in
     /// milliseconds, by [`Row::duration_ms`]'s own sums: a `set_mandate` row
     /// that switches, edits settings at the edit's cap (or as near it as any
     /// count of fields brings it) and adds a Build target per size unit (a
     /// target is one unit). Every other row is one rate, an `i32` already,
-    /// or a settings edit with no switch, which this row bounds.
+    /// or a settings edit with no switch, which this row bounds, or a key press,
+    /// whose longest is taken where it is the longer.
     ///
     /// The rules loader refuses a table under which this passes the sim's
     /// `i32` ([`crate::rules::RulesError::RowPastTheSim`]), so no playbook
@@ -532,6 +547,10 @@ impl InterfaceTimes {
             .settings_ms(u32::MAX, u64::from(budget))
             .and_then(|edit| self.mandate_ms(edit))
             .ok_or(PlanError::RowTooLong)?;
+        let key = self
+            .press_key_ms(crate::voice::PageLength::SixtyFour)
+            .ok_or(PlanError::RowTooLong)?;
+        let ms = ms.max(key);
         i32::try_from(ms).map_err(|_| PlanError::RowTooLong)
     }
 }
@@ -705,6 +724,15 @@ pub enum Row {
         /// Which press.
         press: crate::holdfast::Press,
     },
+    /// Put the beacon on the air with a fresh page -- `interface_times.press_key_ms` and
+    /// `press_key_beat_ms` more for each of its beats (M8's `voice2a`; `gp.v1.PressRow`'s
+    /// `KEY`). A press by hand, and a row of its own beside [`Row::Press`]: it writes no
+    /// pressed record, and pressed again it issues a page again
+    /// ([`crate::world::World::commit_key_press`]).
+    PressKey {
+        /// How long the page is.
+        page: crate::voice::PageLength,
+    },
     /// Recycle one of the visited beacon's structures --
     /// `interface_times.recycle_structure_ms` (decisions-log item 249;
     /// `gp.v1.RecycleStructureRow`). It commits whole or not at all
@@ -754,6 +782,7 @@ impl Row {
                 crate::holdfast::Press::Underwrite => i64::from(times.press_underwrite),
                 crate::holdfast::Press::Scan => i64::from(times.press_scan),
             },
+            Row::PressKey { page } => times.press_key_ms(*page).ok_or(PlanError::RowTooLong)?,
             Row::Settings {
                 fields, targets, ..
             } => {
@@ -783,7 +812,8 @@ impl Row {
             | Row::QueueStructure { .. }
             | Row::InstallRote { .. }
             | Row::RecycleStructure { .. }
-            | Row::Press { .. } => true,
+            | Row::Press { .. }
+            | Row::PressKey { .. } => true,
         }
     }
 
@@ -807,7 +837,8 @@ impl Row {
             | Row::QueueStructure { .. }
             | Row::InstallRote { .. }
             | Row::RecycleStructure { .. }
-            | Row::Press { .. } => 0,
+            | Row::Press { .. }
+            | Row::PressKey { .. } => 0,
         }
     }
 }
@@ -1629,6 +1660,14 @@ fn compile_tamper(
     })
 }
 
+/// A `press` row of kind `KEY`: its page is one of the lengths the rules table lists.
+fn compile_key(beats: u32, names: &Names<'_>) -> Result<Row, PlanError> {
+    crate::voice::PageLength::of_beats(beats)
+        .filter(|page| names.rules.radio().has_page(*page))
+        .map(|page| Row::PressKey { page })
+        .ok_or(PlanError::PageRefused { found: beats })
+}
+
 fn compile_row(
     row: &gp::v1::InterfaceRow,
     names: &Names<'_>,
@@ -1676,16 +1715,21 @@ fn compile_row(
         // Alone in its step it is a step of its own ([`compile_action`]).
         gp::v1::interface_row::Row::Tamper(_) => Err(PlanError::TamperNotAlone),
         gp::v1::interface_row::Row::Press(press) => {
+            let (found, given) = (press.page_beats, press.page_beats != 0);
             let press = match gp::v1::press_row::Kind::try_from(press.kind) {
                 Ok(gp::v1::press_row::Kind::Vouch) => crate::holdfast::Press::Vouch,
                 Ok(gp::v1::press_row::Kind::Commission) => crate::holdfast::Press::Commission,
                 Ok(gp::v1::press_row::Kind::Strike) => crate::holdfast::Press::Strike,
                 Ok(gp::v1::press_row::Kind::Underwrite) => crate::holdfast::Press::Underwrite,
                 Ok(gp::v1::press_row::Kind::Scan) => crate::holdfast::Press::Scan,
+                Ok(gp::v1::press_row::Kind::Key) => return compile_key(press.page_beats, names),
                 Ok(gp::v1::press_row::Kind::Unspecified) | Err(_) => {
                     return Err(PlanError::UnsetEnum("press.kind"));
                 }
             };
+            if given {
+                return Err(PlanError::PageRefused { found });
+            }
             Ok(Row::Press { press })
         }
         gp::v1::interface_row::Row::RecycleStructure(recycle) => {
@@ -3545,6 +3589,13 @@ pub enum PlanError {
     /// well, which would not be read (M6's `tamp0`). The verifier refuses it
     /// as E0530 at the seal.
     TamperMachineUnread,
+    /// A `press` row's `page_beats` that no page of this match has, or one beside a press
+    /// that issues no page (M8's `voice2a`). The verifier refuses it as E0533 at the
+    /// seal.
+    PageRefused {
+        /// What the playbook wrote.
+        found: u32,
+    },
     /// An Attack target's `enemy_commander.seat` past any seat a match can
     /// hold, a byte (S2's `atk`; the owner's answer of 2026-10-26), which the
     /// verifier refuses as E0419 at the seal.
@@ -3986,6 +4037,11 @@ impl core::fmt::Display for PlanError {
                 f,
                 "a `tamper` row strips the whole Stake and names one machine, which would not be \
                  read"
+            ),
+            PlanError::PageRefused { found } => write!(
+                f,
+                "a `press` row's `page_beats` of {found} is no length of a page, or stands beside \
+                 a press that issues none"
             ),
             PlanError::CommanderSeatOutOfRange { found } => write!(
                 f,

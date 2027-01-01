@@ -137,6 +137,10 @@ pub const ROW_PRESS_UNDERWRITE: &str =
 pub const ROW_PRESS_SCAN: &str = "scan it by hand, which takes longer for each machine stripped there: what was stripped is \
      mended and a doubt ends, and where nothing is found its benches keep their loose proof and \
      gain a countersign";
+/// `press` with `kind: KEY` (M8's `voice2a`; signals.md, section 4), before its page's beats.
+pub const ROW_PRESS_KEY: &str = "put it on the air by hand, with a fresh page of";
+/// What follows the page's beats.
+pub const ROW_PRESS_KEY_BEATS: &str = "beats, so it and its units have a set to speak with";
 /// A `press` row of no kind, which the verifier refuses.
 pub const ROW_PRESS_NOTHING: &str = "press its key-core for no kind the row names";
 /// `tamper` with `act: STRIP_MACHINE` (M6; study.md, section 3.5), before the

@@ -1136,6 +1136,15 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
     },
+    // M8's `voice2a`: a key press whose page is no length the rules table lists, or a
+    // page beside a press that issues none (`PlanError::PageRefused`). A question about
+    // the file and the rules table.
+    Entry {
+        code: "E0533",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until

@@ -43,6 +43,7 @@
 //! | Press a commission | `interface_times.press_commission_ms` |
 //! | Press a strike | `interface_times.press_strike_ms` |
 //! | Press an underwrite | `interface_times.press_underwrite_ms` |
+//! | Press the key of the air | `interface_times.press_key_ms`, and `press_key_beat_ms` more for each beat of the page |
 //! | Press a scan (M5) | `scan.base_ms` |
 //! | Strip one enemy machine (M6) | `tamper.strip_machine_ms` |
 //! | Strip an enemy's whole Stake (M6) | `tamper.strip_core_ms`, the longest of its three: the grade in force when the work starts decides, and the playbook cannot know it. [`least_interface_ms`] takes the shortest |
@@ -188,6 +189,8 @@ pub struct Rates {
     press_strike: Ms,
     press_underwrite: Ms,
     press_scan: Ms,
+    press_key: Ms,
+    press_key_beat: Ms,
     strip_machine: Ms,
     strip_stake: StripStake,
     switch_mandate: Ms,
@@ -253,6 +256,8 @@ impl Rates {
             // The rules door has read `scan.base_ms` already, as positive
             // whole ticks (`pharmakos_sim::study::StudyRows`).
             press_scan: rate("scan.base_ms", rules.study().scan_ms())?,
+            press_key: rate("interface_times.press_key_ms", times.press_key_ms)?,
+            press_key_beat: rate("interface_times.press_key_beat_ms", times.press_key_beat_ms)?,
             strip_machine: Ms::new(
                 tamper
                     .work(Act::StripMachine { at: [0; 3] }, Grade::Unkeyed)
@@ -437,6 +442,11 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
                     WideMs::of(rates.press_underwrite)
                 }
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Scan) => WideMs::of(rates.press_scan),
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Key) => WideMs::of(rates.press_key)
+                    .plus(WideMs::times(
+                        rates.press_key_beat,
+                        u64::from(press.page_beats),
+                    )),
                 Ok(
                     pharmakos_proto::gp::v1::press_row::Kind::Vouch
                     | pharmakos_proto::gp::v1::press_row::Kind::Unspecified,
@@ -871,9 +881,17 @@ mod tests {
         let rates = Rates::from_rules(&table).expect("the rates read");
         let press = |kind: pharmakos_proto::gp::v1::press_row::Kind| InterfaceRow {
             row: Some(interface_row::Row::Press(
-                pharmakos_proto::gp::v1::PressRow { kind: kind.into() },
+                pharmakos_proto::gp::v1::PressRow {
+                    kind: kind.into(),
+                    page_beats: if kind == Kind::Key { 32 } else { 0 },
+                },
             )),
         };
+        assert_eq!(
+            row_ms(&press(Kind::Key), &rates),
+            WideMs::of(Ms::new(3000 + 32 * 50)),
+            "a longer page is a longer press"
+        );
         assert_eq!(
             row_ms(&press(Kind::Vouch), &rates),
             WideMs::of(Ms::new(1000))

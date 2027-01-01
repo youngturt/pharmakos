@@ -23,10 +23,10 @@
       "beginner": "Picking among enemy beacons comes later. For now only an Attack beacon can pick one, the nearest your side knows of; any other selector picks among your own."
     }
   ],
-  "report_hash": "T4I1RHo7TQs=",
-  "rules_hash": "JoXlexI//Bg=",
+  "report_hash": "Zj8jBsgbtb8=",
+  "rules_hash": "SzgI1HNO6bI=",
   "plan_fingerprint": "Oniewc7VaRc=",
-  "verifier_version": "0.1.0-s4.25",
+  "verifier_version": "0.1.0-s4.26",
   "size_units": 1,
   "size_budget": 128
 }

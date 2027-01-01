@@ -41,10 +41,10 @@
       "beginner": "Some of what this playbook switches on will have no power and will sit idle."
     }
   ],
-  "report_hash": "XC4CQ6gp2/c=",
-  "rules_hash": "JoXlexI//Bg=",
+  "report_hash": "X0rL8Xi7bzI=",
+  "rules_hash": "SzgI1HNO6bI=",
   "plan_fingerprint": "u0cQSdEXZuA=",
-  "verifier_version": "0.1.0-s4.25",
+  "verifier_version": "0.1.0-s4.26",
   "size_units": 1,
   "size_budget": 128
 }

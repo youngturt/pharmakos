@@ -368,6 +368,18 @@ sphere a guard goes to look where guns were heard, under `WHILE_IN_REACH`. It is
 one base sphere, a PLACEHOLDER, the owner's at S4's stage demo. Only a Stake told
 to look reads it, so it moves `rules_hash` and no other chain.
 
+Revision 28 (M8, the first words; `docs/design/m8-plan-voices.md`, `voice2a`) adds
+`licences.radio_mast_beacons` 3, spec section 8's trigger for the Radio Mast's
+licence; `interface_times.press_key_ms` 3000, `press_key_beat_ms` 50 and
+`set_say_ms` 2500; and the `radio` block: `murmur_reach_voxels` 48,
+`shout_reach_voxels` 192, `beat_ms` 15 000, `page_beats` 16, 32 and 64,
+`items_a_call` 5, `unit_voice_room` 16, `group_voice_room` 64, `seat_voice_room`
+128 and `call_log_room` 128. A shout reaches no less far than a murmur; a beat is a
+whole number of ticks, ten at least; a page has one of the three lengths; a call
+says from one to five things; and a room holds at least one row. Each is a
+PLACEHOLDER, the owner's at S4's close. `rules_hash` moves, and by the licence so
+does the chain of any match in which a seat holds three Stakes at a settlement.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `looked_from_afar`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -546,6 +558,12 @@ so it is the first place the omission is visible.
 | `structures.radio_mast` 120/500/3, sight 8 | `signals.md` §3, spec §8 (revision 24) | **PLACEHOLDER** — tuning, owner, at S4's close. The Resonance Spire's own cost, HP and draw. A licensed building with no count limit, which carries nothing yet and which no seat can earn |
 | `structures.radio_mast.eye_height_voxels` / `top_height_voxels` 12 | `signals.md` §3 (revision 26) | **PLACEHOLDER** — owner, at S4's close. How high a Mast hears and looks from, and stands to be seen: a taller one has a clear line to more of the map. Measured on nothing |
 | `structures.radio_mast_build_ms` 60000 | `signals.md` §3, spec §8 (revision 24) | **PLACEHOLDER** — tuning, owner, at S4's close. How long a Radio Mast takes to go up while its beacon's fabricator works on it, the Resonance Spire's own |
+| `licences.radio_mast_beacons` 3 | spec §8 (revision 28) | **PLACEHOLDER** — owner, at S4's close. How many standing Stakes at a settlement, the core among them, earn the Radio Mast's licence. |
+| `interface_times.press_key_ms` 3000, `interface_times.press_key_beat_ms` 50 | `signals.md` §4 (revision 28) | **PLACEHOLDER** — owner, at S4's close. A key press, and what each beat of its page adds: 3.8 s for 16 beats, 4.6 s for 32 and 6.2 s for 64. |
+| `interface_times.set_say_ms` 2500 | `signals.md` §4 (revision 28) | **PLACEHOLDER** — owner, at S4's close. Writing what a Stake and its units may say by radio. |
+| `radio.murmur_reach_voxels` 48, `radio.shout_reach_voxels` 192 | `signals.md` §3 (revision 28) | **PLACEHOLDER** — owner, at S4's close. How far off a plain set hears each faintly, over open ground in quiet air: half as far it is clear, a quarter as far plain, and a Mast hears each from twice as far. |
+| `radio.beat_ms` 15000, `radio.page_beats` 16 / 32 / 64, `radio.items_a_call` 5 | `signals.md` §4 (revision 28) | **PLACEHOLDER** — owner, at S4's close. One beat; the lengths of a page; and the most things one call says. |
+| `radio.unit_voice_room` 16, `radio.group_voice_room` 64, `radio.seat_voice_room` 128, `radio.call_log_room` 128 | `sensing.md` §3.7 (revision 28) | **PLACEHOLDER** — owner, at S4's close. The rooms for voices heard, apart from the guns', and for the calls of one Push a seat's recap reads. |
 | `structures.mark_ms` 5000 | `holdfast.md` §§4, 6, 12 and 15, S4's plan step 4, item 267 (revision 13) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's mark lasts once its contact goes unmarked; loaded only as a positive whole number of ticks |
 | `materials.cable_depth_voxels` 2 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How deep a cable lies below the ground's top as it lies when the column is laid, so only removing the ground to that depth cuts it; 0 is refused at load |
 | `structures.mortar.idle_draw_kw` 1, `structures.sentry.idle_draw_kw` 1 | `study.md` §5, decisions-log items 299 (5) and 302 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What a charged gun draws while the rote it runs holds no card that fires: the recorders and the sensor stay warm and the gun does not. At most the kind's `draw_kw`; the autocannon and the core's gun run off the bore and hold none (revision 14) |

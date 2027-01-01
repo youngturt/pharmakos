@@ -78,6 +78,8 @@
 //! | [`build_hp_per_tick`](RulesTable::build_hp_per_tick) | `structures.build_hp_per_second` |
 //! | [`power`](RulesTable::power) | the `power` block and the `structures.*.draw_kw` rows ([`crate::power::PowerRules`]) |
 //! | [`resonance_vents`](RulesTable::resonance_vents) | `licences.resonance_vents` (S3's `lic`) |
+//! | [`radio_mast_beacons`](RulesTable::radio_mast_beacons) | `licences.radio_mast_beacons` (M8's `voice2a`) |
+//! | [`radio`](RulesTable::radio) | `radio.*` (M8's `voice2a`) |
 //! | [`cluster_shape`](RulesTable::cluster_shape) | `locomotion.hpa_cluster_voxels`, `pathing.long_run` and `pathing.smooth_lookahead` (S3's `lic`) |
 //! | [`grown_sphere_radius_voxels`](RulesTable::grown_sphere_radius_voxels) | `beacon.sphere_radius_voxels` plus `structures.resonance_spire_sphere_bonus_voxels` (S3's `lic`) |
 //! | [`spire_build_ticks`](RulesTable::spire_build_ticks) | `structures.resonance_spire_build_ms` (S3's `tune3`) |
@@ -276,6 +278,8 @@ pub struct RulesTable {
     tamper: crate::tamper::TamperRows,
     /// The `sensing` block (M7's `sense0`; [`crate::sight::rows::SensingRows`]).
     sensing: crate::sight::rows::SensingRows,
+    /// The `radio` block (M8's `voice2a`; [`crate::radio::RadioRows`]).
+    radio: crate::radio::RadioRows,
     /// The Attack mandate's rows, typed at load ([`crate::attack::AttackRows`];
     /// S2's `atk`).
     attack: crate::attack::AttackRows,
@@ -291,6 +295,9 @@ pub struct RulesTable {
     /// would award every seat the licence at its first settlement (decisions-log
     /// item 156).
     resonance_vents: NonZeroU32,
+    /// `licences.radio_mast_beacons`, typed at load (M8's `voice2a`): how many standing
+    /// Stakes earn a seat the Radio Mast's licence.
+    radio_mast_beacons: NonZeroU32,
     /// A beacon's sphere radius while a finished Resonance Spire stands on it,
     /// in whole voxels: `beacon.sphere_radius_voxels` plus
     /// `structures.resonance_spire_sphere_bonus_voxels` (S3's `lic`; E3,
@@ -1140,6 +1147,12 @@ impl RulesTable {
         &self.sensing
     }
 
+    /// The `radio` block (M8's `voice2a`; `radio.*`), typed at load.
+    #[must_use]
+    pub const fn radio(&self) -> &crate::radio::RadioRows {
+        &self.radio
+    }
+
     /// What tampering takes (M6; `tamper.*`).
     #[must_use]
     pub const fn tamper(&self) -> &crate::tamper::TamperRows {
@@ -1173,6 +1186,13 @@ impl RulesTable {
     #[must_use]
     pub const fn resonance_vents(&self) -> NonZeroU32 {
         self.resonance_vents
+    }
+
+    /// How many standing Stakes at a settlement earn the Radio Mast's licence
+    /// (`licences.radio_mast_beacons`; spec section 8). At least one.
+    #[must_use]
+    pub const fn radio_mast_beacons(&self) -> NonZeroU32 {
+        self.radio_mast_beacons
     }
 
     /// A beacon's sphere radius while a finished Resonance Spire stands on it,
@@ -1392,6 +1412,7 @@ impl RulesTable {
         let study = crate::study::StudyRows::read(message)?;
         let tamper = crate::tamper::TamperRows::read(message)?;
         let sensing = crate::sight::rows::SensingRows::read(message)?;
+        let radio = crate::radio::RadioRows::read(message)?;
         let attack = crate::attack::AttackRows::read(message)?;
         let grown_sphere_radius_voxels = grown_sphere_radius_of(message, sphere_radius_voxels)?;
         let picket_radius_voxels = picket_radius_of(message, grown_sphere_radius_voxels)?;
@@ -1409,6 +1430,7 @@ impl RulesTable {
         let sentry_challenge_ticks = sentry_challenge_ticks_of(message)?;
         let first_round = first_round_of(message)?;
         let resonance_vents = resonance_vents_of(message)?;
+        let radio_mast_beacons = radio_mast_beacons_of(message)?;
         let hpa_cluster_voxels = signed(
             "locomotion.hpa_cluster_voxels",
             locomotion.hpa_cluster_voxels,
@@ -1497,10 +1519,12 @@ impl RulesTable {
             study,
             tamper,
             sensing,
+            radio,
             attack,
             picket_radius_voxels,
             look_past_sphere_voxels,
             resonance_vents,
+            radio_mast_beacons,
             grown_sphere_radius_voxels,
             spire_build_ticks,
             sensor_spire,
@@ -1894,6 +1918,19 @@ fn resonance_vents_of(message: &gp::v1::RulesTable) -> Result<NonZeroU32, RulesE
     NonZeroU32::new(licences.resonance_vents).ok_or_else(|| RulesError::OutOfRange {
         field: "licences.resonance_vents".to_owned(),
         value: "0; a trigger of no vents awards every seat the licence at its first settlement"
+            .to_owned(),
+    })
+}
+
+/// `licences.radio_mast_beacons`, as [`resonance_vents_of`] reads its own: at least one.
+fn radio_mast_beacons_of(message: &gp::v1::RulesTable) -> Result<NonZeroU32, RulesError> {
+    let licences = message
+        .licences
+        .as_ref()
+        .ok_or(RulesError::MissingBlock("licences"))?;
+    NonZeroU32::new(licences.radio_mast_beacons).ok_or_else(|| RulesError::OutOfRange {
+        field: "licences.radio_mast_beacons".to_owned(),
+        value: "0; a trigger of no Stakes awards every seat the licence at its first settlement"
             .to_owned(),
     })
 }

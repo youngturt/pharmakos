@@ -833,10 +833,18 @@ message InstallRoteRow {
 //
 // Every kind of press shares this row. Slice 2 builds the vouch; slice 3
 // the commission and the strike; M4 the underwrite (surety); M5 the scan;
-// the oath arrives with a later stage, a value added at the end of `Kind`.
+// M8 the key of the air; the oath arrives with a later stage, a value added at
+// the end of `Kind`.
 message PressRow {
   // Which press. Required.
   Kind kind = 1;
+
+  // How many beats the fresh page of a KEY press has: one of the rules table's
+  // `radio.page_beats`. Required with KEY and refused with any other kind, whose
+  // press issues no page (`E0533`).
+  uint32 page_beats = 2;
+
+  // 3 is left for what a page does with a used beat, which M9 brings.
 
   enum Kind {
     KIND_UNSPECIFIED = 0;
@@ -902,6 +910,21 @@ message PressRow {
     // changes nothing. It never changes the grade. Finding a sleeper and
     // purging a seeded key-core are the next stage's (decisions-log item 336).
     SCAN = 5;
+
+    // The key of the air (M8's `voice2a`; docs/design/signals.md, section 4):
+    // the Keybearer puts the Stake on the air, with a fresh page of
+    // `page_beats` beats. From then on the Stake and the units homed to it have
+    // a set: they say what the Stake's say list names, and hear voices. It takes
+    // the rules table's `press_key_ms`, and `press_key_beat_ms` more for each
+    // beat of the page.
+    //
+    // Only a Stake on the seat's roll by a hand vouch and a commission joins the
+    // air: any other fails its step with the reason `not_commissioned`. And it
+    // joins within a Radio Mast's reach: where no lit Mast of the seat's would
+    // hear the Stake's shout clearly, the step fails with the reason `no_mast`,
+    // one word for a Mast that fell, went dark or was walled off. Pressed again,
+    // it issues a fresh page. A Stake struck from the roll goes off the air.
+    KEY = 6;
   }
 }
 

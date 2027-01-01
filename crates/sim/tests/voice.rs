@@ -16,8 +16,8 @@ use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Tick;
 use pharmakos_sim::sight::line::{self, End};
 use pharmakos_sim::voice::{
-    BEAT_TICKS, Beat, COVER_PART, Call, LINE_WORK, MURMUR, PAIR_WORK, PageLength, SHOUT, Share,
-    TICK_WORK, Turn, Waiting, held_over,
+    BEAT_TICKS, Beat, BeatTicks, COVER_PART, Call, LINE_WORK, MURMUR, PAIR_WORK, PageLength, SHOUT,
+    Share, TICK_WORK, Turn, Waiting, held_over,
 };
 
 /// A shout, in the voxels a [`Loudness`] is made from.
@@ -313,14 +313,17 @@ fn a_page_is_gone_through_from_its_start_again() {
         assert_eq!(u32::from(page.beats()), beats);
         for beat in (0..200).chain([u32::MAX.div_euclid(300)]) {
             for tick in [beat * 300, (beat * 300).saturating_add(299)] {
-                let running = Beat::at(Tick::new(tick));
+                let running = Beat::at(Tick::new(tick), BeatTicks::MEASURED);
                 assert_eq!(running.raw(), beat);
                 assert_eq!(u32::from(running.on(page).raw()), beat % beats);
             }
         }
     }
     // The longest Push, eight minutes, is one page of 32.
-    assert_eq!(Beat::at(Tick::new(8 * 60 * 20)).raw(), 32);
+    assert_eq!(
+        Beat::at(Tick::new(8 * 60 * 20), BeatTicks::MEASURED).raw(),
+        32
+    );
 }
 
 /// A small counter-based generator (`SplitMix64`), the same on every machine.
@@ -364,7 +367,7 @@ fn who_has_spoken_waits_for_who_has_not() {
     let turns_after = 100;
     // The beat turns on a tick that is a whole number of them.
     let first_tick = 2 * BEAT_TICKS - turns_after;
-    let running = |tick: u32| Beat::at(Tick::new(first_tick + tick));
+    let running = |tick: u32| Beat::at(Tick::new(first_tick + tick), BeatTicks::MEASURED);
     for seed in 0..8 {
         let mut waiting = sets(seed, 177);
         let mut since = vec![Tick::new(first_tick); waiting.len()];
@@ -373,7 +376,7 @@ fn who_has_spoken_waits_for_who_has_not() {
         for tick in 0..count + turns_after {
             let beat = running(tick);
             for ((set, since), spoke) in waiting.iter_mut().zip(&since).zip(&spoke) {
-                set.held_over = held_over(*since, *spoke, beat);
+                set.held_over = held_over(Beat::at(*since, BeatTicks::MEASURED), *spoke, beat);
             }
             let may: Vec<usize> = (0..waiting.len())
                 .filter(|n| spoke.get(*n) != Some(&Some(beat)))
@@ -400,8 +403,8 @@ fn who_has_spoken_waits_for_who_has_not() {
 /// one before it.
 #[test]
 fn held_over_is_what_the_burst_passed_over() {
-    let beat = |n: u32| Beat::at(Tick::new(n * BEAT_TICKS));
-    let since = |tick: u32| Tick::new(tick);
+    let beat = |n: u32| Beat::at(Tick::new(n * BEAT_TICKS), BeatTicks::MEASURED);
+    let since = |tick: u32| Beat::at(Tick::new(tick), BeatTicks::MEASURED);
     let running = beat(4);
     let begins = 4 * BEAT_TICKS;
     for (from, spoke, is) in [

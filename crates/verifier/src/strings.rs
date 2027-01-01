@@ -789,6 +789,13 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    names.",
     },
     Text {
+        code: "E0533",
+        message: "this press has `page_beats` {found}; {why}.",
+        beginner: "Putting a Stake on the air gives it a page of 16, 32 or 64 beats. Each \
+                   beat is used once, and a longer page takes longer to write. No other press \
+                   has a page.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -1943,6 +1950,15 @@ pub const TAMPER_AT_YOUR_OWN: &str = "this one is the seat's own";
 
 /// `E0529`'s `why` at a selector, which ranks the seat's own beacons.
 pub const TAMPER_AT_A_SELECTOR: &str = "a description picks one of the seat's own";
+
+/// `E0533`'s `why` at a key press (M8's `voice2a`).
+pub const PAGE_OF_NO_LENGTH: &str = "a fresh page has one of the lengths the rules list";
+
+/// `E0533`'s `why` at any other press.
+pub const PAGE_BESIDE_NO_KEY: &str = "only a `KEY` press issues a page";
+
+/// `E0533`'s Fix at any other press.
+pub const FIX_DROP_THE_PAGE: &str = "Leave the page out";
 
 /// `E0530`'s Fix: leave the machine out, for the whole Stake.
 pub const FIX_DROP_THE_MACHINE: &str = "Strip the whole Stake";

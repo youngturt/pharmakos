@@ -37,10 +37,10 @@
       "beginner": "Voices on the radio come later in the game. Ask about gunfire instead."
     }
   ],
-  "report_hash": "Zs43eJIilOw=",
-  "rules_hash": "JoXlexI//Bg=",
+  "report_hash": "hT0OYMunaUk=",
+  "rules_hash": "SzgI1HNO6bI=",
   "plan_fingerprint": "rmtSj+POa+A=",
-  "verifier_version": "0.1.0-s4.25",
+  "verifier_version": "0.1.0-s4.26",
   "size_units": 3,
   "size_budget": 128
 }

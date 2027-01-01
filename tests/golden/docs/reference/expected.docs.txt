@@ -62,7 +62,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-180 messages. A field's name is the one the canonical form writes, which is
+181 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -521,6 +521,7 @@ gp.v1.Playbook
 
 gp.v1.PressRow
   kind                         1   gp.v1.PressRow.Kind
+  page_beats                   2   uint32
 
 gp.v1.Program
   oneof: kind
@@ -593,6 +594,7 @@ gp.v1.RulesTable
   scan                         30  gp.v1.RulesTable.Scan
   tamper                       31  gp.v1.RulesTable.Tamper
   sensing                      32  gp.v1.RulesTable.Sensing
+  radio                        33  gp.v1.RulesTable.Radio
 
 gp.v1.RulesTable.Beacon
   sphere_radius_voxels         1   uint32
@@ -666,9 +668,13 @@ gp.v1.RulesTable.InterfaceTimes
   press_strike_ms              15  int32
   press_underwrite_ms          16  int32
   set_kin_tag_ms               17  int32
+  press_key_ms                 18  int32
+  press_key_beat_ms            19  int32
+  set_say_ms                   20  int32
 
 gp.v1.RulesTable.Licences
   resonance_vents              1   uint32
+  radio_mast_beacons           2   uint32
 
 gp.v1.RulesTable.Locomotion
   step_cost_cardinal           1   uint32
@@ -742,6 +748,17 @@ gp.v1.RulesTable.Power
   revive_margin_kw             6   uint32
   beacon_base_draw_kw          7   uint32
   reserved 8 to 15
+
+gp.v1.RulesTable.Radio
+  murmur_reach_voxels          1   uint32
+  shout_reach_voxels           2   uint32
+  beat_ms                      3   uint32
+  page_beats                   4   repeated uint32
+  items_a_call                 5   uint32
+  unit_voice_room              6   uint32
+  group_voice_room             7   uint32
+  seat_voice_room              8   uint32
+  call_log_room                9   uint32
 
 gp.v1.RulesTable.Scan
   base_ms                      1   uint32
@@ -1270,6 +1287,7 @@ gp.v1.PressRow.Kind
   STRIKE                           3
   UNDERWRITE                       4
   SCAN                             5
+  KEY                              6
 
 gp.v1.RulesTable.Match.FirstRound
   FIRST_ROUND_UNSPECIFIED          0
@@ -1312,7 +1330,7 @@ gp.v1.TamperRow.Act
 
 ## Diagnostics
 
-171 codes. A code is language-neutral, append-only and never
+172 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1784,6 +1802,10 @@ E0531  ERROR  settings and recycle  raised at: structure
 E0532  ERROR  settings and recycle  raised at: structure
   a card of a rote for `{id}` acts with `{act}` on `structure_in_sight`; an enemy structure in sight may only be marked.
   No gun fires on an enemy building or Stake because it sees one. A machine may mark it instead, and a mortar the mark reaches by cable shells the place it names.
+
+E0533  ERROR  settings and recycle  raised at: structure
+  this press has `page_beats` {found}; {why}.
+  Putting a Stake on the air gives it a page of 16, 32 or 64 beats. Each beat is used once, and a longer page takes longer to write. No other press has a page.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

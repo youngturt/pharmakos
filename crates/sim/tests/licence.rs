@@ -1450,3 +1450,57 @@ fn a_restore_refuses_more_warnings_than_a_match_can_make() {
     assert_eq!(table.rows().len(), 2, "a refused restore writes nothing");
     assert_eq!(table.unwarned(), &[lost(1)]);
 }
+
+/// Spec section 8: three standing Stakes at a settlement, the core among them, earn the
+/// Radio Mast's licence, once. Two do not, nor do a rival's three; a dark one counts, and
+/// one that fell does not.
+#[test]
+fn three_stakes_earn_the_mast() {
+    let mast = i64::from(i32::from(Licence::RadioMast));
+    for (stakes, dark, falls, earns) in [
+        (1, false, false, false),
+        (2, false, false, true),
+        (2, true, false, true),
+        (2, false, true, false),
+    ] {
+        let mut runner = Runner::new(world(2)).unwrap_or_else(|error| panic!("{error}"));
+        let [x, y, _] = at_of(runner.world(), core_of(runner.world(), SeatId::new(0)));
+        let (x, y) = (x.floor_voxels(), y.floor_voxels());
+        let raised: Vec<BeaconId> = (0..stakes)
+            .map(|n| stake(&mut runner, SeatId::new(0), [x + 30 + 12 * n, y + 30]))
+            .collect();
+        if dark {
+            runner.world_mut().set_dormant(raised[0], true);
+        }
+        if falls {
+            runner
+                .world_mut()
+                .request_damage(DamageOrder {
+                    target: DamageTarget::Beacon(raised[0]),
+                    amount: Damage::new(1_000_000).expect("a positive amount"),
+                    by: SeatId::new(1),
+                    source: None,
+                })
+                .expect("filed");
+        }
+        let mut feed = Vec::new();
+        play_segment(&mut runner, &mut feed);
+        play_segment(&mut runner, &mut feed);
+        let expected: &[(u8, i64)] = if earns { &[(0, mast)] } else { &[] };
+        let told: Vec<(u8, i64)> = awards(&feed)
+            .into_iter()
+            .filter(|(_, licence)| *licence == mast)
+            .collect();
+        assert_eq!(
+            told, expected,
+            "{stakes} Stakes beside the core, {dark} {falls}"
+        );
+        assert_eq!(
+            runner
+                .world()
+                .licences()
+                .holds(SeatId::new(0), Licence::RadioMast),
+            earns
+        );
+    }
+}

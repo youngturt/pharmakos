@@ -4361,6 +4361,9 @@
       "properties": {
         "kind": {
           "$ref": "#/$defs/PressRow.Kind"
+        },
+        "page_beats": {
+          "type": "integer"
         }
       }
     },
@@ -4373,7 +4376,8 @@
         "COMMISSION",
         "STRIKE",
         "UNDERWRITE",
-        "SCAN"
+        "SCAN",
+        "KEY"
       ]
     },
     "ProtectedAsset": {

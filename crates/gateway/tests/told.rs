@@ -3445,10 +3445,15 @@ fn an_award_is_told_no_sooner_than_the_loss_that_earned_it() {
     for (joined, falls, at_once) in cases {
         let mut ids = None;
         let (mut surface, scene) = cut_off_with(30_000, |world, scene| {
-            let place = out(world, FAR, -FAR);
-            let alone = world
-                .place_beacon_directly(ME, place, MandateKind::Build, PRIORITY_NORMAL)
-                .expect("room for a Stake");
+            // Only where it is to fall: three Stakes at the settlement earn the Radio
+            // Mast's licence, another award.
+            let alone = falls.iter().any(|lost| matches!(lost, Lost::Alone));
+            let alone = alone.then(|| {
+                let place = out(world, FAR, -FAR);
+                world
+                    .place_beacon_directly(ME, place, MandateKind::Build, PRIORITY_NORMAL)
+                    .expect("room for a Stake")
+            });
             let beside = out(world, POST, 4);
             let spire = world
                 .raise_structure(ME, scene.ours, StructureKind::ResonanceSpire, beside)
@@ -3479,7 +3484,7 @@ fn an_award_is_told_no_sooner_than_the_loss_that_earned_it() {
             let target = match lost {
                 Lost::Post => DamageTarget::Beacon(scene.ours),
                 Lost::Spire => DamageTarget::Structure(spire),
-                Lost::Alone => DamageTarget::Beacon(alone),
+                Lost::Alone => DamageTarget::Beacon(alone.expect("it was raised")),
             };
             let host = surface.host_mut().expect("a hosted match");
             host.file_damage(DamageOrder {

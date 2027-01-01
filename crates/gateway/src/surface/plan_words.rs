@@ -165,6 +165,11 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
         E::TamperMachineUnread => {
             "a `tamper` row strips the whole Stake and names one machine as well".into()
         }
+        E::PageRefused { found } => said!(
+            "a `press` row's `page_beats` of {} is no length of a page, or stands beside a press \
+             that issues none",
+            *found
+        ),
         E::AreaInsideOut => "an area's `min` exceeds its `max` in x or y".into(),
         E::RepairThresholdOutOfRange { found } => said!(
             "a `repair_threshold_pct` of {} is past 100 percent of a structure's hit points",

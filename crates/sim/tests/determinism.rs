@@ -921,9 +921,13 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // It moved from 99376d8d1a948e26 with revision 27 (M8's `ears4`):
     // `defend.look_past_sphere_voxels`, and the note. Only a guard told to look
     // reads it, so no chain moved for it.
+    // It moved from 2685e57b123ffc18 with revision 28 (M8's `voice2a`): the
+    // `radio` block, `licences.radio_mast_beacons`, the interface times of a key
+    // press and of what may be said, and the note. A chain moves for it only where a
+    // seat holds three Stakes at a settlement and is awarded the Mast.
     assert_eq!(
         hex(rules().rules_hash()),
-        "2685e57b123ffc18",
+        "4b3808d4734ee9b2",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }

@@ -1,0 +1,50 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0533",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/press/page_beats",
+      "message": "this press has `page_beats` 16; only a `KEY` press issues a page.",
+      "beginner": "Putting a Stake on the air gives it a page of 16, 32 or 64 beats. Each beat is used once, and a longer page takes longer to write. No other press has a page.",
+      "suggestions": [
+        {
+          "title": "Leave the page out",
+          "json_patch": "[{\"op\":\"remove\",\"path\":\"/declarative/route/0/interface/rows/0/press/page_beats\"}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    },
+    {
+      "code": "E0517",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/press",
+      "related_paths": [
+        "/declarative/route/0/interface/beacon/beacon_id"
+      ],
+      "message": "`b_01` has not been entered in the Ledger's books, so a vouch there fails; the Ledger enters every standing Stake at each settlement.",
+      "beginner": "A Stake can be vouched for only once the Ledger has entered it, at the end of a round. Vouch for this one in a later round."
+    }
+  ],
+  "report_hash": "rsHIOWUR8dQ=",
+  "rules_hash": "SzgI1HNO6bI=",
+  "plan_fingerprint": "sTL4qxf2iE0=",
+  "verifier_version": "0.1.0-s4.26",
+  "size_units": 2,
+  "size_budget": 128
+}
+

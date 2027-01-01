@@ -936,6 +936,14 @@
     "beginner": "No gun fires on an enemy building or Stake because it sees one. A machine may mark it instead, and a mortar the mark reaches by cable shells the place it names."
   },
   {
+    "code": "E0533",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "this press has `page_beats` {found}; {why}.",
+    "beginner": "Putting a Stake on the air gives it a page of 16, 32 or 64 beats. Each beat is used once, and a longer page takes longer to write. No other press has a page."
+  },
+  {
     "code": "W0501",
     "family": "settings and recycle",
     "severity": "WARNING",

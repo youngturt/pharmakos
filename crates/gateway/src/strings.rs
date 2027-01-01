@@ -1507,7 +1507,8 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
              reach"
         }
         StepFailure::NoBeaconRoom => "the seat has no room for another beacon",
-        StepFailure::NoMast => "a broadcast needs a Radio Mast",
+        StepFailure::NoMast => "no lit Radio Mast of yours hears that Stake",
+        StepFailure::NotCommissioned => "only a Stake on the roll joins the air",
         StepFailure::CommanderDead => "the commander died",
         StepFailure::FeatureLost => "the vent or seam it was bound to is gone",
         StepFailure::Unaffordable => "the treasury could not cover it",

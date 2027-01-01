@@ -902,15 +902,23 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.InstallRoteRow".into()
 ///
 /// Every kind of press shares this row. Slice 2 builds the vouch; slice 3
 /// the commission and the strike; M4 the underwrite (surety); M5 the scan;
-/// the oath arrives with a later stage, a value added at the end of `Kind`.
+/// M8 the key of the air; the oath arrives with a later stage, a value added at
+/// the end of `Kind`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PressRow {
     /// Which press. Required.
     #[prost(enumeration="press_row::Kind", tag="1")]
     pub kind: i32,
+    /// How many beats the fresh page of a KEY press has: one of the rules table's
+    /// `radio.page_beats`. Required with KEY and refused with any other kind, whose
+    /// press issues no page (`E0533`).
+    #[prost(uint32, tag="2")]
+    pub page_beats: u32,
 }
 /// Nested message and enum types in `PressRow`.
 pub mod press_row {
+    // 3 is left for what a page does with a used beat, which M9 brings.
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum Kind {
@@ -972,6 +980,20 @@ pub mod press_row {
         /// changes nothing. It never changes the grade. Finding a sleeper and
         /// purging a seeded key-core are the next stage's (decisions-log item 336).
         Scan = 5,
+        /// The key of the air (M8's `voice2a`; docs/design/signals.md, section 4):
+        /// the Keybearer puts the Stake on the air, with a fresh page of
+        /// `page_beats` beats. From then on the Stake and the units homed to it have
+        /// a set: they say what the Stake's say list names, and hear voices. It takes
+        /// the rules table's `press_key_ms`, and `press_key_beat_ms` more for each
+        /// beat of the page.
+        ///
+        /// Only a Stake on the seat's roll by a hand vouch and a commission joins the
+        /// air: any other fails its step with the reason `not_commissioned`. And it
+        /// joins within a Radio Mast's reach: where no lit Mast of the seat's would
+        /// hear the Stake's shout clearly, the step fails with the reason `no_mast`,
+        /// one word for a Mast that fell, went dark or was walled off. Pressed again,
+        /// it issues a fresh page. A Stake struck from the roll goes off the air.
+        Key = 6,
     }
     impl Kind {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -986,6 +1008,7 @@ pub mod press_row {
                 Self::Strike => "STRIKE",
                 Self::Underwrite => "UNDERWRITE",
                 Self::Scan => "SCAN",
+                Self::Key => "KEY",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -997,6 +1020,7 @@ pub mod press_row {
                 "STRIKE" => Some(Self::Strike),
                 "UNDERWRITE" => Some(Self::Underwrite),
                 "SCAN" => Some(Self::Scan),
+                "KEY" => Some(Self::Key),
                 _ => None,
             }
         }
@@ -4979,6 +5003,10 @@ pub struct RulesTable {
     /// M7's block (sensing; docs/design/sensing.md; decisions-log item 352).
     #[prost(message, optional, tag="32")]
     pub sensing: ::core::option::Option<rules_table::Sensing>,
+    /// The air: how loud a set speaks, its beats, and the rooms for what is heard
+    /// of it (M8's `voice2a`; docs/design/sensing.md, section 3.7).
+    #[prost(message, optional, tag="33")]
+    pub radio: ::core::option::Option<rules_table::Radio>,
 }
 /// Nested message and enum types in `RulesTable`.
 pub mod rules_table {
@@ -5293,6 +5321,29 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Broadphase"
         /// 1500
         #[prost(int32, tag="17")]
         pub set_kin_tag_ms: i32,
+        /// A key press (`kind: KEY`; M8's `voice2a`; docs/design/signals.md, section
+        /// 4): this, and `press_key_beat_ms` more for each beat of the page it
+        /// issues. "A longer page, a longer press."
+        ///
+        /// PLACEHOLDER: a key press, 3 s — owner, at S4's close.
+        ///
+        /// 3000
+        #[prost(int32, tag="18")]
+        pub press_key_ms: i32,
+        /// PLACEHOLDER: what each beat of a page adds to its press, 50 ms — owner, at S4's close.
+        ///
+        /// 50
+        #[prost(int32, tag="19")]
+        pub press_key_beat_ms: i32,
+        /// Writing what a Stake and its units may say by radio
+        /// (`InterfaceRow.set_say`): one setting of the Stake, priced as a settings
+        /// edit of a few fields is.
+        ///
+        /// PLACEHOLDER: writing what may be said, 2.5 s — owner, at S4's close.
+        ///
+        /// 2500
+        #[prost(int32, tag="20")]
+        pub set_say_ms: i32,
     }
 impl ::prost::Name for InterfaceTimes {
 const NAME: &'static str = "InterfaceTimes";
@@ -6608,6 +6659,15 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Pathing".in
         /// spec section 8: 2
         #[prost(uint32, tag="1")]
         pub resonance_vents: u32,
+        /// A seat earns the Radio Mast's licence when, at a settlement, it holds this
+        /// many Stakes that stand, its core among them (spec section 8; M8's
+        /// `voice2a`).
+        ///
+        /// PLACEHOLDER: the Stakes that earn a Mast, 3 — owner, at S4's close.
+        ///
+        /// 3
+        #[prost(uint32, tag="2")]
+        pub radio_mast_beacons: u32,
     }
 impl ::prost::Name for Licences {
 const NAME: &'static str = "Licences";
@@ -6949,6 +7009,82 @@ impl ::prost::Name for Sensing {
 const NAME: &'static str = "Sensing";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Sensing".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Sensing".into() }}
+    /// What a set may say and how far it carries (M8's `voice2a`;
+    /// docs/design/signals.md, sections 3 and 4). A reach is how far off a plain
+    /// set hears faintly, over open ground in quiet air: half as far it is clear,
+    /// a quarter as far plain, and half of each with ground between. A Mast hears
+    /// everything from twice as far.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Radio {
+        /// A murmur, for whoever is near: clear to a plain set at half of this.
+        ///
+        /// PLACEHOLDER: how far a murmur carries, faint at 48 voxels — owner, at S4's close.
+        ///
+        /// 48
+        #[prost(uint32, tag="1")]
+        pub murmur_reach_voxels: u32,
+        /// A shout, the loudest a set speaks: a round Mast hears it clearly from this
+        /// far. At least a murmur's.
+        ///
+        /// PLACEHOLDER: how far a shout carries, clear to a Mast at 192 voxels — owner, at S4's close.
+        ///
+        /// 192
+        #[prost(uint32, tag="2")]
+        pub shout_reach_voxels: u32,
+        /// One beat of a page. A set speaks at most once in it, and a voice is done
+        /// with at a beat old. A positive whole number of ticks.
+        ///
+        /// PLACEHOLDER: a beat, 15 s — owner, at S4's close.
+        ///
+        /// 15000
+        #[prost(uint32, tag="3")]
+        pub beat_ms: u32,
+        /// How many beats a page may have, ascending: each one of 16, 32 and 64.
+        ///
+        /// PLACEHOLDER: the lengths of a page — owner, at S4's close.
+        ///
+        /// 16, 32, 64
+        #[prost(uint32, repeated, tag="4")]
+        pub page_beats: ::prost::alloc::vec::Vec<u32>,
+        /// The most things one call says, from 1 to 5.
+        ///
+        /// PLACEHOLDER: the things one call says, 5 — owner, at S4's close.
+        ///
+        /// 5
+        #[prost(uint32, tag="5")]
+        pub items_a_call: u32,
+        /// The voices a unit, a group cut off from the core and a seat keep, apart
+        /// from the guns they heard. In a full room the one heard longest ago makes
+        /// way.
+        ///
+        /// PLACEHOLDER: a unit's room for voices, 16 — owner, at S4's close.
+        ///
+        /// 16
+        #[prost(uint32, tag="6")]
+        pub unit_voice_room: u32,
+        /// PLACEHOLDER: a group's room for voices, 64 — owner, at S4's close.
+        ///
+        /// 64
+        #[prost(uint32, tag="7")]
+        pub group_voice_room: u32,
+        /// PLACEHOLDER: a seat's room for voices, 128 — owner, at S4's close.
+        ///
+        /// 128
+        #[prost(uint32, tag="8")]
+        pub seat_voice_room: u32,
+        /// The calls of one Push a seat's log holds, for its recap. In a full log the
+        /// oldest makes way.
+        ///
+        /// PLACEHOLDER: the room of the call log, 128 — owner, at S4's close.
+        ///
+        /// 128
+        #[prost(uint32, tag="9")]
+        pub call_log_room: u32,
+    }
+impl ::prost::Name for Radio {
+const NAME: &'static str = "Radio";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Radio".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Radio".into() }}
 }
 impl ::prost::Name for RulesTable {
 const NAME: &'static str = "RulesTable";

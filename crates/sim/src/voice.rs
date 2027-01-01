@@ -18,22 +18,41 @@ use crate::math::fixed::Fx;
 use crate::math::quantity::Tick;
 use crate::sight::line::End;
 
-/// The loudness of a murmur, for whoever is near: clear to a plain set 24 voxels
-/// off.
-// PLACEHOLDER: a murmur's loudness, clear at 24 voxels between plain sets — owner, at S4's close
+/// The loudness of a murmur as it was measured with, clear to a plain set 24 voxels off.
+/// A match reads its rules table's ([`crate::radio::RadioRows::murmur`]), and a test
+/// holds the committed table to this.
 pub const MURMUR: Loudness = Loudness::reaching(48);
 
-/// How far off a plain set hears a shout faintly, in voxels, which is how far off a
-/// round Mast hears it clearly.
-// PLACEHOLDER: a shout's loudness, clear to a round Mast at 192 voxels — owner, at S4's close
+/// [`MURMUR`]'s like for a shout: how far off a plain set hears it faintly, in voxels,
+/// which is how far off a round Mast hears it clearly.
 const SHOUT_VOXELS: u16 = 192;
 
-/// The loudness of a shout, the loudest a set speaks.
+/// [`MURMUR`]'s like for a shout, the loudest a set speaks.
 pub const SHOUT: Loudness = Loudness::reaching(SHOUT_VOXELS);
 
-/// The ticks of one beat: 15 seconds.
-// PLACEHOLDER: a beat, 15 seconds — owner, at S4's close
+/// [`MURMUR`]'s like for the ticks of one beat: 15 seconds.
 pub const BEAT_TICKS: u32 = 300;
+
+/// How many ticks a beat has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct BeatTicks(NonZeroU32);
+
+impl BeatTicks {
+    /// [`BEAT_TICKS`].
+    pub const MEASURED: BeatTicks = BeatTicks(NonZeroU32::MIN.saturating_add(BEAT_TICKS - 1));
+
+    /// A beat of `ticks`.
+    #[must_use]
+    pub const fn of(ticks: NonZeroU32) -> BeatTicks {
+        BeatTicks(ticks)
+    }
+
+    /// The ticks.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0.get()
+    }
+}
 
 /// A call to one Mast.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -176,6 +195,21 @@ pub enum PageLength {
 }
 
 impl PageLength {
+    /// Every length, ascending.
+    pub const ALL: [PageLength; 3] = [
+        PageLength::Sixteen,
+        PageLength::ThirtyTwo,
+        PageLength::SixtyFour,
+    ];
+
+    /// The length of a page of `beats`, where there is one.
+    #[must_use]
+    pub fn of_beats(beats: u32) -> Option<PageLength> {
+        PageLength::ALL
+            .into_iter()
+            .find(|length| u32::from(length.beats()) == beats)
+    }
+
     /// The number of beats: a power of two, at most the bits of one word.
     #[must_use]
     pub const fn beats(self) -> u8 {
@@ -192,10 +226,10 @@ impl PageLength {
 pub struct Beat(u32);
 
 impl Beat {
-    /// The beat running on the match's `tick`.
+    /// The beat running on the match's `tick`, where a beat has `length` ticks.
     #[must_use]
-    pub const fn at(tick: Tick) -> Beat {
-        Beat(tick.raw().div_euclid(BEAT_TICKS))
+    pub const fn at(tick: Tick, length: BeatTicks) -> Beat {
+        Beat(tick.raw().div_euclid(length.get()))
     }
 
     /// Its number in the match.
@@ -245,13 +279,13 @@ pub struct Waiting {
 /// Whether a set goes before those that are not held over: it was waiting when the
 /// running beat began, and did not speak in the beat before.
 ///
-/// `since` is the tick from which it has had something to say, and `spoke` the beat it
+/// `since` is the beat from which it has had something to say, and `spoke` the beat it
 /// last spoke on. One that spoke in the beat before and at once had more to say is no
 /// one the burst passed over: it would go before sets that have not spoken at all.
 #[must_use]
-pub fn held_over(since: Tick, spoke: Option<Beat>, running: Beat) -> bool {
+pub fn held_over(since: Beat, spoke: Option<Beat>, running: Beat) -> bool {
     let before = running.0.checked_sub(1);
-    Beat::at(since) < running && spoke.map(Beat::raw) != before
+    since < running && spoke.map(Beat::raw) != before
 }
 
 /// A place in the order of one seat's sets, first to speak lowest.

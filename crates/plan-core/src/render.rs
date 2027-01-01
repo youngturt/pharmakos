@@ -1320,6 +1320,27 @@ fn row_item(row: &InterfaceRow, here: &str) -> (Text, bool) {
     (cat!(lead, clause), carries)
 }
 
+/// A press, by its kind (S4's slices 2 and 3, M4's surety). Plain words: the kind is the
+/// row.
+fn press_sentence(press: pharmakos_proto::gp::v1::PressRow) -> Text {
+    use pharmakos_proto::gp::v1::press_row::Kind;
+    match Kind::try_from(press.kind) {
+        Ok(Kind::Vouch) => cat!(s::ROW_PRESS_VOUCH),
+        Ok(Kind::Commission) => cat!(s::ROW_PRESS_COMMISSION),
+        Ok(Kind::Strike) => cat!(s::ROW_PRESS_STRIKE),
+        Ok(Kind::Underwrite) => cat!(s::ROW_PRESS_UNDERWRITE),
+        Ok(Kind::Scan) => cat!(s::ROW_PRESS_SCAN),
+        Ok(Kind::Key) => cat!(
+            s::ROW_PRESS_KEY,
+            " ",
+            press.page_beats.to_string(),
+            " ",
+            s::ROW_PRESS_KEY_BEATS
+        ),
+        Ok(Kind::Unspecified) | Err(_) => cat!(s::ROW_PRESS_NOTHING),
+    }
+}
+
 /// A row of a visit that carries no settings clause, as a sentence.
 fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
     match row.row.as_ref() {
@@ -1381,24 +1402,7 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
         Some(interface_row::Row::InstallRote(install)) => {
             install_words(install, &at(here, "install_rote"))
         }
-        // A press, by its kind (S4's slices 2 and 3, M4's surety). Plain
-        // words: the kind is the row.
-        Some(interface_row::Row::Press(press)) => {
-            match pharmakos_proto::gp::v1::press_row::Kind::try_from(press.kind) {
-                Ok(pharmakos_proto::gp::v1::press_row::Kind::Vouch) => cat!(s::ROW_PRESS_VOUCH),
-                Ok(pharmakos_proto::gp::v1::press_row::Kind::Commission) => {
-                    cat!(s::ROW_PRESS_COMMISSION)
-                }
-                Ok(pharmakos_proto::gp::v1::press_row::Kind::Strike) => cat!(s::ROW_PRESS_STRIKE),
-                Ok(pharmakos_proto::gp::v1::press_row::Kind::Underwrite) => {
-                    cat!(s::ROW_PRESS_UNDERWRITE)
-                }
-                Ok(pharmakos_proto::gp::v1::press_row::Kind::Scan) => cat!(s::ROW_PRESS_SCAN),
-                Ok(pharmakos_proto::gp::v1::press_row::Kind::Unspecified) | Err(_) => {
-                    cat!(s::ROW_PRESS_NOTHING)
-                }
-            }
-        }
+        Some(interface_row::Row::Press(press)) => press_sentence(*press),
         // An enemy's machine is named by its column, as a structure's recycle
         // names one (M6's `tamp0`).
         Some(interface_row::Row::Tamper(tamper)) => {

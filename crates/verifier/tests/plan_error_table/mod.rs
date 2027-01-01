@@ -86,6 +86,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::TamperNotAlone => ("TamperNotAlone", Row::Refused(&["E0528"])),
         PlanError::TamperNotEnemy => ("TamperNotEnemy", Row::Refused(&["E0529"])),
         PlanError::TamperMachineUnread => ("TamperMachineUnread", Row::Refused(&["E0530"])),
+        PlanError::PageRefused { .. } => ("PageRefused", Row::Refused(&["E0533"])),
         PlanError::CheckOffTheGun { .. } => ("CheckOffTheGun", Row::Refused(&["E0525"])),
         PlanError::MisusesAMark { .. } => ("MisusesAMark", Row::Refused(&["E0531"])),
         PlanError::ActsOnAStructure { .. } => ("ActsOnAStructure", Row::Refused(&["E0532"])),
@@ -132,7 +133,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
 /// How many variants `PlanError` has: `classify`'s arms. A variant added to
 /// the sim fails `classify` to compile; this count then fails the test until
 /// the variant has its text or its unreachable sample below.
-pub(crate) const VARIANTS: usize = 54;
+pub(crate) const VARIANTS: usize = 55;
 
 /// One instance of each unreachable variant, so its row is asserted.
 pub(crate) fn unreachable_samples() -> Vec<PlanError> {
@@ -239,6 +240,8 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0528_a_strip_beside_another_row",
         "e0529_a_strip_at_a_description",
         "e0530_a_whole_strip_naming_a_machine",
+        "e0533_a_key_with_a_page_of_no_length",
+        "e0533_a_page_beside_a_vouch",
         "e0531_a_card_that_fires_on_an_unconfirmed_contact",
         "e0531_a_card_that_marks_what_the_network_marked",
         "e0532_a_card_that_fires_on_a_structure_in_sight",
@@ -336,6 +339,7 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
         PlanError::TamperNotAlone,
         PlanError::TamperNotEnemy,
         PlanError::TamperMachineUnread,
+        PlanError::PageRefused { found: 0 },
         PlanError::CheckOffTheGun {
             machine: String::new(),
             check: "x",
@@ -432,6 +436,7 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::TamperNotAlone
         | PlanError::TamperNotEnemy
         | PlanError::TamperMachineUnread
+        | PlanError::PageRefused { .. }
         | PlanError::MisusesAMark { .. }
         | PlanError::ActsOnAStructure { .. }
         | PlanError::AreaInsideOut

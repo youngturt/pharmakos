@@ -556,8 +556,10 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// gunfire heard near a place (M8's `ears4`): `heard_near`, whose `VOICE` is refused
 /// (`E0032`) and which alone measures from the commander (`E0423`), and says of a window
 /// longer than a sound is kept that it reaches no farther (`W0725`). Its reports are
-/// not comparable with `0.1.0-s4.24`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.25";
+/// not comparable with `0.1.0-s4.24`'s. `0.1.0-s4.26` knows the key of the air (M8's
+/// `voice2a`): a press that puts a Stake on the air, priced by its page, whose length is
+/// one the rules list (`E0533`). Its reports are not comparable with `0.1.0-s4.25`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.26";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

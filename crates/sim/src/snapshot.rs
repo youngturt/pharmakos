@@ -3411,6 +3411,7 @@ impl Snapshot {
                     beacons: &beacons,
                     units: &units,
                     tick: Tick::new(self.tick),
+                    beat: world.rules().radio().beat,
                 },
             )
             .map_err(|refused| SnapshotError::OutOfRange(refused.0))?;
