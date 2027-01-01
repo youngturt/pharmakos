@@ -23,6 +23,7 @@ use pharmakos_sim::interpreter::{
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Tick};
+use pharmakos_sim::news::NewsKind;
 use pharmakos_sim::picture::{Look, Medium, Word};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::say::{EntryRow, ForWhom, SayColumns, SayEntry, SayList, Says, What, When};
@@ -606,6 +607,16 @@ impl Air {
         }
     }
 
+    /// Play until we have called.
+    fn till_a_call(&mut self) {
+        for _ in 0..12 {
+            if self.calls(OURS).is_empty() {
+                self.play(1);
+            }
+        }
+        assert_eq!(self.calls(OURS).len(), 1);
+    }
+
     /// Play on to the next beat's first tick.
     fn next_beat(&mut self) {
         self.play(BEAT_TICKS - self.now() % BEAT_TICKS);
@@ -809,22 +820,198 @@ fn its_report_is_unconfirmed() {
     assert!(matches!(look.word, Word::Confirmed), "{look:?}");
 }
 
-/// A raider of ours that knows an enemy only by radio does not fire on it, though it
-/// stands in range.
+/// A Mortar whose Stake knows an enemy only by radio does not fire on it, though it stands
+/// in range, nor does the raider that heard of it.
 #[test]
 fn nothing_fires_on_a_report() {
     let mut air = Air::new(&[What::EnemyNear]);
-    let enemy = air.stranger(UnitKind::Scout, 62);
-    let hp = |air: &Air| {
-        let (_, row) = air.held[2];
-        let _ = row;
-        let units = air.world().units();
-        units.hit_points()[units.row_of(air.held[2].0).unwrap().index()]
-    };
-    let whole = hp(&air);
-    air.play(60);
+    let (post, home) = (air.post, air.off(0, 0));
+    // Its scout is home, and sees no farther than 28. A raider in between hears for it,
+    // and sees 12.
+    air.held[0].1 = home;
+    let ear = air.unit(OURS, post, UnitKind::Raider, home);
+    air.held.push((ear, home));
+    air.play(8);
+    air.held[2].1 = air.off(24, 0);
+    air.held[1].1 = air.off(34, 0);
+    air.play(6);
+    let at = stand(air.world(), air.off(3, 0));
+    air.runner
+        .world_mut()
+        .raise_structure(OURS, post, StructureKind::Mortar, at)
+        .expect("room for a Mortar");
+    let enemy = air.stranger(UnitKind::Scout, 41);
+    for _ in 0..240 {
+        air.play(1);
+        let ours = |shot: &&pharmakos_sim::world::Shot| shot.seat == OURS;
+        assert_eq!(air.world().shots().iter().filter(ours).count(), 0);
+    }
     assert!(air.told(enemy).expect("told").is_by_radio());
-    assert_eq!(hp(&air), whole);
+}
+
+/// What a set told is not told again: an enemy that has gone is no news on the next beat.
+#[test]
+fn a_look_is_told_once() {
+    let mut air = Air::new(&[What::EnemyNear]);
+    air.stranger(UnitKind::Scout, 62);
+    air.till_a_call();
+    let far = column(air.world(), core_of(air.world(), THEIRS));
+    air.held[2].1 = far;
+    let calls = air.calls(OURS);
+    air.next_beat();
+    air.play(40);
+    assert_eq!(air.calls(OURS), calls);
+}
+
+/// A Stake that heard of an enemy by radio does not say so itself, whichever tick of a
+/// round it heard on.
+#[test]
+fn what_came_by_radio_is_not_passed_on() {
+    for phase in 0..10 {
+        let mut air = Air::telling(Says {
+            stake: at_once(&[What::EnemyNear]),
+            units: at_once(&[What::EnemyNear]),
+        });
+        air.next_beat();
+        air.play(phase);
+        let enemy = air.stranger(UnitKind::Scout, 62);
+        air.till_a_call();
+        let far = column(air.world(), core_of(air.world(), THEIRS));
+        air.held[2].1 = far;
+        air.play(11);
+        assert!(air.told(enemy).expect("told").is_by_radio());
+        air.next_beat();
+        air.play(40);
+        let who: Vec<u32> = air.calls(OURS).iter().map(|call| call.1).collect();
+        assert_eq!(who, [Air::raw(air.out)], "{phase} into a round");
+    }
+}
+
+/// Nor what a scout brought in on foot: a Stake says what its own machines see.
+#[test]
+fn what_was_brought_is_not_said() {
+    let mut air = Air::telling(by_the_stake(&[What::EnemyNear]));
+    let enemy = air.stranger(UnitKind::Scout, 62);
+    air.play(12);
+    let far = column(air.world(), core_of(air.world(), THEIRS));
+    air.held[2].1 = far;
+    air.play(12);
+    assert_eq!(air.told(enemy), None);
+    air.held[1].1 = air.off(0, 0);
+    air.play(12);
+    assert!(!air.told(enemy).expect("brought").is_by_radio());
+    air.next_beat();
+    air.play(40);
+    assert_eq!(air.calls(OURS), []);
+}
+
+/// A scout sees a cable cut that no machine at home does, and says so. Home takes the
+/// report: it is told that one came and that the call was its own, and not that a machine of
+/// its found the cut. The scout is still out.
+#[test]
+fn a_cut_cable_is_told_by_radio() {
+    let mut air = Air::telling(Says {
+        stake: SayList::SILENT,
+        units: at_once(&[What::CableCut]),
+    });
+    let other = another(&mut air, 90, Says::SILENT);
+    let (post, core) = (air.post, core_of(air.world(), OURS));
+    for (one, far) in [(core, post), (post, other)] {
+        assert!(air.runner.world_mut().lay_cable_directly(OURS, one, far));
+    }
+    (air.held[0].1, air.held[1].1) = (air.off(24, 0), air.off(47, 0));
+    air.next_beat();
+    air.events.clear();
+    let [x, y] = air.off(54, 0);
+    let cable: Vec<[i32; 3]> = (x - 1..=x + 1)
+        .flat_map(|x| (y - 9..=y + 9).flat_map(move |y| (0..64).map(move |z| [x, y, z])))
+        .filter(|at| {
+            let held = air.world().voxels().get(*at);
+            held.is_some_and(|held| held.cable_of().is_some())
+        })
+        .collect();
+    assert!(!cable.is_empty(), "the cable runs there");
+    for at in cable {
+        let edit = VoxelEdit::Set {
+            at,
+            material: Material::AIR,
+            by: None,
+        };
+        let world = air.runner.world_mut();
+        world.request_voxel_edit(edit).expect("filed");
+    }
+    air.play(40);
+    let calls = air.calls(OURS);
+    let seen = air.world().unit_news(air.out);
+    assert_eq!(calls.len(), 1, "{calls:?}, {seen:?}, {:?}", air.events);
+    assert_eq!(calls[0].1, Air::raw(air.out));
+    let news = air.world().beacon_news(post);
+    let cut = news.iter().find(|news| news.kind == NewsKind::CableCut);
+    assert_eq!(cut.expect("told").medium, Medium::Radio);
+    let told = |kind| {
+        let ours = |event: &&Event| event.seat == Some(OURS) && event.kind == kind;
+        air.events.iter().filter(ours).count()
+    };
+    assert_eq!(told(EventKind::ReportTaken), 1);
+    assert_eq!(told(EventKind::OwnCallKnown), 1);
+    assert_eq!(told(EventKind::CutFound), 0);
+}
+
+/// A scout that sees our commander within an armed enemy's reach says so, and not where the
+/// enemy's gun falls short.
+#[test]
+fn a_hunted_commander_is_told_by_radio() {
+    for (off, hunted) in [(3, true), (9, false)] {
+        let mut air = Air::new(&[What::CommanderHunted]);
+        let world = air.world();
+        let commander = world.commander_of(OURS).expect("a commander");
+        let at = air.off(OUT + 12, 0);
+        air.held.push((commander, at));
+        air.play(8);
+        assert_eq!(air.calls(OURS), []);
+        air.stranger(UnitKind::Raider, OUT + 12 + off);
+        air.play(8);
+        let who: Vec<u32> = air.calls(OURS).iter().map(|call| call.1).collect();
+        let says = [Air::raw(air.out)];
+        assert_eq!(who, if hunted { &says[..] } else { &[] }, "{off} off");
+    }
+}
+
+/// A Stake with nothing but what it tells at home takes nobody's turn.
+#[test]
+fn what_is_told_at_home_holds_up_no_call() {
+    let mut air = Air::telling(Says {
+        stake: listing(&[(What::UnderAttack, When::OnlyAtHome)]),
+        units: at_once(&[What::UnderAttack]),
+    });
+    let (post, out) = (air.post, air.out);
+    for beat in 1..=6 {
+        air.next_beat();
+        air.play(20);
+        air.hit(DamageTarget::Beacon(post), 1);
+        air.hit(DamageTarget::Unit(out), 1);
+        air.play(3);
+        assert_eq!(air.calls(OURS).len(), beat, "at once, on every beat");
+    }
+}
+
+/// Of a cut-off group it is always the lowest id that speaks, whoever's turn a beat's
+/// starting square would make it.
+#[test]
+fn the_lowest_id_speaks_for_its_group_on_every_beat() {
+    let mut air = Air::telling(by_the_stake(&[What::UnderAttack]));
+    // In a square before the post's, whose turn comes first from nearly every start.
+    let other = another(&mut air, -40, by_the_stake(&[What::UnderAttack]));
+    let post = air.post;
+    assert!(air.runner.world_mut().lay_cable_directly(OURS, post, other));
+    air.play(12);
+    for _ in 0..8 {
+        air.next_beat();
+        air.hit(DamageTarget::Beacon(other), 1);
+        air.play(12);
+    }
+    let who: Vec<u32> = air.calls(OURS).iter().map(|call| call.1).collect();
+    assert_eq!(who, [AssetId::of_beacon(post).unwrap().raw(); 8]);
 }
 
 /// Nobody speaks until a list says so, whatever it sees.
@@ -1731,4 +1918,72 @@ fn a_save_no_run_writes_is_refused() {
         let refused = save.restore_into(&mut loaded);
         assert_eq!(refused, Err(SnapshotError::OutOfRange(word)), "{at}");
     }
+}
+
+/// What a run could as well have written, one column changed at a time.
+static CHANGES: &[Spoil] = &[
+    ("an item's subject", |it| it.board[0].items[0].1 += 1),
+    ("an item's place", |it| it.board[0].items[0].4[0] += 1),
+    ("an item's tick", |it| it.board[0].items[0].5 -= 1),
+    ("how loud", |it| it.board[0].loudness += 1),
+    ("who knows it", |it| it.board[0].known[0] ^= 1),
+    ("how far a listener is", |it| it.listeners[0].0 -= 1),
+    ("a Stake's since", |it| it.stake_since = vec![(0, 1)]),
+    ("when a unit left", |it| it.parted[0].1 -= 1),
+    ("a target gone", |it| {
+        it.stake_gone.push((0, 1, [1 << 16; 3], 1, 1));
+    }),
+    ("a count's calls", |it| it.counts[0].2 += 1),
+    ("a count's carried", |it| it.counts[0].4 += 1),
+    ("a log's tick", |it| it.log[0].1 -= 1),
+    ("a log's reach", |it| it.log[0].6 += 1),
+    ("a log's telling", |it| {
+        it.log[0].7 = Some((it.log[0].1, None));
+    }),
+];
+
+/// Two worlds that differ in any one column of the air differ in their hash.
+#[test]
+fn every_column_of_the_air_is_hashed() {
+    let mut air = Air::telling(Says {
+        stake: at_once(&[What::UnderAttack]),
+        units: at_once(&[What::UnderAttack]),
+    });
+    let (post, out) = (air.post, air.out);
+    let speaker = air.speaking_stranger(OUT);
+    air.next_beat();
+    air.hit_by(OURS, DamageTarget::Unit(speaker));
+    air.play(14);
+    air.hit(DamageTarget::Beacon(post), 1);
+    air.hit(DamageTarget::Unit(out), 1);
+    while air.save().voices.board.is_empty() {
+        air.play(1);
+    }
+    let save = air.save();
+    let whole = air.world().state_hash();
+    let mut loaded = world_of(600_000);
+    for (named, change) in CHANGES {
+        let mut other = save.clone();
+        change(&mut other.voices);
+        assert_eq!(other.restore_into(&mut loaded), Ok(()), "{named}");
+        assert_ne!(loaded.state_hash(), whole, "{named}");
+    }
+    // No more beats than calls, so the beats are changed beside one more call.
+    let hash_of = |beats: u32| {
+        let mut other = save.clone();
+        other.voices.counts[0].2 += 1;
+        other.voices.counts[0].3 += beats;
+        let mut loaded = world_of(600_000);
+        assert_eq!(other.restore_into(&mut loaded), Ok(()));
+        loaded.state_hash()
+    };
+    assert_ne!(hash_of(0), hash_of(1), "a count's beats");
+    // And of a voice heard: what of it was looked at.
+    let mut other = save.clone();
+    let heard = other.ears.groups.iter_mut().flat_map(|group| &mut group.2);
+    let mut voices = heard.filter(|row| row.2 != SoundKind::Gunfire.id());
+    let row = voices.next().expect("a voice was heard");
+    row.10 = row.4;
+    assert_eq!(other.restore_into(&mut loaded), Ok(()));
+    assert_ne!(loaded.state_hash(), whole, "what was looked at");
 }

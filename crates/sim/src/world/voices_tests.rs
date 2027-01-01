@@ -52,6 +52,9 @@ fn world() -> World {
         power.core_surplus_kw = 1_000;
         power.map_ceiling_kw = 10_000;
     }
+    if let Some(radio) = message.radio.as_mut() {
+        radio.unit_voice_room = 20;
+    }
     World::new(&WorldConfig {
         match_seed: 0x00F1_2E00_0B0E_0001,
         seats: 2,
@@ -513,6 +516,27 @@ fn a_mast_found_while_a_call_waits_is_counted_as_then_known() {
     assert_eq!(usize::try_from(carried(&scene)), Ok(calls));
 }
 
+/// A Mast out of a call's reach is no answer for the next.
+#[test]
+fn a_mast_out_of_reach_does_not_end_the_count() {
+    for near in [false, true] {
+        let mut scene = Scene::new();
+        SHARE.set(Some(0));
+        scene.burst(0);
+        scene.play(20);
+        let calls = scene.world().voices().waiting_of(0).len();
+        a_mast(&mut scene, 190, 0);
+        if near {
+            a_mast(&mut scene, 60, 10);
+        }
+        let world = scene.runner.world_mut();
+        world.know_buildings_directly(SEATS[0]);
+        world.finish_the_air_page();
+        let counted = if near { calls } else { 0 };
+        assert_eq!(usize::try_from(carried(&scene)), Ok(counted));
+    }
+}
+
 /// The Mast a count goes on from may be struck off the list meanwhile: the next is asked
 /// about all the same.
 #[test]
@@ -677,6 +701,11 @@ fn a_busy_air_pushes_no_gunfire_out() {
         handed: false,
         announced: false,
     };
+    // Two rooms of two lengths.
+    assert_ne!(
+        world.rules.radio().unit_room,
+        world.rules.sensing().unit_ear_room
+    );
     world.write_heard(holder, heard(1, SoundKind::Gunfire), true);
     for noise in 2..200 {
         world.write_heard(holder, heard(noise, SoundKind::Scout), true);
@@ -688,4 +717,23 @@ fn a_busy_air_pushes_no_gunfire_out() {
         voices,
         crate::math::index::row(world.rules.radio().unit_room.get())
     );
+}
+
+/// A raider that finds its target gone on tick after tick was told so once, on the first.
+#[test]
+fn a_target_is_told_gone_once() {
+    let mut scene = Scene::new();
+    let unit = scene.crowds[0][0];
+    let gone = |scene: &mut Scene| {
+        let world = scene.runner.world_mut();
+        let row = world.units.row_of(unit);
+        let row = row.unwrap_or_else(|_| panic!("a row")).index();
+        let at = world.standing_point([40, 40, 0]);
+        world.a_target_is_gone(row, 5, at);
+        scene.voices().unit_gone
+    };
+    let first = gone(&mut scene);
+    assert_eq!(first.len(), 1);
+    scene.play(3);
+    assert_eq!(gone(&mut scene), first);
 }

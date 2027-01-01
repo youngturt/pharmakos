@@ -603,8 +603,12 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 - **Acceptance** (`crates/sim/tests/voices.rs`, new; `licence.rs`, `list_rooms.rs`):
   - `a_scout_tells_a_forward_stake_without_walking_in`; `its_report_is_unconfirmed`;
     `nothing_fires_on_a_report`; `the_medium_outlives_every_merge_cut_and_join`;
+  - `a_cut_cable_is_told_by_radio`, `a_hunted_commander_is_told_by_radio`, and a target gone in
+    `a_force_that_finds_its_stake_gone_strikes_it_off` (`attack.rs`); `a_look_is_told_once`;
+    `what_came_by_radio_is_not_passed_on`; `what_was_brought_is_not_said`; `what_is_told_at_home_holds_up_no_call`;
   - `silence_is_the_default`; `a_cabled_stake_says_nothing`; `a_dark_stake_says_and_hears_nothing`;
     `one_stake_speaks_for_a_cut_off_group`;
+    `the_lowest_id_speaks_for_its_group_on_every_beat`;
   - `a_word_goes_on_the_running_beat_if_it_is_fresh`; `a_used_beat_waits_for_the_next_fresh_one`;
     `a_spent_page_is_mute`; `two_on_one_beat_and_the_first_is_read`; `keying_a_stake_again_deafens_nobody`;
   - `one_call_a_seat_a_tick`; `the_whole_burst_is_said_within_ten_seconds`, where no seat's burst delays another's
@@ -624,13 +628,14 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
     cable cut and joined during the wait;
   - `a_mast_found_while_a_call_waits_is_counted_as_then_known`;
     which also holds that waiting counts are finished before the recap;
-    `an_enemy_mast_struck_from_the_list_skips_no_other`;
+    `an_enemy_mast_struck_from_the_list_skips_no_other`; `a_mast_out_of_reach_does_not_end_the_count`;
   - `who_spoke_changes_nothing`: the speakers' seats swapped between two enemies, and then the speakers' rows,
     and the listener's rows and feed are byte-identical;
   - `the_true_sender_is_read_by_no_rule`; `an_own_voice_is_dropped_by_the_marks_of_its_square_and_tick`;
     `an_own_voice_out_of_touch_has_no_label`;
   - `a_strangers_voice_is_only_heard`, with no kind where it is faint; `a_voice_has_no_disc`; `a_busy_air_pushes_no_gunfire_out`;
     `three_stakes_earn_the_mast`; `a_save_no_run_writes_is_refused`, each refusal; `every_save_of_a_busy_air_loads`;
+    `every_column_of_the_air_is_hashed`;
     `voices_allocate_nothing`; the bar.
 - **Measured** (`tests/air.rs`, `the_real_voice_figures`, by hand): three seats with 96 raiders and 12 Stakes each, all
   keyed, all hit on one tick, on generated ground. The same match with the lists empty is taken away, so the board,

@@ -26,6 +26,7 @@ use pharmakos_sim::attack::{
 };
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::events::{Event, EventKind};
+use pharmakos_sim::holdfast::Press;
 use pharmakos_sim::interpreter::{Action, Plan, Row};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::{Fx, Sq};
@@ -3831,7 +3832,7 @@ fn a_force_that_finds_its_stake_gone_strikes_it_off() {
             ..raid(Aim::NearestKnownBeacon, 1)
         },
     );
-    unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
+    let raider = unit(&mut fixture, seat(0), post, UnitKind::Raider, here);
     // Seat 1's Stake out of the force's sight (raiders see 12 voxels) and
     // past the post's reach (its sphere and picket ring, 30 voxels), seen by
     // a scout of seat 0's beside it, which brings the news to the post.
@@ -3840,6 +3841,7 @@ fn a_force_that_finds_its_stake_gone_strikes_it_off() {
     let home = core(&fixture, seat(0));
     let scout_at = ground(&fixture, gone_at, -6, 0);
     let scout = unit(&mut fixture, seat(0), home, UnitKind::Scout, scout_at);
+    may_say_a_target_is_gone(&mut fixture, post);
     let mut runner = pushing(fixture);
     let mut log = Vec::new();
     bring_news(&mut runner, scout, post, &mut log);
@@ -3895,6 +3897,34 @@ fn a_force_that_finds_its_stake_gone_strikes_it_off() {
         runner.world().attack_counts().launch_without_known_beacon > held_before,
         "the second wave waits, counted, for a Stake the post knows of"
     );
+    // By radio the raider says so where it stands, and its Stake once it is told: each once.
+    let calls = runner.world().voices().log_of(0);
+    let who: Vec<u32> = calls.iter().map(|call| call.claimed.asset).collect();
+    let post = AssetId::of_beacon(post).unwrap().raw();
+    assert_eq!(who, [AssetId::of_unit(raider).unwrap().raw(), post]);
+}
+
+/// `stake` on the air, it and its units told to say that a target is gone.
+fn may_say_a_target_is_gone(world: &mut World, stake: BeaconId) {
+    use pharmakos_sim::say::{ForWhom, SayEntry, SayList, Says, What, When};
+    let mut list = SayList::SILENT;
+    let entry = SayEntry {
+        what: What::TargetGone,
+        for_whom: ForWhom::Murmur,
+        when: When::AtOnce,
+    };
+    assert_eq!(list.add(entry), Ok(()));
+    for press in [Press::Vouch, Press::Commission] {
+        assert!(world.press_directly(stake, press));
+    }
+    world
+        .put_on_the_air(stake, pharmakos_sim::voice::PageLength::Sixteen)
+        .expect("on the air");
+    let says = Says {
+        stake: list,
+        units: list,
+    };
+    world.set_say_directly(stake, says).expect("its lists");
 }
 
 /// Only a member whose own eyes see the place strikes the Stake off (M7's

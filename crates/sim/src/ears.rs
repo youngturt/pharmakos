@@ -2695,6 +2695,12 @@ mod tests {
                 (4_010, false),
             ] {
                 assert_eq!(own.accounts_for(&heard(1, at)), ours, "heard at {at}");
+                // A voice from the same square is no gun's.
+                let voice = Heard {
+                    made_by: SoundKind::Scout,
+                    ..heard(1, at)
+                };
+                assert!(!own.accounts_for(&voice), "said at {at}");
             }
         }
     }
