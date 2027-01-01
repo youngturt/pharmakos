@@ -1,0 +1,54 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0210",
+      "severity": "ERROR",
+      "path": "/declarative/handlers/0/when/heard_near/freshness/known_within_ms",
+      "message": "`known_within_ms` is 30000 ms, and a freshness of VISIBLE_NOW (\"heard just now\") reads no window; only KNOWN_WITHIN reads one.",
+      "beginner": "What is so this moment takes no time window. Leave the window out, or ask about what was seen or heard within it.",
+      "suggestions": [
+        {
+          "title": "Leave the window out",
+          "json_patch": "[{\"op\":\"remove\",\"path\":\"/declarative/handlers/0/when/heard_near/freshness/known_within_ms\"}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/handlers/0/body/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/handlers/0/body/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    }
+  ],
+  "report_hash": "GTopwEirHhY=",
+  "rules_hash": "JoXlexI//Bg=",
+  "plan_fingerprint": "rJ/A8Sa+jq4=",
+  "verifier_version": "0.1.0-s4.25",
+  "size_units": 3,
+  "size_budget": 128
+}
+

@@ -69,6 +69,7 @@ and the host's `plan_sealed` are not decisions and are not on that clock.
 | `enemy_units_near` | seat 1's commander carried into the core's sphere at tick 40 and out at tick 120: `VISIBLE_NOW` holds at the next decision, a 2 s `KNOWN_WITHIN` goes stale 2 s after it left, and the largest radius and window the wire holds still count exactly one |
 | `enemy_beacon_known` | no enemy beacon known in the first minute (started), one seen from seat 0's commander carried to seat 1's core at tick 40, and the memory going stale 2 s after it came home at tick 120 |
 | `enemy_structure_near` | seat 1's Generator inside the core's sphere: a `generator` (skipped), a `mortar` (started), any kind near a far voxel (started) and any kind near `safest` (skipped) |
+| `heard_near` | M8's `ears4`: a raider of seat 1's fires from tick 40 to 80, out of every eye of seat 0's: `VISIBLE_NOW` holds once a holder has listened; gunfire that surely came from within 24 voxels of the commander (started: it did not); quiet 2 s after the last shot heard; and the largest radius and window (skipped) |
 
 The eight S3 cases put in the world what their predicate reads before the Push
 (`setup()`) or during it (`stage()`), as `reflex`'s `script()` does: a seat 0

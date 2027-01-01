@@ -62,7 +62,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-179 messages. A field's name is the one the canonical form writes, which is
+180 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -232,6 +232,7 @@ gp.v1.Condition
   enemy_units_near             60  gp.v1.EnemyUnitsNear
   enemy_beacon_known           61  gp.v1.EnemyBeaconKnown
   enemy_structure_near         62  gp.v1.EnemyStructureNear
+  heard_near                   63  gp.v1.HeardNear
   treasury                     70  gp.v1.Treasury
   kw_headroom                  71  gp.v1.KwHeadroom
   kw_supply                    72  gp.v1.KwSupply
@@ -243,7 +244,7 @@ gp.v1.Condition
   reserved 31 to 39
   reserved 46 to 49
   reserved 50 to 59
-  reserved 63 to 69
+  reserved 64 to 69
   reserved 74 to 79
   reserved 80 to 89
   reserved 92 to 99
@@ -263,15 +264,16 @@ gp.v1.Declarative
   options                      3   gp.v1.Options
 
 gp.v1.DefendSettings
-  oneof: _picket_scouts
+  oneof: _picket_scouts, _look_at_gunfire
   protect                      1   repeated gp.v1.ProtectedAsset
   engagement_radius_pct        2   uint32
   pursue                       3   gp.v1.DefendSettings.Pursue
   picket_scouts                4   uint32
+  look_at_gunfire              7   bool
   clear_protect                16  bool
   reserved 5
   reserved 6
-  reserved 7 to 15
+  reserved 8 to 15
   reserved auto_fortify, unit_mix
 
 gp.v1.Doctrine
@@ -345,6 +347,12 @@ gp.v1.Handler
   resume_at_label              7   string
   note                         8   string
 
+gp.v1.HeardNear
+  near                         1   gp.v1.NearPlace
+  radius_voxels                2   uint32
+  freshness                    3   gp.v1.Freshness
+  sound                        4   gp.v1.HeardNear.Sound
+
 gp.v1.HoldFire
 
 gp.v1.HoldStep
@@ -411,6 +419,7 @@ gp.v1.Location
   on                           10  gp.v1.FeatureRef
   covering                     11  gp.v1.FeatureRef
   toward                       12  gp.v1.Toward
+  reserved 4
   reserved 13 to 49
 
 gp.v1.Mandate
@@ -472,6 +481,7 @@ gp.v1.NearPlace
   voxel                        1   gp.v1.Voxel
   beacon_anchor                2   gp.v1.BeaconRef
   safest                       3   gp.v1.Safest
+  my_commander                 4   gp.v1.MyCommander
   reserved 10 to 49
 
 gp.v1.Nearest
@@ -621,6 +631,7 @@ gp.v1.RulesTable.Commander
 
 gp.v1.RulesTable.Defend
   picket_radius_voxels         1   uint32
+  look_past_sphere_voxels      2   uint32
 
 gp.v1.RulesTable.Economy
   bmi_dollars                  1   uint32
@@ -1081,7 +1092,7 @@ gp.v1.Weakest
 
 ## The enumerations (gp.v1)
 
-34 of them. JSON spells an enum by value name.
+35 of them. JSON spells an enum by value name.
 
 
 gp.v1.AttackSettings.AfterAction
@@ -1179,6 +1190,11 @@ gp.v1.Handler.Resume
   SKIP_STEP                        2
   JUMP_FORWARD                     3
   END_ROUTE                        4
+
+gp.v1.HeardNear.Sound
+  SOUND_UNSPECIFIED                0
+  GUNFIRE                          1
+  VOICE                            2
 
 gp.v1.IntCompare.Op
   OP_UNSPECIFIED                   0
@@ -1296,7 +1312,7 @@ gp.v1.TamperRow.Act
 
 ## Diagnostics
 
-168 codes. A code is language-neutral, append-only and never
+171 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1425,6 +1441,10 @@ E0031  ERROR  decode and version  raised at: none at the skeleton (retired by S4
   an `install_rote` row had no effect in the build that wrote this report, which had no Sentry yet; it was refused rather than ignored.
   Installing a rote on a tower came later in the game. Nothing you wrote was dropped.
 
+E0032  ERROR  decode and version  raised at: structure
+  `heard_near` asks after a VOICE, and no voice can be heard in this build; GUNFIRE is the only sound it can ask after.
+  Voices on the radio come later in the game. Ask about gunfire instead.
+
 E0101  ERROR  limits and required blocks  raised at: structure
   {what} is required and is missing.
   A part that every playbook must have is not here.
@@ -1519,11 +1539,11 @@ E0208  ERROR  conditions  raised at: resolve
 
 E0209  ERROR  conditions  raised at: structure
   an enemy predicate must declare its freshness.
-  Say how recently you must have seen the thing you are asking about.
+  Say how recently you must have seen or heard the thing you are asking about.
 
 E0210  ERROR  conditions  raised at: structure
-  `known_within_ms` is {found} ms, and a freshness of VISIBLE_NOW reads no window; only KNOWN_WITHIN reads one.
-  "Visible now" asks about what your side sees this moment, so it takes no time window. Leave the window out, or ask about what was seen within it.
+  `known_within_ms` is {found} ms, and a freshness of VISIBLE_NOW ({now}) reads no window; only KNOWN_WITHIN reads one.
+  What is so this moment takes no time window. Leave the window out, or ask about what was seen or heard within it.
 
 E0301  ERROR  control flow  raised at: semantics
   `{label}` is at or before this step; a jump only ever goes forward.
@@ -1632,6 +1652,10 @@ E0421  ERROR  references and placement  raised at: semantics
 E0422  WARNING  references and placement  raised at: semantics
   {what} on column {x}, {y}, and one building stands on a column: {then}.
   A beacon's column holds the beacon and nothing else. Choose a column beside it.
+
+E0423  ERROR  references and placement  raised at: structure
+  `my_commander` is a place to measure from in `heard_near` only, and {predicate} is not it.
+  Only gunfire can be asked about near your commander. Here, name one of your own beacons or a place on the map.
 
 E0501  ERROR  settings and recycle  raised at: semantics
   `{field}` is {found}; it must be between 0 and 100.
@@ -1936,6 +1960,10 @@ W0723  WARNING  schedule, conflicts and staleness  raised at: lint
 W0724  WARNING  schedule, conflicts and staleness  raised at: semantics
   your seat's only word of {target} is a rumour: unconfirmed, with no confirmed look beside it. Being unconfirmed refuses nothing by itself, but the word may be wrong, and the raid may find nothing there.
   What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a scout or your commander to look first: what a unit sees for itself is confirmed.
+
+W0725  WARNING  schedule, conflicts and staleness  raised at: lint
+  `known_within_ms` is {found} ms, and a sound is kept for {max} ms after it was last heard (`sensing.ear_memory_ms` in the rules table): this asks about the last {max} ms and no farther back.
+  Your side forgets gunfire some time after the last shot, so a longer window finds nothing more.
 
 I0001  INFO  information  raised at: estimate
   the route is at least {found} ms of walking, between the places it names.

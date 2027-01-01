@@ -120,7 +120,7 @@ use pharmakos_proto::gp::v1::{
     FeatureRef, Freshness, Handler, InterfaceRow, Location, MandateSettings, MineSettings,
     NearPlace, Options, Playbook, Step, SurveySettings, Voxel, attack_settings, attack_target,
     beacon_filter, beacon_ref, beacon_units_by_role, build_settings, cmdr_hp_pct, condition,
-    defend_settings, enemy_structure_near, fallback, freshness, handler, int_compare,
+    defend_settings, enemy_structure_near, fallback, freshness, handler, heard_near, int_compare,
     interface_row, kin_tag_row, location, mandate_settings, meta, mine_settings, near_place,
     on_fail, playbook, protected_asset, step, tamper_row,
 };
@@ -134,8 +134,8 @@ use crate::context::PlanContext;
 use crate::error::{Error, push_pointer};
 use crate::interface::{self, Rates};
 use crate::shape::{
-    ATTACK_TARGET_ARMS, BEACON_ARMS, CABLE_ANCHOR_ARMS, CABLE_END_ARMS, NEAR_ARMS, ReferenceKind,
-    Shape, UNIT_COUNT, UNIT_DOLLARS, UNIT_KW, UNIT_VOXELS, WALL_ANCHOR_ARMS,
+    ATTACK_TARGET_ARMS, BEACON_ARMS, CABLE_ANCHOR_ARMS, CABLE_END_ARMS, HEARD_NEAR_ARMS, NEAR_ARMS,
+    ReferenceKind, Shape, UNIT_COUNT, UNIT_DOLLARS, UNIT_KW, UNIT_VOXELS, WALL_ANCHOR_ARMS,
 };
 use crate::strings as s;
 
@@ -993,6 +993,7 @@ const fn arm(node: &condition::Node) -> (SlotState, &'static str) {
         Node::EnemyUnitsNear(_) => (SlotState::Leaf, "enemy_units_near"),
         Node::EnemyBeaconKnown(_) => (SlotState::Leaf, "enemy_beacon_known"),
         Node::EnemyStructureNear(_) => (SlotState::Leaf, "enemy_structure_near"),
+        Node::HeardNear(_) => (SlotState::Leaf, "heard_near"),
         Node::Treasury(_) => (SlotState::Leaf, "treasury"),
         Node::KwHeadroom(_) => (SlotState::Leaf, "kw_headroom"),
         Node::KwSupply(_) => (SlotState::Leaf, "kw_supply"),
@@ -2441,6 +2442,19 @@ fn defend_parts(defend: &DefendSettings, here: &str) -> Vec<Text> {
             cat!(s::DEFEND_PICKET, " ", chip, " ", s::DEFEND_PICKET_UNIT)
         });
     }
+    if let Some(looks) = defend.look_at_gunfire {
+        let words = if looks {
+            s::DEFEND_LOOKS
+        } else {
+            s::DEFEND_LOOKS_NOT
+        };
+        parts.push(chip(
+            words,
+            at(here, "look_at_gunfire"),
+            Spec::Ready(Shape::boolean()),
+            Value::int(looks),
+        ));
+    }
     // The list last ([`settings_clause`]'s rule): its own "and" ends the
     // clause, so no setting follows it.
     if !defend.protect.is_empty() {
@@ -2804,17 +2818,18 @@ fn near_place(place: Option<&NearPlace>) -> String {
         Some(near_place::Place::Voxel(spot)) => voxel(spot),
         Some(near_place::Place::BeaconAnchor(reference)) => beacon(Some(reference)),
         Some(near_place::Place::Safest(_)) => s::BEACON_SAFEST.to_owned(),
+        Some(near_place::Place::MyCommander(_)) => s::DEFEND_MY_COMMANDER.to_owned(),
     }
 }
 
-/// [`near_place`], as a chip when the file writes one.
-fn near_chip(place: Option<&NearPlace>, pointer: String) -> Text {
+/// [`near_place`], as a chip over `arms` when the file writes one.
+fn near_chip(place: Option<&NearPlace>, pointer: String, arms: &[&'static str]) -> Text {
     let shown = near_place(place);
     if let Some(place) = place.filter(|place| place.place.is_some()) {
         chip(
             &shown,
             pointer,
-            Spec::Ready(Shape::reference(ReferenceKind::Location, &NEAR_ARMS)),
+            Spec::Ready(Shape::reference(ReferenceKind::Location, arms)),
             Value::Near(place.clone()),
         )
     } else {
@@ -3041,6 +3056,7 @@ fn condition(node: Option<&Condition>, here: &str) -> Text {
         condition::Node::EnemyStructureNear(test) => {
             enemy_structure(test, &at(here, "enemy_structure_near"))
         }
+        condition::Node::HeardNear(test) => heard_sound(test, &at(here, "heard_near")),
     }
 }
 
@@ -3169,7 +3185,7 @@ fn enemy_units(test: &pharmakos_proto::gp::v1::EnemyUnitsNear, here: &str) -> Te
         " within ",
         radius_chip(test.radius_voxels, at(here, "radius_voxels")),
         " voxels of ",
-        near_chip(test.near.as_ref(), at(here, "near")),
+        near_chip(test.near.as_ref(), at(here, "near"), &NEAR_ARMS),
         ", ",
         fresh_words(test.freshness.as_ref(), &at(here, "freshness"))
     )
@@ -3191,10 +3207,55 @@ fn enemy_structure(test: &pharmakos_proto::gp::v1::EnemyStructureNear, here: &st
         " within ",
         radius_chip(test.radius_voxels, at(here, "radius_voxels")),
         " voxels of ",
-        near_chip(test.near.as_ref(), at(here, "near")),
+        near_chip(test.near.as_ref(), at(here, "near"), &NEAR_ARMS),
         ", ",
         fresh_words(test.freshness.as_ref(), &at(here, "freshness"))
     )
+}
+
+/// `heard_near`; `here` is the predicate's pointer.
+fn heard_sound(test: &pharmakos_proto::gp::v1::HeardNear, here: &str) -> Text {
+    let sound_at = at(here, "sound");
+    let sound = match heard_near::Sound::try_from(test.sound) {
+        Ok(heard_near::Sound::Gunfire) => named_chip(
+            s::SOUND_GUNFIRE,
+            sound_at,
+            Shape::sound(),
+            heard_near::Sound::Gunfire.as_str_name(),
+        ),
+        Ok(heard_near::Sound::Voice) => named_chip(
+            s::SOUND_VOICE,
+            sound_at,
+            Shape::sound(),
+            heard_near::Sound::Voice.as_str_name(),
+        ),
+        Ok(heard_near::Sound::Unspecified) => default_chip(
+            s::SOUND_NONE,
+            sound_at,
+            Spec::Ready(Shape::sound()),
+            Value::name(heard_near::Sound::Unspecified.as_str_name()),
+        ),
+        Err(_) => chip(
+            s::SOUND_NONE,
+            sound_at,
+            Spec::Ready(Shape::sound()),
+            Value::int(test.sound),
+        ),
+    };
+    cat!(
+        sound,
+        s::SURELY_WITHIN,
+        radius_chip(test.radius_voxels, at(here, "radius_voxels")),
+        " voxels of ",
+        near_chip(test.near.as_ref(), at(here, "near"), &HEARD_NEAR_ARMS),
+        ", ",
+        heard_words(test.freshness.as_ref(), &at(here, "freshness"))
+    )
+}
+
+/// The value `name` of an enum, as a chip over `shape` with `words`.
+fn named_chip(words: &str, pointer: String, shape: Shape, name: &str) -> Text {
+    chip(words, pointer, Spec::Ready(shape), Value::name(name))
 }
 
 /// A grid predicate: `lead`, then its kW comparison at `here`.
@@ -3269,15 +3330,46 @@ fn fresh_words(window: Option<&Freshness>, here: &str) -> Text {
                 "gp.v1.Freshness.Kind"
             ),
             " ",
-            // The verifier refuses a window of 0 under KNOWN_WITHIN (`E0209`)
-            // and a negative one (`E0109`), S3's `vfy6`.
-            if window.known_within_ms == 0 {
-                default_duration_chip(at(here, "known_within_ms"), Some(1))
-            } else {
-                duration_chip(window.known_within_ms, at(here, "known_within_ms"), Some(1))
-            }
+            window_chip(*window, here)
         ),
         freshness::Kind::FreshnessUnspecified => cat!(s::FRESH_NONE),
+    }
+}
+
+/// [`fresh_words`] for a sound: heard, never seen.
+fn heard_words(window: Option<&Freshness>, here: &str) -> Text {
+    let Some(window) = window else {
+        return cat!(s::FRESH_NONE);
+    };
+    let kind = window.kind();
+    let words = match kind {
+        freshness::Kind::VisibleNow => s::FRESH_HEARD_NOW,
+        freshness::Kind::KnownWithin => s::FRESH_HEARD_WITHIN,
+        freshness::Kind::FreshnessUnspecified => return cat!(s::FRESH_NONE),
+    };
+    let said = named_chip(
+        words,
+        at(here, "kind"),
+        Shape::heard_freshness(),
+        kind.as_str_name(),
+    );
+    if kind == freshness::Kind::VisibleNow {
+        return said;
+    }
+    // Shorter than what is heard just now, it counts as that (the sim's `heard_near`).
+    let just_heard = Ms::from_ticks(pharmakos_sim::ears::JUST_HEARD_TICKS);
+    let is_short = window.known_within_ms > 0 && Ms::new(window.known_within_ms) < just_heard;
+    let counts = if is_short { s::HEARD_COUNTS } else { "" };
+    cat!(said, " ", window_chip(*window, here), counts)
+}
+
+/// A `KNOWN_WITHIN`'s window. The verifier refuses one of 0 (`E0209`) and a negative
+/// one (`E0109`), S3's `vfy6`.
+fn window_chip(window: Freshness, here: &str) -> Text {
+    if window.known_within_ms == 0 {
+        default_duration_chip(at(here, "known_within_ms"), Some(1))
+    } else {
+        duration_chip(window.known_within_ms, at(here, "known_within_ms"), Some(1))
     }
 }
 
@@ -3791,6 +3883,16 @@ mod tests {
     fn prose_with(text: &str, rules: &RulesTable) -> String {
         let canonical = canonicalise_text(text).expect("a playbook");
         render_plan(&canonical.playbook, &context(), rules).expect("the rules table is complete")
+    }
+
+    /// The words for a window too short name the sim's own second.
+    #[test]
+    fn a_short_window_counts_as_what_is_heard_just_now() {
+        let just_heard = Ms::from_ticks(pharmakos_sim::ears::JUST_HEARD_TICKS);
+        assert_eq!(
+            s::HEARD_COUNTS,
+            format!(" (which counts as {})", duration(just_heard))
+        );
     }
 
     #[test]

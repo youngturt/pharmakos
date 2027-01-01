@@ -205,7 +205,9 @@ is counted; the noise board and each holder's list of squares its own guns fired
 each of the map's 256 squares, which cannot be passed (`EarTables::reserve`). For each unit
 there is one number for the noise a scout is out to look at, one mark for whether it owes a cell, and a
 row of fixed size for what it was refused, which has a place for each of the map's 256 squares and holds
-none twice; and for each seat one number for whose turn it is to ask the way. The raiders a Stake has not heard are lost have, for each seat, its share of
+none twice; and for each seat one number for whose turn it is to ask the way. For each unit there is also one
+place for where a guard is out to look, and for each Stake the numbers of the last 32 noises its guards are done with,
+where the oldest makes way and it and all before it count as done with. The raiders a Stake has not heard are lost have, for each seat, its share of
 the unit table (`seat_loss_room_of`): past it the Stake takes the raider for lost at once, and the
 world counts it (item 398). A restore refuses a save with a seat over its beacon share, its list
 room, its avoid-area room, its loss room, its sighting room, its last reports' room or its fallen

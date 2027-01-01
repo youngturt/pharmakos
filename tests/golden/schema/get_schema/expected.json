@@ -721,6 +721,9 @@
         "enemy_structure_near": {
           "$ref": "#/$defs/EnemyStructureNear"
         },
+        "heard_near": {
+          "$ref": "#/$defs/HeardNear"
+        },
         "treasury": {
           "$ref": "#/$defs/Treasury"
         },
@@ -857,6 +860,14 @@
           "not": {
             "required": [
               "all",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "all",
               "treasury"
             ]
           }
@@ -1009,6 +1020,14 @@
           "not": {
             "required": [
               "any",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "any",
               "treasury"
             ]
           }
@@ -1153,6 +1172,14 @@
           "not": {
             "required": [
               "not",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "not",
               "treasury"
             ]
           }
@@ -1289,6 +1316,14 @@
           "not": {
             "required": [
               "cmdr_hp_pct",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "cmdr_hp_pct",
               "treasury"
             ]
           }
@@ -1417,6 +1452,14 @@
           "not": {
             "required": [
               "cmdr_took_damage_within",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "cmdr_took_damage_within",
               "treasury"
             ]
           }
@@ -1537,6 +1580,14 @@
           "not": {
             "required": [
               "segment_elapsed",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "segment_elapsed",
               "treasury"
             ]
           }
@@ -1649,6 +1700,14 @@
           "not": {
             "required": [
               "beacon_hp_pct",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beacon_hp_pct",
               "treasury"
             ]
           }
@@ -1753,6 +1812,14 @@
           "not": {
             "required": [
               "beacon_under_attack",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beacon_under_attack",
               "treasury"
             ]
           }
@@ -1849,6 +1916,14 @@
           "not": {
             "required": [
               "beacon_powered",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beacon_powered",
               "treasury"
             ]
           }
@@ -1937,6 +2012,14 @@
           "not": {
             "required": [
               "beacon_units_by_role",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beacon_units_by_role",
               "treasury"
             ]
           }
@@ -2017,6 +2100,14 @@
           "not": {
             "required": [
               "beacon_mandate",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beacon_mandate",
               "treasury"
             ]
           }
@@ -2089,6 +2180,14 @@
           "not": {
             "required": [
               "beacon_has_structure",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beacon_has_structure",
               "treasury"
             ]
           }
@@ -2153,6 +2252,14 @@
           "not": {
             "required": [
               "enemy_units_near",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "enemy_units_near",
               "treasury"
             ]
           }
@@ -2209,6 +2316,14 @@
           "not": {
             "required": [
               "enemy_beacon_known",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "enemy_beacon_known",
               "treasury"
             ]
           }
@@ -2257,6 +2372,14 @@
           "not": {
             "required": [
               "enemy_structure_near",
+              "heard_near"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "enemy_structure_near",
               "treasury"
             ]
           }
@@ -2297,6 +2420,54 @@
           "not": {
             "required": [
               "enemy_structure_near",
+              "rule_fired"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "heard_near",
+              "treasury"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "heard_near",
+              "kw_headroom"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "heard_near",
+              "kw_supply"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "heard_near",
+              "kw_draw"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "heard_near",
+              "step_reached"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "heard_near",
               "rule_fired"
             ]
           }
@@ -2470,6 +2641,9 @@
         },
         "picket_scouts": {
           "type": "integer"
+        },
+        "look_at_gunfire": {
+          "type": "boolean"
         },
         "clear_protect": {
           "type": "boolean"
@@ -2825,6 +2999,34 @@
         "SKIP_STEP",
         "JUMP_FORWARD",
         "END_ROUTE"
+      ]
+    },
+    "HeardNear": {
+      "type": "object",
+      "description": "gp.v1.HeardNear",
+      "additionalProperties": false,
+      "properties": {
+        "near": {
+          "$ref": "#/$defs/NearPlace"
+        },
+        "radius_voxels": {
+          "type": "integer"
+        },
+        "freshness": {
+          "$ref": "#/$defs/Freshness"
+        },
+        "sound": {
+          "$ref": "#/$defs/HeardNear.Sound"
+        }
+      }
+    },
+    "HeardNear.Sound": {
+      "type": "string",
+      "description": "`gp.v1.HeardNear.Sound`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "SOUND_UNSPECIFIED",
+        "GUNFIRE",
+        "VOICE"
       ]
     },
     "HoldFire": {
@@ -3992,6 +4194,9 @@
         },
         "safest": {
           "$ref": "#/$defs/Safest"
+        },
+        "my_commander": {
+          "$ref": "#/$defs/MyCommander"
         }
       },
       "allOf": [
@@ -4014,8 +4219,32 @@
         {
           "not": {
             "required": [
+              "voxel",
+              "my_commander"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "beacon_anchor",
               "safest"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beacon_anchor",
+              "my_commander"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "safest",
+              "my_commander"
             ]
           }
         }

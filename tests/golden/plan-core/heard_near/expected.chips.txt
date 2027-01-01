@@ -1,0 +1,100 @@
+/declarative/route/0  lines 4+1
+  4:20-24 "1:00"
+    /declarative/route/0/hold/ms
+    integer 1.. ms, shown in s
+    = 60000 (typed 60), replace
+/declarative/handlers/0  lines 7+4
+  7:16-23 "gunfire"
+    /declarative/handlers/0/when/heard_near/sound
+    choice "GUNFIRE" (gunfire)
+    = "GUNFIRE", replace
+  7:42-44 "48"
+    /declarative/handlers/0/when/heard_near/radius_voxels
+    integer 1.. voxels
+    = 48 (typed 48), replace
+  7:55-69 "your commander"
+    /declarative/handlers/0/when/heard_near/near
+    reference LOCATION [voxel, beacon_anchor, safest, my_commander]
+    = {"my_commander":{}}, replace
+  7:71-88 "heard in the last"
+    /declarative/handlers/0/when/heard_near/freshness/kind
+    choice "VISIBLE_NOW" (heard just now) | "KNOWN_WITHIN" (heard within a window)
+    = "KNOWN_WITHIN", replace
+  7:89-93 "30 s"
+    /declarative/handlers/0/when/heard_near/freshness/known_within_ms
+    integer 1.. ms, shown in s
+    = 30000 (typed 30), replace
+  8:22-25 "1 s"
+    /declarative/handlers/0/body/0/hold/ms
+    integer 1.. ms, shown in s
+    = 1000 (typed 1), replace
+  10:18-19 "1"
+    /declarative/handlers/0/max_fires
+    integer 1..8
+    = 1 (typed 1), replace
+  10:51-54 "5 s"
+    /declarative/handlers/0/cooldown_ms
+    integer 5000.. ms, shown in s
+    = 5000 (typed 5), replace
+/declarative/handlers/1  lines 11+4
+  11:18-25 "gunfire"
+    /declarative/handlers/1/when/heard_near/sound
+    choice "GUNFIRE" (gunfire)
+    = "GUNFIRE", replace
+  11:44-46 "60"
+    /declarative/handlers/1/when/heard_near/radius_voxels
+    integer 1.. voxels
+    = 60 (typed 60), replace
+  11:57-78 "the safest own beacon"
+    /declarative/handlers/1/when/heard_near/near
+    reference LOCATION [voxel, beacon_anchor, safest, my_commander]
+    = {"safest":{}}, replace
+  11:80-94 "heard just now"
+    /declarative/handlers/1/when/heard_near/freshness/kind
+    choice "VISIBLE_NOW" (heard just now) | "KNOWN_WITHIN" (heard within a window)
+    = "VISIBLE_NOW", replace
+  12:24-27 "1 s"
+    /declarative/handlers/1/body/0/hold/ms
+    integer 1.. ms, shown in s
+    = 1000 (typed 1), replace
+  14:18-19 "1"
+    /declarative/handlers/1/max_fires
+    integer 1..8
+    = 1 (typed 1), replace
+  14:51-54 "5 s"
+    /declarative/handlers/1/cooldown_ms
+    integer 5000.. ms, shown in s
+    = 5000 (typed 5), replace
+/declarative/handlers/2  lines 15+4
+  15:19-26 "gunfire"
+    /declarative/handlers/2/when/heard_near/sound
+    choice "GUNFIRE" (gunfire)
+    = "GUNFIRE", replace
+  15:45-47 "48"
+    /declarative/handlers/2/when/heard_near/radius_voxels
+    integer 1.. voxels
+    = 48 (typed 48), replace
+  15:58-72 "your commander"
+    /declarative/handlers/2/when/heard_near/near
+    reference LOCATION [voxel, beacon_anchor, safest, my_commander]
+    = {"my_commander":{}}, replace
+  15:74-91 "heard in the last"
+    /declarative/handlers/2/when/heard_near/freshness/kind
+    choice "VISIBLE_NOW" (heard just now) | "KNOWN_WITHIN" (heard within a window)
+    = "KNOWN_WITHIN", replace
+  15:92-97 "0.3 s"
+    /declarative/handlers/2/when/heard_near/freshness/known_within_ms
+    integer 1.. ms, shown in s
+    = 300 (typed 0.3), replace
+  16:22-25 "1 s"
+    /declarative/handlers/2/body/0/hold/ms
+    integer 1.. ms, shown in s
+    = 1000 (typed 1), replace
+  18:18-19 "1"
+    /declarative/handlers/2/max_fires
+    integer 1..8
+    = 1 (typed 1), replace
+  18:51-54 "5 s"
+    /declarative/handlers/2/cooldown_ms
+    integer 5000.. ms, shown in s
+    = 5000 (typed 5), replace

@@ -151,7 +151,8 @@ use crate::pathing::MAX_ROUTE_NODES;
 use crate::pathing::clusters::Clusters;
 use crate::pathing::graph::Graph;
 use crate::pathing::route::{
-    AbstractResult, NoPath, RouteOutcome, Surcharge, Terms, route_and_abstract,
+    AbstractResult, NoPath, RouteOutcome, Surcharge, Terms, abstract_search_with,
+    route_and_abstract,
 };
 use crate::pathing::search::{Scratch, Tally, Unanswered};
 use crate::pathing::surface::{Node, Surface};
@@ -678,6 +679,19 @@ pub(crate) fn walk_cost_charged(
         &mut |_| (),
     )
     .map(Walked::walk)
+}
+
+/// Whether there is a way between two columns over none of the borders `closed`, by the
+/// abstract graph alone: a search that never leaves the ground those borders shut in, in
+/// a scratch its caller has already held to [`Scratch::serves`].
+pub(crate) fn is_joined_within(
+    graph: &Graph<'_>,
+    scratch: &mut Scratch,
+    pair: (Node, Node),
+    closed: Closed<'_>,
+) -> bool {
+    let terms = Terms::new(Surcharge::NONE, graph.price, closed);
+    abstract_search_with(graph.surface, graph.clusters, scratch, pair, terms).is_some()
 }
 
 /// [`walk_cost_in`], and whether `meets` says yes to any column of the walk, its two

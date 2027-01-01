@@ -4194,6 +4194,7 @@ fn defend_rows(
         i32::from(defend.pursue_reading().id()),
     )?;
     settings.number("defend", "/picket_scouts", defend.pickets)?;
+    settings.boolean("defend", "/look_at_gunfire", defend.looks)?;
     Ok(())
 }
 

@@ -43,7 +43,7 @@ use crate::air::{Patch, Square, Strength};
 use crate::encoding::Enc;
 use crate::picture::NO_KEY;
 use crate::reserved::Reserved;
-use crate::tables::ColumnBox;
+use crate::tables::{BeaconId, ColumnBox};
 
 /// The ticks of one round of listening: each machine listens on one tick of it,
 /// for the sounds of the whole round, so it hears each once. Ten, because with
@@ -51,6 +51,11 @@ use crate::tables::ColumnBox;
 /// decisions-log item 398). Technical, and no row: it moves a hearing by at most
 /// half a second.
 pub const ROUND_TICKS: u32 = 10;
+
+/// A sound last heard fewer ticks ago than this was heard just now (`heard_near`): two
+/// rounds of listening. A shot is heard up to a round after it was fired, so in one
+/// round a lone shot could fall between two decisions and never be told of.
+pub const JUST_HEARD_TICKS: u32 = 2 * ROUND_TICKS;
 
 /// How many squares the map is cut into.
 const SQUARES: usize = 256;
@@ -1125,6 +1130,109 @@ impl Default for Search {
     }
 }
 
+/// Where a guard goes to look, and for which noise (M8's `ears4`; `crate::defend::looks`).
+/// It is kept until the guard is back in touch: till then its Stake takes it to be out.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Leg {
+    /// The noise's hidden number.
+    pub noise: u32,
+    /// The square it goes to the middle of.
+    pub square: Square,
+    /// The Stake that sent it.
+    pub sender: BeaconId,
+    /// Whether it has looked, or turned back, and is on its way home.
+    pub is_over: bool,
+}
+
+/// How many noises a Stake lists as done with ([`Done`]): half of what a group's room
+/// holds. Past it the oldest go, and count as done with along with all before them.
+pub const DONE_ROOM: usize = 32;
+
+/// The noises a Defend Stake is done with: it sent a guard to look, or found that it could
+/// not. A number is given once, in the order the noises began, so what is under `below` is
+/// older than every one listed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Done {
+    /// The Stake these are kept for, by its id, or [`NO_KEY`].
+    key: u32,
+    /// Every noise of a lower number is done with; zero until the list was full once.
+    below: u32,
+    /// Their numbers, ascending; zeros past `len`.
+    listed: [u32; DONE_ROOM],
+    len: u8,
+}
+
+impl Done {
+    const NONE: Done = Done {
+        key: NO_KEY,
+        below: 0,
+        listed: [0; DONE_ROOM],
+        len: 0,
+    };
+
+    fn listed(&self) -> &[u32] {
+        // E7: cannot miss: `len` is at most the list's length
+        self.listed.get(..usize::from(self.len)).unwrap_or(&[])
+    }
+
+    fn holds(&self, noise: u32) -> bool {
+        noise < self.below || self.listed().binary_search(&noise).is_ok()
+    }
+
+    /// `noise` is done with.
+    fn add(&mut self, noise: u32) {
+        if self.holds(noise) {
+            return;
+        }
+        if usize::from(self.len) == DONE_ROOM {
+            let oldest = self.listed().first().copied();
+            // E7: cannot miss: a full list has a first
+            let oldest = oldest.map_or(noise, |oldest| oldest.min(noise));
+            // E7: rule: no noise is given the last number (`NO_NOISE`)
+            self.below = oldest.saturating_add(1);
+            if oldest == noise {
+                return;
+            }
+            self.listed.rotate_left(1);
+            self.len = self.len.saturating_sub(1);
+        }
+        let len = usize::from(self.len);
+        let at = self.listed().partition_point(|held| *held < noise);
+        if let Some(from) = self.listed.get_mut(at..=len) {
+            from.rotate_right(1);
+            if let Some(slot) = from.first_mut() {
+                *slot = noise;
+            }
+            self.len = self.len.saturating_add(1);
+        }
+    }
+
+    /// What a row of the snapshot says, or `None` where no Stake holds that.
+    fn read(key: u32, below: u32, listed: &[u32]) -> Option<Done> {
+        let mut read = Done {
+            key,
+            below,
+            ..Done::NONE
+        };
+        let ascends = listed
+            .windows(2)
+            .all(|pair| matches!(pair, [a, b] if a < b));
+        let holds = !listed.is_empty()
+            && listed.len() <= DONE_ROOM
+            && ascends
+            && listed.first().is_some_and(|first| *first >= below)
+            && (below == 0 || listed.len() == DONE_ROOM);
+        if !holds {
+            return None;
+        }
+        for (slot, noise) in read.listed.iter_mut().zip(listed) {
+            *slot = *noise;
+        }
+        read.len = u8::try_from(listed.len()).ok()?;
+        Some(read)
+    }
+}
+
 /// Every holder's rows and squares, the board, and the scratch that moves them.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct EarTables {
@@ -1147,6 +1255,10 @@ pub struct EarTables {
     searches: Reserved<Search>,
     /// The unit row from which each seat's next to ask the way is looked for.
     turns: Reserved<u32>,
+    /// Where each unit row, a guard's, is out to look.
+    legs: Reserved<Option<Leg>>,
+    /// The noises each beacon row, a Defend Stake's, is done with.
+    done: Reserved<Done>,
     /// Scratch, empty between ticks: the rows whose turn it is.
     pub(crate) granted: Reserved<usize>,
     /// Scratch, empty between ticks: the round's noises.
@@ -1170,6 +1282,10 @@ impl EarTables {
     pub const SEARCH_HASH_TAG: u8 = 78;
     /// The hash tag of the seats' turns to ask the way.
     pub const TURN_HASH_TAG: u8 = 79;
+    /// The hash tag of the guards out to look.
+    pub const LEG_HASH_TAG: u8 = 80;
+    /// The hash tag of the noises Stakes are done with.
+    pub const DONE_HASH_TAG: u8 = 81;
 
     /// Tables of `rooms`, nobody having heard anything.
     #[must_use]
@@ -1195,6 +1311,11 @@ impl EarTables {
         self.owing.resize(units, false);
         self.searches.reserve_total(units);
         self.searches.resize(units, Search::NONE);
+        self.legs.reserve_total(units);
+        self.legs.resize(units, None);
+        let beacons = crate::math::index::row(rooms.beacons);
+        self.done.reserve_total(beacons);
+        self.done.resize(beacons, Done::NONE);
         let seats = crate::math::index::row(rooms.seats);
         self.turns.reserve_total(seats);
         self.turns.resize(seats, 0);
@@ -1332,6 +1453,58 @@ impl EarTables {
             .map(|(row, search)| (count(row), search))
     }
 
+    /// Where the guard in unit row `row` is out to look.
+    pub(crate) fn leg_of(&self, row: usize) -> Option<Leg> {
+        self.legs.get(row).copied().flatten()
+    }
+
+    /// The guard in unit row `row` is out to look at `leg`, or at none.
+    pub(crate) fn set_leg(&mut self, row: usize, leg: Option<Leg>) {
+        if let Some(slot) = self.legs.get_mut(row) {
+            *slot = leg;
+        }
+    }
+
+    /// Whether the Stake in beacon row `row`, whose id is `key`, is done with `noise`.
+    pub(crate) fn is_done_with(&self, (row, key): (usize, u32), noise: u32) -> bool {
+        self.done
+            .get(row)
+            .is_some_and(|done| done.key == key && done.holds(noise))
+    }
+
+    /// The Stake in beacon row `row`, whose id is `key`, is done with `noise`.
+    pub(crate) fn done_with(&mut self, (row, key): (usize, u32), noise: u32) {
+        if let Some(done) = self.done.get_mut(row) {
+            if done.key != key {
+                *done = Done { key, ..Done::NONE };
+            }
+            done.add(noise);
+        }
+    }
+
+    /// Forget what the Stakes that `stays` does not say yes to, by row and id, were done
+    /// with.
+    pub(crate) fn forget_the_done(&mut self, stays: impl Fn(usize, u32) -> bool) {
+        for (row, done) in self.done.iter_mut().enumerate() {
+            if done.key != NO_KEY && !stays(row, done.key) {
+                *done = Done::NONE;
+            }
+        }
+    }
+
+    /// Every guard out to look, by its unit row, ascending.
+    pub(crate) fn out_to_look(&self) -> impl Iterator<Item = (u32, Leg)> + '_ {
+        let rows = self.legs.iter().enumerate();
+        rows.filter_map(|(row, leg)| Some((count(row), (*leg)?)))
+    }
+
+    /// Every Stake that is done with a noise, by its beacon row, ascending.
+    fn those_done(&self) -> impl Iterator<Item = (u32, &Done)> + '_ {
+        let rows = self.done.iter().enumerate();
+        rows.filter(|(_, done)| done.len > 0)
+            .map(|(row, done)| (count(row), done))
+    }
+
     /// Every claim: a unit row and its noise's number, ascending by row.
     fn claimed(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         (0..self.claims.len()).filter_map(|row| Some((count(row), self.claim_of(row)?)))
@@ -1442,6 +1615,32 @@ impl EarTables {
                 enc.u32(*turn);
             }
         }
+        let legs = self.out_to_look().count();
+        if legs > 0 {
+            enc.u8(EarTables::LEG_HASH_TAG);
+            enc.len(count(legs));
+            for (row, leg) in self.out_to_look() {
+                enc.u32(row);
+                enc.u32(leg.noise);
+                enc.u8(leg.square.raw());
+                enc.u32(leg.sender.raw());
+                enc.bool(leg.is_over);
+            }
+        }
+        let done = self.those_done().count();
+        if done > 0 {
+            enc.u8(EarTables::DONE_HASH_TAG);
+            enc.len(count(done));
+            for (row, done) in self.those_done() {
+                enc.u32(row);
+                enc.u32(done.key);
+                enc.u32(done.below);
+                enc.len(u32::from(done.len));
+                for noise in done.listed() {
+                    enc.u32(*noise);
+                }
+            }
+        }
     }
 }
 
@@ -1530,7 +1729,17 @@ pub struct EarsFile {
     /// The unit row each seat's next turn to ask the way begins at, or nothing while
     /// none has had one.
     pub turns: Vec<u32>,
+    /// The guards out to look (M8's `ears4`), ascending by row ([`LegRow`]).
+    pub legs: Vec<LegRow>,
+    /// The noises each Defend Stake is done with: its beacon row, its id, the number every
+    /// lower one of which is done with, and the others, ascending; by row.
+    pub done: Vec<(u32, u32, u32, Vec<u32>)>,
 }
+
+/// A guard out to look as the snapshot carries it ([`Leg`]): its unit row, its noise's
+/// number, the number of the square it goes to, the id of the Stake that sent it, and
+/// whether it is on its way home.
+pub type LegRow = (u32, u32, u16, u32, bool);
 
 /// A column of an [`EarsFile`] that no run writes, by its name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1639,6 +1848,17 @@ impl EarsFile {
             } else {
                 Vec::new()
             },
+            legs: tables
+                .out_to_look()
+                .map(|(row, leg)| {
+                    let square = u16::from(leg.square.raw());
+                    (row, leg.noise, square, leg.sender.raw(), leg.is_over)
+                })
+                .collect(),
+            done: tables
+                .those_done()
+                .map(|(row, done)| (row, done.key, done.below, done.listed().to_vec()))
+                .collect(),
         }
     }
 
@@ -1758,7 +1978,55 @@ impl EarsFile {
             }
         }
         self.claims_into(&mut tables, rooms.units)?;
+        self.looks_into(&mut tables, (rooms.units, holders.beacons))?;
         Ok(tables)
+    }
+
+    /// The guards out to look and what their Stakes are done with, read back into
+    /// `tables`, for `units` unit rows and Stakes of the ids `beacons`. Whether each is a
+    /// guard of a Stake that looks is the snapshot's to say (`Snapshot::check_claims`).
+    fn looks_into(
+        &self,
+        tables: &mut EarTables,
+        (units, beacons): (u32, &[u32]),
+    ) -> Result<(), EarsRefused> {
+        let mut after = None;
+        for (row, noise, square, sender, is_over) in &self.legs {
+            let square = u8::try_from(*square).map_err(|_| EarsRefused("ears_legs"))?;
+            if after.is_some_and(|after| after >= *row)
+                || *row >= units
+                || *noise >= self.next
+                || *sender == BeaconId::NONE.raw()
+            {
+                return Err(EarsRefused("ears_legs"));
+            }
+            after = Some(*row);
+            let leg = Leg {
+                noise: *noise,
+                square: Square::from_raw(square),
+                sender: BeaconId::new(*sender),
+                is_over: *is_over,
+            };
+            tables.set_leg(crate::math::index::row(*row), Some(leg));
+        }
+        let mut after = None;
+        for (row, key, below, listed) in &self.done {
+            let refused = EarsRefused("ears_done");
+            let at = crate::math::index::row(*row);
+            let done = Done::read(*key, *below, listed).ok_or(refused)?;
+            if after.is_some_and(|after| after >= *row)
+                || beacons.get(at) != Some(key)
+                || listed.last().is_none_or(|last| *last >= self.next)
+            {
+                return Err(refused);
+            }
+            after = Some(*row);
+            // E7: rule: a row past the table is refused above, by its id
+            if let Some(slot) = tables.done.get_mut(at) {
+                *slot = done;
+            }
+        }
+        Ok(())
     }
 
     /// The claims and who owes a cell read back into `tables`, which hold `units` unit rows.
@@ -1949,6 +2217,36 @@ mod tests {
         squares.iter().fold(Patch::EMPTY, |patch, raw| {
             patch.joined(Patch::only(Square::from_raw(*raw)))
         })
+    }
+
+    /// A noise done with stays so, whatever was done with since: a full list lets its oldest
+    /// go, and takes all that are older for done with.
+    #[test]
+    fn a_noise_done_with_stays_so() {
+        let mut done = Done {
+            key: 1,
+            ..Done::NONE
+        };
+        // The even numbers from 1000 down.
+        for (at, ()) in (0_u32..).zip([(); DONE_ROOM]) {
+            done.add(1_000 - 2 * at);
+        }
+        let first = done.listed().first().copied();
+        assert_eq!(first, Some(938));
+        assert!(!done.holds(5) && !done.holds(939), "never done with");
+        done.add(939);
+        assert!(done.holds(938) && done.holds(939) && done.holds(940));
+        assert!(done.holds(5), "older than all it lists");
+        assert_eq!(done.listed().first(), Some(&939));
+        assert_eq!(done.listed().len(), DONE_ROOM);
+        assert!(done.listed().is_sorted());
+        done.add(3);
+        assert_eq!(done.listed().first(), Some(&939), "it was already");
+        assert_eq!(
+            Done::read(done.key, done.below, done.listed()),
+            Some(done),
+            "read back as it was"
+        );
     }
 
     /// Of several refused the one refused longest ago is told, whatever its number, and

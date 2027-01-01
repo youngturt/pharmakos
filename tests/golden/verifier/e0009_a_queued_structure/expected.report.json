@@ -23,10 +23,10 @@
       "beginner": "Only the Resonance Spire, the Sensor Spire and the Radio Mast can be queued so far, each with its licence; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
     }
   ],
-  "report_hash": "1OgIP8ZgTmI=",
-  "rules_hash": "mTdtjRqUjiY=",
+  "report_hash": "csnKQt+Ymmw=",
+  "rules_hash": "JoXlexI//Bg=",
   "plan_fingerprint": "1e/qVCxEZTQ=",
-  "verifier_version": "0.1.0-s4.24",
+  "verifier_version": "0.1.0-s4.25",
   "size_units": 2,
   "size_budget": 128
 }

@@ -79,13 +79,17 @@
 //! slice's sim lane built the row and the Sentry (item 239), so nothing raises
 //! `E0031` now and the code keeps its number, as `E0019` does.
 //!
+//! M8's `ears4` put `heard_near` on the wire with its two sounds, and built one:
+//! gunfire. A file that asks after a `VOICE` is `E0032` until M8's step B gives
+//! machines a voice to hear.
+//!
 //! Nothing here reads the seat's view: every question is about the file alone,
 //! which is why the stage is structure's.
 
 use pharmakos_proto::gp::v1::beacon_filter::Side;
 use pharmakos_proto::gp::v1::{
-    BeaconFilter, BeaconRef, BuildTarget, InterfaceStep, Location, Playbook, beacon_ref,
-    interface_row, location,
+    BeaconFilter, BeaconRef, BuildTarget, Condition, InterfaceStep, Location, Playbook, beacon_ref,
+    condition, heard_near, interface_row, location,
 };
 
 use crate::pointer;
@@ -114,6 +118,7 @@ pub const REFUSED_CONSTRUCTS: &[(&str, &str)] = &[
     ),
     ("selector filter `side: ENEMY_KNOWN`", "E0015"),
     ("selector filter `tags`", "E0016"),
+    ("predicate `heard_near` asking after a `VOICE`", "E0032"),
 ];
 
 /// The code this crate refuses a construct by, keyed by the sim's name for it,
@@ -200,6 +205,17 @@ impl Visit for Refusals<'_> {
                     pointer::child(&pointer::at(&rows_at, index), "queue_structure"),
                 ));
             }
+        }
+    }
+
+    fn condition(&mut self, at: &str, node: &Condition) {
+        if let Some(condition::Node::HeardNear(predicate)) = node.node.as_ref()
+            && predicate.sound == i32::from(heard_near::Sound::Voice)
+        {
+            self.out.emit(Diag::new(
+                "E0032",
+                pointer::join(at, &["heard_near", "sound"]),
+            ));
         }
     }
 

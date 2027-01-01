@@ -496,8 +496,24 @@ pub const ROLE_NONE: &str = "units of no role the file names";
 pub const FRESH_NOW: &str = "in sight now";
 /// `Freshness.KNOWN_WITHIN`, before its window: "seen in the last 30 s".
 pub const FRESH_WITHIN: &str = "seen in the last";
+/// [`FRESH_NOW`] of a sound (`heard_near`).
+pub const FRESH_HEARD_NOW: &str = "heard just now";
+/// [`FRESH_WITHIN`] of a sound.
+pub const FRESH_HEARD_WITHIN: &str = "heard in the last";
+/// After a window too short to be sure of a lone shot: what it counts as.
+pub const HEARD_COUNTS: &str = " (which counts as 1 s)";
 /// A freshness left out, which `E0209` rejects.
 pub const FRESH_NONE: &str = "at no freshness the file names";
+
+/// `HeardNear.Sound.GUNFIRE`.
+pub const SOUND_GUNFIRE: &str = "gunfire";
+/// `HeardNear.Sound.VOICE`, which the verifier refuses until M8's step B.
+pub const SOUND_VOICE: &str = "a voice";
+/// A sound left out, which the verifier refuses.
+pub const SOUND_NONE: &str = "a sound the file does not name";
+/// Between `heard_near`'s sound and its radius: every place it may have come from is
+/// inside.
+pub const SURELY_WITHIN: &str = " was surely within ";
 
 // --- The Common row's `retreat_hp_pct` (decisions-log item 177 (3)) ----------
 
@@ -713,6 +729,10 @@ pub const ATTACK_AVOIDING: &str = "avoiding";
 pub const AREA_ONE: &str = "area";
 /// More than one avoid area.
 pub const AREA_MANY: &str = "areas";
+/// `look_at_gunfire: true`.
+pub const DEFEND_LOOKS: &str = "sending a guard to look at gunfire";
+/// `look_at_gunfire: false`.
+pub const DEFEND_LOOKS_NOT: &str = "sending no guard to look at gunfire";
 /// `breach_allowed: true`.
 pub const BREACH_ALLOWED: &str = "breaching walls if it must";
 /// `breach_allowed: false`.
@@ -799,6 +819,8 @@ pub const PREDICATE_ENEMY_UNITS_NEAR: &str = "Enemy units near";
 pub const PREDICATE_ENEMY_BEACON_KNOWN: &str = "An enemy beacon known";
 /// `enemy_structure_near`.
 pub const PREDICATE_ENEMY_STRUCTURE_NEAR: &str = "An enemy structure near";
+/// `heard_near`.
+pub const PREDICATE_HEARD_NEAR: &str = "Gunfire heard near";
 /// `treasury`.
 pub const PREDICATE_TREASURY: &str = "Treasury";
 /// `kw_headroom`.
@@ -851,6 +873,10 @@ pub const VOCABULARY_RADIUS: &str = "Radius";
 pub const VOCABULARY_FRESHNESS: &str = "Freshness";
 /// A freshness window.
 pub const VOCABULARY_WINDOW: &str = "Seen within";
+/// A freshness window, of a sound.
+pub const VOCABULARY_HEARD_WINDOW: &str = "Heard within";
+/// What was heard.
+pub const VOCABULARY_SOUND: &str = "Sound";
 /// An amount of money.
 pub const VOCABULARY_AMOUNT: &str = "Amount";
 /// An amount of power.
@@ -875,6 +901,8 @@ pub const VOCABULARY_ENGAGEMENT: &str = "Engagement radius";
 pub const VOCABULARY_PURSUE: &str = "Pursue";
 /// Defend's picket.
 pub const VOCABULARY_PICKET: &str = "Picket scouts";
+/// Defend's look at gunfire.
+pub const VOCABULARY_LOOKS: &str = "Look at gunfire";
 /// Attack's target.
 pub const VOCABULARY_TARGET: &str = "Target";
 /// Attack's retarget rule.
@@ -1016,6 +1044,8 @@ pub const CHOICE_TRUE: &str = "yes";
 pub const CHOICE_FALSE: &str = "no";
 /// `Freshness.Kind.KNOWN_WITHIN`.
 pub const CHOICE_KNOWN_WITHIN: &str = "seen within a window";
+/// `Freshness.Kind.KNOWN_WITHIN`, of a sound.
+pub const CHOICE_HEARD_WITHIN: &str = "heard within a window";
 /// `MandateSettings.Roe.HOLD_FIRE`.
 pub const CHOICE_HOLD_FIRE: &str = "hold fire";
 /// `MandateSettings.Roe.RETURN_FIRE`.

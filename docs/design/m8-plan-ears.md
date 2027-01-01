@@ -48,7 +48,7 @@ they touch the same ten files, and two lanes would only queue.
 | `orders1` | Orders keep what a Stake believes; nothing is read from them here. The snapshot number after its own |
 | `orders2` | The **force record**, for a force cut off by a change of orders. `ears2` reads it beside the launched `AttackRow`, so it sends no scout to a raid its group started |
 | `orders3` | The kept settings of guards and scouts out of touch. `ears4`'s new Defend setting is one more value in that table, so a guard out acts on the setting it left with |
-| `rumour0` | The Ledger's warning for a look that is only unconfirmed. `ears4` adds none of its own |
+| `rumour0` | The Ledger's warning for a look that is only unconfirmed. `ears4` adds one, for a window longer than a sound is kept (`W0725`) |
 | `mast0` | Every reader knows the Mast. Nothing in step A uses one but the P7 bench, which builds its own table |
 
 `ears0` starts when `mast0` merges, because `mast0` owns the sim whole.
@@ -496,6 +496,19 @@ dies takes its rows with it. **So a seat is never told what only a unit has hear
   S4's stage demo. **Asks:** none.
 - **Risk:** a missed reader of a predicate, as with any new one; the acceptance loops over them all.
 - **If it proves too big:** the Defend setting splits off cleanly as a second pull request.
+- **Built, the condition** (**decided** where it differs): `my_commander` is arm 4 of `NearPlace`, held in
+  `Location`, and any other predicate that names it is refused (`E0423`). `VOICE` is a value of `Sound`, so a file that says it decodes, and is
+  refused by name (`E0032`); the editor never offers it. "Now" is a last shot under two rounds ago, not one: a holder
+  listens once a round to what the round before held, so one round would miss half of what it hears. A shorter window counts as
+  two rounds, and one longer than a sound is kept is warned of (`W0725`). Each square of a row is asked after, and each is counted, up to
+  the first outside. Distance is on the map.
+- **Built, the setting** (**decided** where it differs): `look_at_gunfire`, which can be written false. The guard's leg is kept
+  by its unit row, with its noise's number, and not one for each Defend row, so a guard on orders its Stake has changed
+  since has one too. "Done" is kept for each Stake, by the noise's number, 32 of them. A walk is refused for good for that noise.
+  Every column of the way, not the square alone, lies within the distance. One Stake of the match asks a tick, by the seats'
+  turns, beside the scouts' one. The leg is looked at again on each decision tick, by the guns known then. It holds the Stake
+  that sent the guard, and stands until the guard is back in touch, so no other goes meanwhile. A quarry, or a commander to
+  escort, calls back a guard in touch, and one out of touch only by what it sees.
 
 ### `ears5` — `crates/client-gdext` and `godot/`: heard, and seen to be rough
 

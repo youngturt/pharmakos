@@ -248,6 +248,14 @@
     "beginner": "Installing a rote on a tower came later in the game. Nothing you wrote was dropped."
   },
   {
+    "code": "E0032",
+    "family": "decode and version",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "`heard_near` asks after a VOICE, and no voice can be heard in this build; GUNFIRE is the only sound it can ask after.",
+    "beginner": "Voices on the radio come later in the game. Ask about gunfire instead."
+  },
+  {
     "code": "E0101",
     "family": "limits and required blocks",
     "severity": "ERROR",
@@ -437,15 +445,15 @@
     "severity": "ERROR",
     "emitter": "structure",
     "message": "an enemy predicate must declare its freshness.",
-    "beginner": "Say how recently you must have seen the thing you are asking about."
+    "beginner": "Say how recently you must have seen or heard the thing you are asking about."
   },
   {
     "code": "E0210",
     "family": "conditions",
     "severity": "ERROR",
     "emitter": "structure",
-    "message": "`known_within_ms` is {found} ms, and a freshness of VISIBLE_NOW reads no window; only KNOWN_WITHIN reads one.",
-    "beginner": "\"Visible now\" asks about what your side sees this moment, so it takes no time window. Leave the window out, or ask about what was seen within it."
+    "message": "`known_within_ms` is {found} ms, and a freshness of VISIBLE_NOW ({now}) reads no window; only KNOWN_WITHIN reads one.",
+    "beginner": "What is so this moment takes no time window. Leave the window out, or ask about what was seen or heard within it."
   },
   {
     "code": "E0301",
@@ -662,6 +670,14 @@
     "emitter": "semantics",
     "message": "{what} on column {x}, {y}, and one building stands on a column: {then}.",
     "beginner": "A beacon's column holds the beacon and nothing else. Choose a column beside it."
+  },
+  {
+    "code": "E0423",
+    "family": "references and placement",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "`my_commander` is a place to measure from in `heard_near` only, and {predicate} is not it.",
+    "beginner": "Only gunfire can be asked about near your commander. Here, name one of your own beacons or a place on the map."
   },
   {
     "code": "E0501",
@@ -1270,6 +1286,14 @@
     "emitter": "semantics",
     "message": "your seat's only word of {target} is a rumour: unconfirmed, with no confirmed look beside it. Being unconfirmed refuses nothing by itself, but the word may be wrong, and the raid may find nothing there.",
     "beginner": "What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a scout or your commander to look first: what a unit sees for itself is confirmed."
+  },
+  {
+    "code": "W0725",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "`known_within_ms` is {found} ms, and a sound is kept for {max} ms after it was last heard (`sensing.ear_memory_ms` in the rules table): this asks about the last {max} ms and no farther back.",
+    "beginner": "Your side forgets gunfire some time after the last shot, so a longer window finds nothing more."
   },
   {
     "code": "I0001",

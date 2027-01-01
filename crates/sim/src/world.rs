@@ -881,6 +881,9 @@ pub struct World {
     /// weapon's reach (S2's `dfnd`), sized as above: an armed asset is one
     /// that can fire.
     threat_scratch: Reserved<([Fx; 3], Sq)>,
+    /// What the guards that go to look are asked with, a tick at a time (M8's `ears4`);
+    /// empty between ticks.
+    look_scratch: crate::defend::looks::LookScratch,
     /// What the Survey scouts of a group are about and know, gathered once a decision;
     /// empty between ticks.
     group_scratch: crate::survey::sounds::GroupScratch,
@@ -1792,6 +1795,7 @@ impl World {
             protect_room_of(config.seats).ok_or(MapError::Unsized { queue: "protect" })?;
         let breach_nodes = surface.node_count();
         let sighting_room = sighting_room_of(unit_ceiling, beacon_limit);
+        let borders = clusters.border_count();
         let mut world = World {
             match_seed: config.match_seed,
             tick: Tick::ZERO,
@@ -1812,7 +1816,7 @@ impl World {
                 made,
                 ground_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
             ),
-            ways: Ways::new(clusters.border_count(), unit_ceiling, config.seats),
+            ways: Ways::new(borders, unit_ceiling, config.seats),
             last_reports: last_reports_of(config.seats, unit_ceiling),
             fallen_stakes: fallen_stakes_of(config.seats),
             heard: crate::known::Heard::new(config.seats),
@@ -1890,6 +1894,11 @@ impl World {
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
             threat_scratch: Reserved::with_capacity(armed_rows),
+            look_scratch: crate::defend::looks::LookScratch::with_room(
+                crate::math::index::row(unit_ceiling),
+                crate::math::index::row(sighting_room).saturating_add(armed_rows),
+                borders,
+            ),
             group_scratch: crate::survey::sounds::GroupScratch::with_room(
                 ears::ear_rooms_of(&config.rules, config.seats, beacon_limit, unit_ceiling),
                 sighting_room,
@@ -2082,6 +2091,17 @@ impl World {
     pub(crate) fn put_threat_scratch(&mut self, mut scratch: Vec<([Fx; 3], Sq)>) {
         scratch.clear();
         self.threat_scratch = scratch.into();
+    }
+
+    /// The scratch the guards that go to look are asked with, empty between ticks.
+    pub(crate) fn take_look_scratch(&mut self) -> crate::defend::looks::LookScratch {
+        core::mem::take(&mut self.look_scratch)
+    }
+
+    /// Give it back, cleared.
+    pub(crate) fn put_look_scratch(&mut self, mut scratch: crate::defend::looks::LookScratch) {
+        scratch.clear();
+        self.look_scratch = scratch;
     }
 
     /// Every Defend beacon's settings and state (S2's `dfnd`).
@@ -3082,6 +3102,9 @@ impl World {
         }
         if let Some(pickets) = edit.pickets {
             row.settings.pickets = pickets;
+        }
+        if let Some(looks) = edit.looks {
+            row.settings.looks = looks;
         }
         if let Some(ResolvedProtect { escort }) = protect {
             row.settings.escort = escort;
@@ -9013,6 +9036,16 @@ impl World {
             enc.u32(by.raw());
             enc.u32(of.raw());
         }
+        // Whose guards go to look, a block of its own that writes nothing while none does
+        // (M8's `ears4`).
+        let looks = || self.defend.rows().iter().filter(|row| row.settings.looks);
+        if looks().next().is_some() {
+            enc.u8(crate::tables::DefendTable::LOOKS_HASH_TAG);
+            enc.len(table_len(looks().count()));
+            for row in looks() {
+                enc.u32(row.beacon.raw());
+            }
+        }
     }
 
     /// The beacons whose sphere a finished Spire has ever grown (S3's `lic`;
@@ -9576,6 +9609,11 @@ impl World {
                 self.unit_limit,
             ),
             self.sightings.per_seat(),
+        );
+        self.look_scratch = crate::defend::looks::LookScratch::with_room(
+            crate::math::index::row(self.unit_limit),
+            crate::math::index::row(self.sightings.per_seat()).saturating_add(armed_rows),
+            self.ways.borders(),
         );
         self.cell_claims = crate::survey::cells::CellClaims::with_room(self.grounds.grid().cells());
         self.deaths = Reserved::with_capacity(armed_rows);
@@ -11825,7 +11863,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "99376d8d1a948e26",
+            "2685e57b123ffc18",
             "the committed table's rules hash is the one every golden names"
         );
     }

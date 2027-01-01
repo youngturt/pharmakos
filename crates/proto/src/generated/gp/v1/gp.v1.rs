@@ -1956,9 +1956,11 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Handler".into() }fn ty
 ///      required Freshness.
 ///    S4 fills: capability licence and structure state and mast coverage
 ///      (80-89), with reach and radio.
+///    M8's `ears4` fills: enemy knowledge's gunfire heard near (63), with a
+///      required Freshness.
 ///    S6 fills, with the full editor: commander position (23-29), the rest of
 ///      the clock (31-39), own beacon's reports since (46-49), aggregates
-///      (50-59), the rest of enemy knowledge (63-69), the income forecast
+///      (50-59), the rest of enemy knowledge (64-69), the income forecast
 ///      (74-79) and posture (92-99).
 ///
 /// The numbers S3 fills are on the wire from S3's `con6` and have their effect
@@ -1968,7 +1970,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Handler".into() }fn ty
 /// and that refusal, for these predicates.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Condition {
-    #[prost(oneof="condition::Node", tags="1, 2, 3, 20, 21, 30, 40, 41, 42, 43, 44, 45, 60, 61, 62, 70, 71, 72, 73, 90, 91")]
+    #[prost(oneof="condition::Node", tags="1, 2, 3, 20, 21, 30, 40, 41, 42, 43, 44, 45, 60, 61, 62, 63, 70, 71, 72, 73, 90, 91")]
     pub node: ::core::option::Option<condition::Node>,
 }
 /// Nested message and enum types in `Condition`.
@@ -2009,6 +2011,8 @@ pub mod condition {
         EnemyBeaconKnown(super::EnemyBeaconKnown),
         #[prost(message, tag="62")]
         EnemyStructureNear(super::EnemyStructureNear),
+        #[prost(message, tag="63")]
+        HeardNear(super::HeardNear),
         /// --- economy (70-79) --------------------------------------------------
         #[prost(message, tag="70")]
         Treasury(super::Treasury),
@@ -2358,7 +2362,8 @@ const NAME: &'static str = "EnemyUnitsNear";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.EnemyUnitsNear".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.EnemyUnitsNear".into() }}
 /// The place an enemy predicate measures from. It spells Location's three fixed
-/// arms on Location's numbers, and has no site arm: `on`, `covering` and `toward`
+/// arms on Location's numbers, adds one of its own, the commander, and has no site
+/// arm: `on`, `covering` and `toward`
 /// say where a thing is built, which is no place to measure from, and a condition
 /// that could name a feature would have to rank one, which a condition never does.
 ///
@@ -2366,7 +2371,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.EnemyUnitsNear".into()
 /// never spell one place two ways. Location's site range is held here too.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct NearPlace {
-    #[prost(oneof="near_place::Place", tags="1, 2, 3")]
+    #[prost(oneof="near_place::Place", tags="1, 2, 3, 4")]
     pub place: ::core::option::Option<near_place::Place>,
 }
 /// Nested message and enum types in `NearPlace`.
@@ -2379,6 +2384,11 @@ pub mod near_place {
         BeaconAnchor(super::BeaconRef),
         #[prost(message, tag="3")]
         Safest(super::Safest),
+        /// Where the seat's commander stands. Legal only in HeardNear.near: the
+        /// verifier refuses it in the other predicates (E0423). Location holds this
+        /// number, so no arm of its own ever lands on it.
+        #[prost(message, tag="4")]
+        MyCommander(super::MyCommander),
     }
 }
 impl ::prost::Name for NearPlace {
@@ -2447,6 +2457,80 @@ impl ::prost::Name for AnyStructure {
 const NAME: &'static str = "AnyStructure";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.AnyStructure".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.AnyStructure".into() }}
+/// Whether a sound was heard that is surely within a radius of a place, under a
+/// freshness window (M8's `ears4`; docs/design/sensing.md, section 3.6). What is
+/// heard is a patch, the squares of the map a sound may have come from, and never a
+/// place. This is true when the commander knows of a patch every square of which has
+/// its middle within the radius. A broad patch over the place is not enough: the
+/// sound may have come from outside.
+///
+/// It reads what the commander knows, as the other predicates of this family do: what
+/// it heard itself while it is out, and what its Stake's group heard while it stands
+/// at one. It says nothing of who made the sound, which nobody knows.
+///
+/// It is of guns that are not in view. A shot from a square where the commander has a
+/// look of this round at an armed enemy is accounted for by that look and not heard, so
+/// it leaves this false: EnemyUnitsNear asks after what is seen.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HeardNear {
+    #[prost(message, optional, tag="1")]
+    pub near: ::core::option::Option<NearPlace>,
+    /// Whole voxels from `near`, inclusive, as a straight-line distance on the map,
+    /// whatever the heights. Required: 0 is no radius, and an omitted radius is not
+    /// one of the header's named defaults, so it is a verifier error.
+    #[prost(uint32, tag="2")]
+    pub radius_voxels: u32,
+    /// Required, as EnemyUnitsNear.freshness is. The age is that of the last time it
+    /// was heard. VISIBLE_NOW is heard less than two rounds of listening ago, one
+    /// second: everybody listens once a round, half a second, so a single shot is
+    /// heard up to a round late. A shorter window counts as that second. A sound is
+    /// kept for the rules table's `sensing.ear_memory_ms` after it was last heard, so a
+    /// longer window asks no farther back, and the verifier says so (W0725).
+    #[prost(message, optional, tag="3")]
+    pub freshness: ::core::option::Option<Freshness>,
+    /// What was heard. Required.
+    #[prost(enumeration="heard_near::Sound", tag="4")]
+    pub sound: i32,
+}
+/// Nested message and enum types in `HeardNear`.
+pub mod heard_near {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Sound {
+        Unspecified = 0,
+        /// A gun.
+        Gunfire = 1,
+        /// A voice on the radio. Held for step B: no voice can be heard yet, so the
+        /// verifier refuses it (E0032) and the editor does not offer it.
+        Voice = 2,
+    }
+    impl Sound {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "SOUND_UNSPECIFIED",
+                Self::Gunfire => "GUNFIRE",
+                Self::Voice => "VOICE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "SOUND_UNSPECIFIED" => Some(Self::Unspecified),
+                "GUNFIRE" => Some(Self::Gunfire),
+                "VOICE" => Some(Self::Voice),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for HeardNear {
+const NAME: &'static str = "HeardNear";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.HeardNear".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.HeardNear".into() }}
 /// The seat treasury in whole $.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Treasury {
@@ -2647,7 +2731,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.FallbackPatrol".into()
 /// own because the fixed reflex names it directly and the editor renders it as
 /// a place, not as a beacon.
 ///
-/// Numbers 4-9 are free for a further fixed form.
+/// Numbers 5-9 are free for a further fixed form.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Location {
     #[prost(oneof="location::Place", tags="1, 2, 3, 10, 11, 12")]
@@ -3360,6 +3444,17 @@ pub struct DefendSettings {
     /// picket down) and be told apart from a row that leaves the count alone.
     #[prost(uint32, optional, tag="4")]
     pub picket_scouts: ::core::option::Option<u32>,
+    /// Whether a guard goes to look where guns were heard (M8's `ears4`;
+    /// docs/design/sensing.md, section 3.6). Off unless written. While it is on, one
+    /// guard, once for each noise that the Stake's group knows to a few squares of the
+    /// map, walks to the nearest of them and home again: only while the Stake has no
+    /// threat to go after and another guard stays, and no farther than `pursue` lets a
+    /// guard follow: NEVER, the engagement radius; SPHERE_EDGE, the sphere; and
+    /// WHILE_IN_REACH, the rules table's `defend.look_past_sphere_voxels` past it.
+    /// `optional`, so that a `set_mandate_settings` row can write `false` and be told
+    /// apart from a row that leaves it alone.
+    #[prost(bool, optional, tag="7")]
+    pub look_at_gunfire: ::core::option::Option<bool>,
     /// Empty the beacon's `protect` list (decisions-log item 184 (3)), as
     /// BuildSettings' `clear_protected_areas` empties its list, under the same
     /// rules: a plain bool, never written as false; one field of a
@@ -6347,6 +6442,16 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Combat".int
         /// decision 17: 6
         #[prost(uint32, tag="1")]
         pub picket_radius_voxels: u32,
+        /// How far past its Stake's sphere a guard goes to look where guns were heard,
+        /// under `pursue` WHILE_IN_REACH, in voxels (M8's `ears4`; docs/design/sensing.md,
+        /// section 3.6). The sim reads it at load, refused unless it is at least 1 and,
+        /// with the largest sphere, a voxel length.
+        ///
+        /// PLACEHOLDER: how far a guard goes under WHILE_IN_REACH — owner, at S4's stage demo.
+        ///
+        /// 24
+        #[prost(uint32, tag="2")]
+        pub look_past_sphere_voxels: u32,
     }
 impl ::prost::Name for Defend {
 const NAME: &'static str = "Defend";

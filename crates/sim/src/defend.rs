@@ -67,6 +67,9 @@
 //!   quarry walks to the nearest friendly repair drone (spec: "damaged units
 //!   fall back to the nearest friendly repair drone"), the one it walks to
 //!   soonest ([`repair_drone_for`]), as does a damaged picket.
+//! * **A guard out to look.** With `look_at_gunfire` on, one guard goes to see where
+//!   guns were heard and comes home ([`looks`]): after its quarry and its own repair,
+//!   and before the commander's escort.
 //! * **The picket.** Its scouts patrol a ring `defend.picket_radius_voxels`
 //!   outside the sphere's edge, [`PICKET_LEGS`] points around the beacon, the
 //!   pickets spaced evenly on it; once every picket stands at its point the
@@ -77,6 +80,8 @@
 //! Nothing here allocates on a tick without a Defend beacon, and the Defend
 //! table is walked in ascending beacon id, the units in ascending row, so
 //! every choice is a total order (AGENTS.md section 4.6).
+
+pub(crate) mod looks;
 
 use crate::arms::{Threat, WeaponRow};
 use crate::attack::Party;
@@ -121,7 +126,7 @@ where
     M: crate::seams::Meter + ?Sized,
     F: FnMut(Known),
 {
-    walk_known_threats(world, eyes, None, meter, each);
+    walk_known_threats(world, eyes, |_, _| true, meter, each);
 }
 
 /// [`for_each_known_threat_metered`] held to the sphere centred on `centre`, of radius
@@ -136,27 +141,28 @@ fn for_each_known_threat_near<F: FnMut(Known)>(
     radius: Fx,
     each: F,
 ) {
-    walk_known_threats(
-        world,
-        eyes,
-        Some((centre, Sq::of_radius(radius))),
-        &(),
-        each,
-    );
+    walk_known_threats(world, eyes, is_near(centre, radius), &(), each);
+}
+
+/// [`for_each_known_threat_metered`] held to the assets `near` says yes to, by where each
+/// stands and how far its gun reaches: the others are passed over before their line of
+/// sight is asked.
+fn for_each_known_threat_where<N, F>(world: &World, eyes: Holder, near: N, each: F)
+where
+    N: Fn([Fx; 3], Fx) -> bool,
+    F: FnMut(Known),
+{
+    walk_known_threats(world, eyes, near, &(), each);
 }
 
 /// The walk behind [`for_each_known_threat_metered`],
-/// [`for_each_known_threat_near`] and [`sphere_threat`]: `near`, when given,
-/// passes over an asset outside it before its line of sight is asked, and a
-/// beacon outside it before its seat's core is looked for.
-fn walk_known_threats<M, F>(
-    world: &World,
-    eyes: Holder,
-    near: Option<([Fx; 3], Sq)>,
-    meter: &M,
-    mut each: F,
-) where
+/// [`for_each_known_threat_near`] and [`sphere_threat`]: an asset that `near` says no
+/// to, by its place and its gun's range, is passed over before its line of sight is
+/// asked, and a beacon before its seat's core is looked for.
+fn walk_known_threats<M, N, F>(world: &World, eyes: Holder, near: N, meter: &M, mut each: F)
+where
     M: crate::seams::Meter + ?Sized,
+    N: Fn([Fx; 3], Fx) -> bool,
     F: FnMut(Known),
 {
     let Some(seat) = world.seat_of_holder(eyes) else {
@@ -181,7 +187,9 @@ fn walk_known_threats<M, F>(
             continue;
         };
         let target = Target::unit(world.rules(), kind, *at);
-        report(world, eyes, near, target, weapon, meter, &mut each);
+        if near(*at, weapon.range()) {
+            report(world, eyes, target, weapon, meter, &mut each);
+        }
     }
     let structures = world.structures();
     let rows = structures
@@ -203,7 +211,9 @@ fn walk_known_threats<M, F>(
             continue;
         };
         let target = Target::structure(world.rules(), kind, *at);
-        report(world, eyes, near, target, weapon, meter, &mut each);
+        if near(*at, weapon.range()) {
+            report(world, eyes, target, weapon, meter, &mut each);
+        }
     }
     let beacons = world.beacons();
     let rows = beacons
@@ -214,7 +224,8 @@ fn walk_known_threats<M, F>(
         .zip(Row::all());
     for (((owner, hp), at), row) in rows {
         meter.rows(1);
-        if !hp.is_alive() || !enemy(seat, *owner) || !is_near(near, *at) {
+        let weapon = world.rules().core_weapon();
+        if !hp.is_alive() || !enemy(seat, *owner) || !near(*at, weapon.range()) {
             continue;
         }
         let Some(id) = beacons.id_of(row) else {
@@ -226,9 +237,8 @@ fn walk_known_threats<M, F>(
         report(
             world,
             eyes,
-            near,
             Target::beacon(world.rules(), *at),
-            world.rules().core_weapon(),
+            weapon,
             meter,
             &mut each,
         );
@@ -240,24 +250,23 @@ pub(crate) fn enemy(seat: SeatId, owner: u8) -> bool {
     SeatId::new(owner).is_some() && owner != seat.raw()
 }
 
-/// Whether `at` stands inside `near`, a centre and a squared radius: its edge is
-/// inside, and with none given everywhere is.
-fn is_near(near: Option<([Fx; 3], Sq)>, at: [Fx; 3]) -> bool {
-    near.is_none_or(|(centre, limit)| Sq::between(at, centre) <= limit)
+/// Whether an asset stands within `radius` of `centre`, its edge inside, however far its
+/// gun reaches.
+fn is_near(centre: [Fx; 3], radius: Fx) -> impl Fn([Fx; 3], Fx) -> bool {
+    let limit = Sq::of_radius(radius);
+    move |at, _| Sq::between(at, centre) <= limit
 }
 
-/// Hand one armed enemy asset to `each` when the sensors of `eyes` see it
-/// (and it stands inside `near`, when that is given).
+/// Hand one armed enemy asset to `each` when the sensors of `eyes` see it.
 fn report<M: crate::seams::Meter + ?Sized, F: FnMut(Known)>(
     world: &World,
     eyes: Holder,
-    near: Option<([Fx; 3], Sq)>,
     target: Target,
     weapon: WeaponRow,
     meter: &M,
     each: &mut F,
 ) {
-    if is_near(near, target.at) && world.holder_sees_metered(eyes, target, meter) {
+    if world.holder_sees_metered(eyes, target, meter) {
         each(Known {
             at: target.at,
             threat: Threat::of(Some(weapon)),
@@ -284,8 +293,7 @@ pub(crate) fn sphere_threat<M: crate::seams::Meter + ?Sized>(
     meter: &M,
 ) -> u64 {
     let mut sum: u64 = 0;
-    let near = Some((centre, Sq::of_radius(radius)));
-    walk_known_threats(world, eyes, near, meter, |known| {
+    walk_known_threats(world, eyes, is_near(centre, radius), meter, |known| {
         sum = sum.saturating_add(known.threat.milli_hp_per_second());
     });
     sum
@@ -467,6 +475,7 @@ pub(crate) fn update(world: &mut World) {
     }
     attackers.clear();
     world.put_attacker_scratch(attackers);
+    looks::update(world);
 }
 
 /// The quarry of Defend beacon `home`'s guards, while they have one: what a
@@ -965,8 +974,14 @@ pub(crate) fn run_guard(world: &mut World, unit: u32) -> bool {
     let Some(here) = world.units().positions().get(index).copied() else {
         return true;
     };
+    // One out to look that is out of touch has heard of nothing but what it sees.
+    let sees_alone = looks::is_out_of_touch(world, index);
     if let Some(at) = quarry_at(world, post.seat, row.quarry, |target| {
-        guards_see(world, &post, target)
+        if sees_alone {
+            world.unit_row_sees(index, target)
+        } else {
+            guards_see(world, &post, target)
+        }
     }) {
         let reach = world
             .units()
@@ -980,12 +995,21 @@ pub(crate) fn run_guard(world: &mut World, unit: u32) -> bool {
             Some(range) if crate::programs::within(here, at, range) => world.park_unit(unit),
             _ => steer(world, unit, at),
         }
+        looks::turn_back(world, index);
         return true;
     }
     if fall_back(world, unit, post.seat) {
+        looks::turn_back(world, index);
         return true;
     }
-    match escorted(world, &row, &post) {
+    if looks::walk_on(world, unit, post.seat) {
+        return true;
+    }
+    let commander = escorted(world, &row, &post).filter(|at| {
+        let commander = Target::unit(world.rules(), UnitKind::Commander, *at);
+        !sees_alone || world.unit_row_sees(index, commander)
+    });
+    match commander {
         Some(at) if crate::programs::within(here, at, world.arrive_radius()) => {
             world.park_unit(unit);
         }
@@ -1067,4 +1091,6 @@ pub struct DefendEdit {
     pub pickets: Option<u8>,
     /// The protect list, in order.
     pub protect: Option<Vec<Protect>>,
+    /// `look_at_gunfire`.
+    pub looks: Option<bool>,
 }

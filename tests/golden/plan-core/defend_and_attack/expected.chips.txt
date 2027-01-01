@@ -19,7 +19,11 @@
     /declarative/route/0/place_beacon/initial/mandate/defend/picket_scouts
     integer 0..255, 0 is "no picket"
     = 2 (typed 2), replace
-  4:190-203 "beacon "b_00""
+  4:176-210 "sending a guard to look at gunfire"
+    /declarative/route/0/place_beacon/initial/mandate/defend/look_at_gunfire
+    choice true (yes) | false (no)
+    = true, replace
+  4:226-239 "beacon "b_00""
     /declarative/route/0/place_beacon/initial/mandate/defend/protect/0/beacon
     reference BEACON [beacon_id, nearest, weakest, most_threatened, safest]
     = {"beacon_id":"b_00"}, replace
@@ -77,11 +81,15 @@
     /declarative/route/2/interface/rows/0/set_mandate_settings/attack/breach_allowed
     choice true (yes) | false (no)
     = false, replace
-  6:229-233 "wall"
-    /declarative/route/2/interface/rows/2/add_build_target/target/blueprint_id
+  6:234-269 "sending no guard to look at gunfire"
+    /declarative/route/2/interface/rows/2/set_mandate_settings/defend/look_at_gunfire
+    choice true (yes) | false (no)
+    = false, replace
+  6:295-299 "wall"
+    /declarative/route/2/interface/rows/3/add_build_target/target/blueprint_id
     choice "generator" (Generator) | "autocannon" (Autocannon) | "mortar" (Mortar) | "wall" (Wall) | "sentry" (Sentry) | "cable" (Cable) | "proving_house" (Proving House)
     = "wall", replace
-  6:237-253 "voxel 90, 12, 11"
-    /declarative/route/2/interface/rows/2/add_build_target/target/anchor
+  6:303-319 "voxel 90, 12, 11"
+    /declarative/route/2/interface/rows/3/add_build_target/target/anchor
     reference LOCATION [voxel]
     = {"voxel":{"x":90,"y":12,"z":11}}, replace

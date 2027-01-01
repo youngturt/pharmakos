@@ -712,6 +712,9 @@ fn walk_condition(node: &Condition, here: &mut Here, visitor: &mut dyn Visit) {
                 visitor,
             );
         }
+        Some(condition::Node::HeardNear(predicate)) => {
+            walk_near(predicate.near.as_ref(), "heard_near", here, visitor);
+        }
         // The leaves that hold no beacon, place or condition to walk into,
         // named so a new arm is a compile error here rather than a node the
         // walk silently passes over.
@@ -748,7 +751,7 @@ fn walk_near(near: Option<&NearPlace>, predicate: &str, here: &mut Here, visitor
             walk_beacon(beacon, here, BeaconSlot::Own(strings::ROLE_NEAR), visitor);
             here.pop(at);
         }
-        Some(near_place::Place::Safest(_)) | None => {}
+        Some(near_place::Place::Safest(_) | near_place::Place::MyCommander(_)) | None => {}
     }
 }
 

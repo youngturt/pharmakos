@@ -142,7 +142,7 @@ fn errors(text: &str, rules: &RulesTable) -> Vec<(String, String)> {
 #[test]
 fn every_s3_predicate_compiles_and_qualifies_in_every_place_it_can_stand() {
     let cases = predicate_cases();
-    assert_eq!(cases.len(), 8 * 5, "every predicate in every place");
+    assert_eq!(cases.len(), 9 * 5, "every predicate in every place");
     let rules = rules();
     for (step, handlers, fallback, at, _) in cases {
         let text = playbook_with(&step, &handlers, &fallback);
@@ -215,7 +215,8 @@ fn predicate_cases() -> Vec<PlaceCase> {
         )
     };
     // (name, the code `con6` refused it by until S3's `pred`, its body)
-    let predicates: [(&str, &str, &str); 8] = [
+    // (`heard_near`, M8's `ears4`, had no code: it was built as it went on the wire)
+    let predicates: [(&str, &str, &str); 9] = [
         (
             "beacon_units_by_role",
             "E0020",
@@ -248,6 +249,11 @@ fn predicate_cases() -> Vec<PlaceCase> {
         ),
         ("kw_supply", "E0026", r#"{"kw": {"op": "GE", "value": 1}}"#),
         ("kw_draw", "E0027", r#"{"kw": {"op": "GE", "value": 1}}"#),
+        (
+            "heard_near",
+            "",
+            r#"{"near": {"my_commander": {}}, "radius_voxels": 48, "freshness": {"kind": "VISIBLE_NOW"}, "sound": "GUNFIRE"}"#,
+        ),
     ];
     // (step, handlers, fallback, pointer, code)
     let mut cases: Vec<PlaceCase> = Vec::new();
@@ -436,6 +442,11 @@ fn a_number_no_enum_names_in_s3s_constructs_is_e0018() {
             r#"{"enemy_structure_near": {"freshness": {"kind": 99}}}"#,
             "/enemy_structure_near/freshness/kind",
         ),
+        (
+            r#"{"heard_near": {"freshness": {"kind": 99}}}"#,
+            "/heard_near/freshness/kind",
+        ),
+        (r#"{"heard_near": {"sound": 99}}"#, "/heard_near/sound"),
         (
             r#"{"kw_supply": {"kw": {"op": 99, "value": 1}}}"#,
             "/kw_supply/kw/op",

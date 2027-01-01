@@ -105,7 +105,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::MisplacedTarget(_) => (
             "MisplacedTarget",
             Row::Refused(&[
-                "E0407", "E0408", "E0409", "E0410", "E0411", "E0413", "E0420",
+                "E0407", "E0408", "E0409", "E0410", "E0411", "E0413", "E0420", "E0423",
             ]),
         ),
         PlanError::CooldownTooShort { .. } => ("CooldownTooShort", Row::Refused(&["E0108"])),

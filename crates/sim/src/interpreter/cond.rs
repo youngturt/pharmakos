@@ -59,6 +59,8 @@
 //!   `AVOID_KNOWN_THREATS` pays included. A beacon the seat knows of no way to
 //!   is skipped, and where there is none the selector picks nothing.
 
+use crate::air::Patch;
+use crate::ears::SoundKind;
 use crate::interpreter::{BeaconSpec, Cond, Filter, Freshness, Near};
 use crate::knowledge::AssetKind;
 use crate::math::fixed::{Fx, Sq};
@@ -415,7 +417,85 @@ pub(crate) fn evaluate(view: &View<'_>, walks: &mut Walks<'_>, condition: &Cond)
                         && within_radius(seen.at, centre, *radius)
                 }) > 0
             }),
+        Cond::HeardNear(near, radius, fresh) => near_point(view, walks, *near)
+            .is_some_and(|centre| heard_within(view, centre, *radius, *fresh)),
     }
+}
+
+/// Whether the commander knows of gunfire that passes `fresh` and was surely within
+/// `radius` whole voxels of `centre` (`heard_near`): a patch every square of which has
+/// its middle that near, the heights left out. One square outside it is enough for the
+/// sound to have come from there. Reads what the commander's picture heard
+/// ([`World::commander_picture`]), and never the world's guns.
+///
+/// [`World::commander_picture`]: crate::world::World::commander_picture
+fn heard_within(view: &View<'_>, centre: [Fx; 3], radius: u32, fresh: Freshness) -> bool {
+    let world = view.world;
+    let now = world.tick().raw();
+    let mut asked = Asked::default();
+    world
+        .heard_by(world.commander_picture(view.seat))
+        .iter()
+        .any(|heard| {
+            view.meter.rows(1);
+            heard.sounds_like == SoundKind::Gunfire
+                && was_just_heard(fresh, heard.last, now)
+                && !heard.patch.is_empty()
+                && asked.holds_whole(view, heard.patch, centre, radius)
+        })
+}
+
+/// The squares one [`heard_within`] has asked after, by whether their middles are near
+/// enough. Many rows hold the same squares, and the answer is the same in each: so a
+/// square is asked after once, and the whole reading asks after no more than the map has.
+#[derive(Default)]
+struct Asked {
+    within: Patch,
+    outside: Patch,
+}
+
+impl Asked {
+    /// Whether every square of `patch` has its middle within `radius` whole voxels of
+    /// `centre`, on the map. It stops at the first that has not, and each square not
+    /// asked after before is one unit of the decision's work.
+    fn holds_whole(
+        &mut self,
+        view: &View<'_>,
+        patch: Patch,
+        [x, y, _]: [Fx; 3],
+        radius: u32,
+    ) -> bool {
+        if !patch.crossed(self.outside).is_empty() {
+            return false;
+        }
+        let grid = view.world.rules().squares();
+        patch.less(self.within).squares().all(|square| {
+            view.meter.rows(1);
+            let (mx, my) = grid.middle(square);
+            // E7: cannot miss: a map's columns fit an `i16`, and a middle is one of them
+            let (Ok(mx), Ok(my)) = (i16::try_from(mx), i16::try_from(my)) else {
+                return false;
+            };
+            let middle = [Fx::from_voxels(mx), Fx::from_voxels(my), Fx::ZERO];
+            let is_near = within_radius(middle, [x, y, Fx::ZERO], radius);
+            let side = if is_near {
+                &mut self.within
+            } else {
+                &mut self.outside
+            };
+            *side = side.joined(Patch::only(square));
+            is_near
+        })
+    }
+}
+
+/// Whether a sound last heard on tick `last` passes `fresh` on tick `now`.
+///
+/// `VISIBLE_NOW` is heard just now ([`crate::ears::JUST_HEARD_TICKS`]), and a window
+/// shorter than that counts as that: it could miss a lone shot as well.
+fn was_just_heard(fresh: Freshness, last: u32, now: u32) -> bool {
+    // E7: rule: a sound was made on a tick already played, so it is never later than now
+    now.saturating_sub(last) < crate::ears::JUST_HEARD_TICKS || is_fresh(fresh, last, now)
 }
 
 /// How many of the seat's own living units of `kind` `beacon` has: homed to it, or
@@ -472,6 +552,7 @@ fn near_point(view: &View<'_>, walks: &mut Walks<'_>, near: Near) -> Option<[Fx;
             let row = view.beacon_row(resolve_beacon(view, walks, spec)?)?;
             view.row_at(row)
         }
+        Near::Commander => view.commander_at(),
     }
 }
 

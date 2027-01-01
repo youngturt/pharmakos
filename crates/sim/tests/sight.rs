@@ -1032,6 +1032,7 @@ fn a_guard_holds_fire_on_a_quarry_only_another_sensor_sees() {
         pursue: Pursue::Never,
         pickets: 0,
         escort: false,
+        looks: false,
     };
     assert!(world.set_defend(post, guarding, &[]), "a Defend row");
     let stand = on(&world, x - 2, y);

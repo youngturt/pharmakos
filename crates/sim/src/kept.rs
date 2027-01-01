@@ -101,6 +101,9 @@ impl KeptTable {
     pub const HASH_TAG: u8 = 61;
     /// The tag of the refuges' block; nothing while no unit has one.
     pub const REFUGE_HASH_TAG: u8 = 62;
+    /// The tag of the block of records whose guards go to look at gunfire, after
+    /// [`crate::tables::DefendTable::LOOKS_HASH_TAG`]; nothing while none does.
+    pub const LOOKS_HASH_TAG: u8 = 83;
 
     /// Room for `units` units on records, as many records, since each has one, and as
     /// many refuges; `probes` probe areas; and a protect list of `protected` Stakes a
@@ -301,6 +304,16 @@ impl KeptTable {
                 enc.u32(stake.raw());
             }
         }
+        // Whose guards go to look, a block of its own that writes nothing while none does
+        // (M8's `ears4`).
+        let looks = || self.records.iter().filter(|kept| kept.guard.looks);
+        if looks().next().is_some() {
+            enc.u8(Self::LOOKS_HASH_TAG);
+            enc.len(count(looks().count()));
+            for kept in looks() {
+                enc.u32(kept.key);
+            }
+        }
         if !self.refuges.is_empty() {
             enc.u8(Self::REFUGE_HASH_TAG);
             enc.len(count(self.refuges.len()));
@@ -484,6 +497,7 @@ fn settle_one(world: &mut World, kept: &Kept, meter: &dyn Meter) {
             settings.engagement_reading(),
             settings.pursue_reading(),
             settings.escort,
+            settings.looks,
         )
     };
     let guard = world.defend().row_of(beacon).map(|row| read(row.settings));
@@ -771,7 +785,8 @@ pub struct KeptColumns {
     pub roe: Vec<u8>,
     /// Each retreat threshold.
     pub retreat: Vec<u8>,
-    /// Each engagement radius, `pursue`, picket count and escort flag, four a row.
+    /// Each engagement radius, `pursue`, picket count, escort flag and whether a guard
+    /// goes to look at gunfire, five a row.
     pub guard: Vec<u8>,
     /// Each [`Kept::quarry`].
     pub quarry: Vec<u32>,
@@ -830,6 +845,7 @@ impl KeptColumns {
                 guard.pursue.id(),
                 guard.pickets,
                 u8::from(guard.escort),
+                u8::from(guard.looks),
             ]);
             out.quarry.push(kept.quarry);
             out.leg.push(kept.leg);
@@ -889,7 +905,7 @@ impl KeptColumns {
         ];
         if lengths.iter().any(|len| *len != n)
             || Some(self.place.len()) != n.checked_mul(3)
-            || Some(self.guard.len()) != n.checked_mul(4)
+            || Some(self.guard.len()) != n.checked_mul(5)
             || !ascending(&self.key)
         {
             return Err("kept_row");
@@ -925,7 +941,7 @@ impl KeptColumns {
         let who = self.key.iter().zip(&self.sender).zip(&self.seat);
         let home = self.bound.iter().zip(self.place.as_chunks::<3>().0);
         let how = self.mandate.iter().zip(&self.roe).zip(&self.retreat);
-        let guards = self.guard.as_chunks::<4>().0.iter();
+        let guards = self.guard.as_chunks::<5>().0.iter();
         let state = self.sphere.iter().zip(&self.quarry).zip(&self.leg);
         for (
             ((((key, sender), seat), (bound, place)), ((mandate, roe), retreat)),
@@ -933,18 +949,19 @@ impl KeptColumns {
         ) in who.zip(home).zip(how).zip(guards.zip(state))
         {
             let ((sphere, quarry), leg) = state;
-            let [engagement_pct, pursue, pickets, escort] = *guard;
+            let [engagement_pct, pursue, pickets, escort, looks] = *guard;
             let (Some(mandate), Some(pursue)) =
                 (MandateKind::from_id(*mandate), Pursue::from_id(pursue))
             else {
                 return Err("kept_orders");
             };
             // A Defend writ's settings and state are no other writ's.
-            let guards = *guard != [0; 4] || *quarry != NO_QUARRY || *leg != 0;
+            let guards = *guard != [0; 5] || *quarry != NO_QUARRY || *leg != 0;
             if crate::world::Roe::of_setting(*roe, mandate).is_none()
                 || *retreat > 100
                 || engagement_pct > 100
                 || escort > 1
+                || looks > 1
                 || *leg >= crate::defend::PICKET_LEGS
                 || (guards && mandate != MandateKind::Defend)
             {
@@ -970,6 +987,7 @@ impl KeptColumns {
                     pursue,
                     pickets,
                     escort: escort == 1,
+                    looks: looks == 1,
                 },
                 quarry: *quarry,
                 leg: *leg,

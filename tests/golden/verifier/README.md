@@ -769,3 +769,16 @@ a name no blueprint has, so its plan fingerprint moved too), and `E0514` lists i
 can ask about (`e0514_a_predicate_about_a_wall`). No case is new. The gateway's `demo_*_verify`,
 `sighting_verify` and `save_round_one` goldens and the wizard's five reports moved by the version and the
 hashes alone. A save stamped by an earlier verifier does not resume, its stamp refused.
+
+**A rule may ask after gunfire, and a guard may go to look (`VERIFIER_VERSION` 0.1.0-s4.25, `SNAPSHOT_VERSION`
+42, rules revision 27; M8's `ears4`).** Every `report_hash` moved, by the version, by the snapshot's encoding (who is out
+to look, what each Stake is done with, and whether a Defend Stake looks) and by the rules hash
+(`defend.look_past_sphere_voxels`); the domain is unchanged. The catalogue gains `E0032`, for a `heard_near` that asks
+after a voice, `E0423`, for a place measured from the commander in another predicate, and `W0725`, for a window longer
+than a sound is kept. The beginner texts of `E0209` and `E0210` say heard as well as seen, and `E0210`'s message says
+what "now" is of what was asked after, which moves the report of `e0210_a_window_under_visible_now`. Six cases are new:
+`gunfire_near_the_commander`, which qualifies, `w0725_a_window_longer_than_a_sound_is_kept`, which does too,
+`e0032_a_rule_that_asks_after_a_voice`, `e0209_gunfire_with_no_freshness`, `e0210_a_window_under_heard_just_now` and
+`e0423_what_was_seen_near_the_commander`. No other line of a report moved. The gateway's `demo_*_verify`,
+`sighting_verify` and `save_round_one` goldens and the wizard's five reports moved by the version and the hashes alone. A
+save stamped by an earlier verifier does not resume, its stamp refused.

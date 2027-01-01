@@ -1,0 +1,55 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/handlers/0/body/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/handlers/0/body/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0725",
+      "severity": "WARNING",
+      "path": "/declarative/handlers/0/when/heard_near/freshness/known_within_ms",
+      "message": "`known_within_ms` is 240000 ms, and a sound is kept for 180000 ms after it was last heard (`sensing.ear_memory_ms` in the rules table): this asks about the last 180000 ms and no farther back.",
+      "beginner": "Your side forgets gunfire some time after the last shot, so a longer window finds nothing more.",
+      "suggestions": [
+        {
+          "title": "Ask as far back as a sound is kept",
+          "json_patch": "[{\"op\":\"replace\",\"path\":\"/declarative/handlers/0/when/heard_near/freshness/known_within_ms\",\"value\":180000}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    }
+  ],
+  "report_hash": "TtAZmUhaBow=",
+  "rules_hash": "JoXlexI//Bg=",
+  "plan_fingerprint": "zEQ6+KRliwg=",
+  "verifier_version": "0.1.0-s4.25",
+  "size_units": 3,
+  "size_budget": 128
+}
+

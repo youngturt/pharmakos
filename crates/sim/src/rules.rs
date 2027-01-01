@@ -282,6 +282,9 @@ pub struct RulesTable {
     /// `defend.picket_radius_voxels`, typed at load (S2's `dfnd`): how far
     /// beyond the sphere's edge a Defend beacon's pickets patrol.
     picket_radius_voxels: i16,
+    /// `defend.look_past_sphere_voxels`, typed at load (M8's `ears4`): how far past the
+    /// sphere's edge a guard goes to look at gunfire under `WHILE_IN_REACH`.
+    look_past_sphere_voxels: i16,
     /// `licences.resonance_vents`, typed at load (S3's `lic`; decision 6): how
     /// many different vents a seat's finished, powered Generators must tap at a
     /// settlement for the Resonance Spire's licence. Refused at zero, which
@@ -1150,6 +1153,13 @@ impl RulesTable {
         self.attack
     }
 
+    /// How far past its Stake's sphere a guard goes to look where guns were heard, under
+    /// `WHILE_IN_REACH`, in whole voxels (`defend.look_past_sphere_voxels`; M8's `ears4`).
+    #[must_use]
+    pub const fn look_past_sphere_voxels(&self) -> i16 {
+        self.look_past_sphere_voxels
+    }
+
     /// How far beyond its sphere's edge a Defend beacon's pickets patrol, in
     /// whole voxels (`defend.picket_radius_voxels`; S2's `dfnd`).
     #[must_use]
@@ -1385,6 +1395,7 @@ impl RulesTable {
         let attack = crate::attack::AttackRows::read(message)?;
         let grown_sphere_radius_voxels = grown_sphere_radius_of(message, sphere_radius_voxels)?;
         let picket_radius_voxels = picket_radius_of(message, grown_sphere_radius_voxels)?;
+        let look_past_sphere_voxels = look_past_sphere_of(message, grown_sphere_radius_voxels)?;
         let spire_build_ticks = build_ticks_of(
             message,
             "structures.resonance_spire_build_ms",
@@ -1488,6 +1499,7 @@ impl RulesTable {
             sensing,
             attack,
             picket_radius_voxels,
+            look_past_sphere_voxels,
             resonance_vents,
             grown_sphere_radius_voxels,
             spire_build_ticks,
@@ -1841,6 +1853,30 @@ fn picket_radius_of(
             value: format!(
                 "{}; the picket's ring, the sphere's radius and this, is a voxel length, at most {}",
                 defend.picket_radius_voxels,
+                i16::MAX
+            ),
+        })
+}
+
+/// `defend.look_past_sphere_voxels` as a guard that goes to look reads it (M8's `ears4`):
+/// present, at least 1, and a voxel length whose sum with the sphere's largest radius is one
+/// too.
+fn look_past_sphere_of(
+    message: &gp::v1::RulesTable,
+    largest_sphere_voxels: i16,
+) -> Result<i16, RulesError> {
+    let defend = message
+        .defend
+        .as_ref()
+        .ok_or(RulesError::MissingBlock("defend"))?;
+    i16::try_from(defend.look_past_sphere_voxels)
+        .ok()
+        .filter(|past| *past > 0 && past.checked_add(largest_sphere_voxels).is_some())
+        .ok_or_else(|| RulesError::OutOfRange {
+            field: "defend.look_past_sphere_voxels".to_owned(),
+            value: format!(
+                "{}; at least 1, and with the sphere's radius a voxel length, at most {}",
+                defend.look_past_sphere_voxels,
                 i16::MAX
             ),
         })

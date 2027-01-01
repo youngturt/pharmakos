@@ -285,7 +285,7 @@ impl World {
 
     /// Write `heard` to `holder`, counting what made way where `counted`.
     ///
-    /// The noise a scout is out to look at never makes way, and what a scout is done
+    /// The noise a scout or a guard is out to look at never makes way, and what a scout is done
     /// with makes way after the rest: without either it would go home, be told the same
     /// noise there and set out again, for as long as enough others were fresher.
     fn write_heard(&mut self, holder: Holder, heard: Heard, counted: bool) {
@@ -296,7 +296,14 @@ impl World {
             Holder::Unit(row) if crate::survey::is_survey_scout(self, row) => Some(row),
             _ => None,
         };
-        let claim = scout.and_then(|row| self.ears.claim_of(row));
+        let claim = match holder {
+            Holder::Unit(row) => {
+                let leg = self.ears.leg_of(row).filter(|leg| !leg.is_over);
+                let leg = leg.map(|leg| leg.noise);
+                scout.and_then(|row| self.ears.claim_of(row)).or(leg)
+            }
+            _ => None,
+        };
         // A row it is handed is ranked by its age alone: its Stake knows that already.
         let told_it = counted;
         let stays = |row: &Heard| match row {
@@ -623,8 +630,59 @@ impl World {
         self.ears.units.claim(row, NO_KEY);
         self.ears.fired_units.claim(row, NO_KEY);
         self.ears.set_claim(row, None);
+        self.ears.set_leg(row, None);
         self.ears.set_owing(row, false);
         self.ears.set_search(row, &Search::default());
+    }
+
+    /// Where the guard in unit row `row` was sent to look, until it is back in touch
+    /// ([`crate::defend::looks`]).
+    pub(crate) fn leg_of(&self, row: usize) -> Option<crate::ears::Leg> {
+        self.ears.leg_of(row)
+    }
+
+    /// Where the guard `unit` is on its way to look for guns that were heard, if it is.
+    #[must_use]
+    pub fn guard_leg(&self, unit: UnitId) -> Option<crate::ears::Leg> {
+        let leg = self.ears.leg_of(self.units.row_of(unit).ok()?.index());
+        leg.filter(|leg| !leg.is_over)
+    }
+
+    /// The Stake that takes the guard `unit` to be out to look: from when it sends it
+    /// until it is back in touch, whether it is on its way there or home.
+    #[must_use]
+    pub fn guard_is_out_for(&self, unit: UnitId) -> Option<BeaconId> {
+        let leg = self.ears.leg_of(self.units.row_of(unit).ok()?.index())?;
+        Some(leg.sender)
+    }
+
+    /// Every guard sent to look that is not back in touch, by its unit row, ascending.
+    pub(crate) fn guards_out(&self) -> impl Iterator<Item = (usize, crate::ears::Leg)> + '_ {
+        let rows = self.ears.out_to_look();
+        rows.map(|(row, leg)| (crate::math::index::row(row), leg))
+    }
+
+    /// Whether `stake` has a guard out to look.
+    pub(crate) fn has_a_guard_out(&self, stake: BeaconId) -> bool {
+        self.ears.out_to_look().any(|(_, leg)| leg.sender == stake)
+    }
+
+    pub(crate) fn set_leg(&mut self, row: usize, leg: Option<crate::ears::Leg>) {
+        self.ears.set_leg(row, leg);
+    }
+
+    /// Whether `stake` is done with `noise`: it sent a guard to look, or could not.
+    #[must_use]
+    pub fn is_done_with(&self, stake: BeaconId, noise: u32) -> bool {
+        self.beacons
+            .row_of(stake)
+            .is_ok_and(|row| self.ears.is_done_with((row.index(), stake.raw()), noise))
+    }
+
+    pub(crate) fn done_with(&mut self, stake: BeaconId, noise: u32) {
+        if let Ok(row) = self.beacons.row_of(stake) {
+            self.ears.done_with((row.index(), stake.raw()), noise);
+        }
     }
 
     /// `holder` knows that the squares of `seen` have been looked at, in every row
@@ -711,6 +769,12 @@ impl World {
         }
     }
 
+    /// `holder` hears `heard`.
+    #[cfg(test)]
+    pub(crate) fn hear_directly(&mut self, holder: Holder, heard: Heard) {
+        self.write_heard(holder, heard, true);
+    }
+
     /// It is the turn of the scout in unit row `row`.
     #[cfg(test)]
     pub(crate) fn give_a_turn(&mut self, row: usize) {
@@ -751,8 +815,25 @@ impl World {
     /// they went for any more, let it go. At the tick's end, so a claim is always of a
     /// noise its scout knows of. One that no longer goes out owes no cell either, and is
     /// refused nothing; nor is one that knows of no noise.
+    ///
+    /// A guard turns back that its orders no longer send, or that knows nothing of its
+    /// noise any more, and is out no longer once it is back in touch
+    /// ([`crate::defend::looks`]); and only a Defend Stake is done with a noise.
     pub(super) fn let_claims_go(&mut self) {
+        let (beacons, defend) = (&self.beacons, &self.defend);
+        self.ears.forget_the_done(|row, key| {
+            beacons.ids().get(row) == Some(&key) && defend.row_of(BeaconId::new(key)).is_some()
+        });
         for row in 0..crate::math::index::row(self.units.len()) {
+            if let Some(leg) = self.ears.leg_of(row) {
+                let holder = self.holder_of_unit_row(row);
+                let goes = !leg.is_over
+                    && crate::defend::looks::goes_to_look(self, row)
+                    && holder.is_some_and(|holder| self.heard_of(holder, leg.noise).is_some());
+                if !goes {
+                    crate::defend::looks::turn_back(self, row);
+                }
+            }
             if self.ears.owes_a_cell(row) && !crate::survey::goes_out(self, row) {
                 self.ears.set_owing(row, false);
             }

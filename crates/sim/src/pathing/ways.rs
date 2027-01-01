@@ -11,6 +11,7 @@
 //! the unit learnt of the ground itself is [`crate::ground`]'s.
 
 use crate::encoding::Enc;
+use crate::pathing::clusters::Clusters;
 use crate::reserved::Reserved;
 
 /// The tick of a unit that is not shut in.
@@ -31,6 +32,11 @@ pub struct Closed<'a> {
 impl Closed<'_> {
     /// None.
     pub const NONE: Closed<'static> = Closed { words: &[] };
+
+    /// The borders whose bits `words` sets, as [`close_all_past`] fills it.
+    pub(crate) const fn of(words: &[u64]) -> Closed<'_> {
+        Closed { words }
+    }
 
     /// Whether the border numbered `border` is one.
     #[must_use]
@@ -418,8 +424,42 @@ fn pair(enc: &mut Enc, (unit, value): (u32, u32)) {
     enc.u32(value);
 }
 
+/// Set in `words` every border of a cluster that `is_past` says yes to, by its lowest and
+/// its highest column, and no other: a search on them stays among the rest.
+pub(crate) fn close_all_past(
+    clusters: &Clusters,
+    words: &mut Reserved<u64>,
+    is_past: impl Fn([i32; 2], [i32; 2]) -> bool,
+) {
+    words.clear();
+    words.resize(words_of(clusters.border_count()), 0);
+    let last = clusters.size().saturating_sub(1);
+    for cluster in 0..clusters.cluster_count() {
+        let (cx, cy) = clusters.cluster_coord(cluster);
+        let low = [cx, cy].map(|side| side.saturating_mul(clusters.size()));
+        if !is_past(low, low.map(|side| side.saturating_add(last))) {
+            continue;
+        }
+        let beside = [(cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)];
+        for other in beside
+            .into_iter()
+            .filter_map(|(x, y)| clusters.cluster_index(x, y))
+        {
+            let (Ok(a), Ok(b)) = (u16::try_from(cluster), u16::try_from(other)) else {
+                continue;
+            };
+            for border in clusters.borders_between(a, b).into_iter().flatten() {
+                let (word, bit) = split(border);
+                if let Some(word) = words.get_mut(word) {
+                    *word |= bit;
+                }
+            }
+        }
+    }
+}
+
 /// The words a unit's bits take on a map of `borders` borders.
-fn words_of(borders: u32) -> usize {
+pub(crate) fn words_of(borders: u32) -> usize {
     crate::math::index::row(borders.div_ceil(WORD))
 }
 

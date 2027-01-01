@@ -1227,6 +1227,14 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning, decision 17's proposal — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 picket_radius_voxels = 1;               // decision 17: 6
+
+    // How far past its Stake's sphere a guard goes to look where guns were heard,
+    // under `pursue` WHILE_IN_REACH, in voxels (M8's `ears4`; docs/design/sensing.md,
+    // section 3.6). The sim reads it at load, refused unless it is at least 1 and,
+    // with the largest sphere, a voxel length.
+    //
+    // PLACEHOLDER: how far a guard goes under WHILE_IN_REACH — owner, at S4's stage demo.
+    uint32 look_past_sphere_voxels = 2;            // 24
   }
 
   // The support rule's bounds (decisions-log items 138 (3) and 144 (1) to

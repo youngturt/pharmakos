@@ -6,7 +6,7 @@
       "severity": "ERROR",
       "path": "/declarative/handlers/0/when/enemy_beacon_known/freshness/known_within_ms",
       "message": "an enemy predicate must declare its freshness.",
-      "beginner": "Say how recently you must have seen the thing you are asking about.",
+      "beginner": "Say how recently you must have seen or heard the thing you are asking about.",
       "suggestions": [
         {
           "title": "Ask about what was seen in the last 30 seconds",
@@ -44,10 +44,10 @@
       ]
     }
   ],
-  "report_hash": "MHwWRriUDTk=",
-  "rules_hash": "mTdtjRqUjiY=",
+  "report_hash": "fRSB3J+uKYA=",
+  "rules_hash": "JoXlexI//Bg=",
   "plan_fingerprint": "X+qdAKCg3C0=",
-  "verifier_version": "0.1.0-s4.24",
+  "verifier_version": "0.1.0-s4.25",
   "size_units": 3,
   "size_budget": 128
 }

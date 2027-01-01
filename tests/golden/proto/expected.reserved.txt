@@ -51,15 +51,15 @@ gp.v1.BuildSettings
   names:   reclaim_drones, repair_drones
 
 gp.v1.Condition
-  numbers: 22, 23-29, 31-39, 46-49, 50-59, 63-69, 74-79, 80-89, 92-99, 100, 101, 110, 111, 112, 120
+  numbers: 22, 23-29, 31-39, 46-49, 50-59, 64-69, 74-79, 80-89, 92-99, 100, 101, 110, 111, 112, 120
   names:   cmdr_deaths, flag_clear, flag_set, grid_island, jammed, link_up, satellite_pass
 
 gp.v1.DefendSettings
-  numbers: 5, 6, 7-15
+  numbers: 5, 6, 8-15
   names:   auto_fortify, unit_mix
 
 gp.v1.Location
-  numbers: 13-49
+  numbers: 4, 13-49
 
 gp.v1.MandateSettings
   numbers: 3, 4

@@ -1,0 +1,26 @@
+Gunfire near
+Written by hand.
+
+Route
+  1. wait: hold for 1:00.
+
+Rules
+  1. "me", when gunfire was surely within 48 voxels of your commander, heard in the last 30 s:
+    1. duck: hold for 1 s.
+    Then carry on with the route.
+    Fires at most 1 time, and no sooner than every 5 s.
+  2. "home", when gunfire was surely within 60 voxels of the safest own beacon, heard just now:
+    1. listen: hold for 1 s.
+    Then carry on with the route.
+    Fires at most 1 time, and no sooner than every 5 s.
+  3. "short", when gunfire was surely within 48 voxels of your commander, heard in the last 0.3 s (which counts as 1 s):
+    1. look: hold for 1 s.
+    Then carry on with the route.
+    Fires at most 1 time, and no sooner than every 5 s.
+
+Fallback
+  Hold at the safest own beacon.
+
+Budget
+  7 of 128 size units.
+  0 s standing at a beacon along the route.

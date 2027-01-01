@@ -260,6 +260,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Installing a rote on a tower came later in the game. Nothing you wrote was \
                    dropped.",
     },
+    // M8's `ears4`: `heard_near` asking after a voice, which nothing can hear until
+    // M8's step B.
+    Text {
+        code: "E0032",
+        message: "`heard_near` asks after a VOICE, and no voice can be heard in this build; \
+                  GUNFIRE is the only sound it can ask after.",
+        beginner: "Voices on the radio come later in the game. Ask about gunfire instead.",
+    },
     // --- E01xx: limits and required blocks -----------------------------------
     Text {
         code: "E0101",
@@ -383,14 +391,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "E0209",
         message: "an enemy predicate must declare its freshness.",
-        beginner: "Say how recently you must have seen the thing you are asking about.",
+        beginner: "Say how recently you must have seen or heard the thing you are asking about.",
     },
     Text {
         code: "E0210",
-        message: "`known_within_ms` is {found} ms, and a freshness of VISIBLE_NOW reads no \
-                  window; only KNOWN_WITHIN reads one.",
-        beginner: "\"Visible now\" asks about what your side sees this moment, so it takes no \
-                   time window. Leave the window out, or ask about what was seen within it.",
+        message: "`known_within_ms` is {found} ms, and a freshness of VISIBLE_NOW ({now}) reads \
+                  no window; only KNOWN_WITHIN reads one.",
+        beginner: "What is so this moment takes no time window. Leave the window out, or ask \
+                   about what was seen or heard within it.",
     },
     // --- E03xx: control flow -------------------------------------------------
     Text {
@@ -558,6 +566,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         message: "{what} on column {x}, {y}, and one building stands on a column: {then}.",
         beginner: "A beacon's column holds the beacon and nothing else. Choose a column beside \
                    it.",
+    },
+    // M8's `ears4`: only what was heard is measured from the commander.
+    Text {
+        code: "E0423",
+        message: "`my_commander` is a place to measure from in `heard_near` only, and {predicate} \
+                  is not it.",
+        beginner: "Only gunfire can be asked about near your commander. Here, name one of your own \
+                   beacons or a place on the map.",
     },
     // --- E05xx: settings and recycle -----------------------------------------
     Text {
@@ -1124,6 +1140,15 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a \
                    scout or your commander to look first: what a unit sees for itself is \
                    confirmed.",
+    },
+    // M8's `ears4`: a window longer than a sound is kept.
+    Text {
+        code: "W0725",
+        message: "`known_within_ms` is {found} ms, and a sound is kept for {max} ms after it was \
+                  last heard (`sensing.ear_memory_ms` in the rules table): this asks about the \
+                  last {max} ms and no farther back.",
+        beginner: "Your side forgets gunfire some time after the last shot, so a longer window \
+                   finds nothing more.",
     },
     // --- I...: information ---------------------------------------------------
     Text {
@@ -1846,6 +1871,22 @@ pub const FIX_ADD_WINDOW: &str = concat!(
 );
 /// E0210's Fix.
 pub const FIX_DROP_WINDOW: &str = "Leave the window out";
+/// `E0210`'s `{now}`: what `VISIBLE_NOW` asks of something seen.
+pub const NOW_IN_SIGHT: &str = "\"visible now\"";
+/// `E0210`'s `{now}`: what `VISIBLE_NOW` asks of a sound (`heard_near`).
+pub const NOW_HEARD: &str = "\"heard just now\"";
+/// `W0725`'s Fix.
+pub const FIX_HEARD_AS_LONG_AS_KEPT: &str = "Ask as far back as a sound is kept";
+/// [`FIX_VISIBLE_NOW`] for a sound (`heard_near`).
+pub const FIX_HEARD_NOW: &str = "Ask about what was heard just now";
+/// [`FIX_KNOWN_WITHIN`] for a sound.
+pub const FIX_HEARD_WITHIN: &str = "Ask about what was heard within the window";
+/// [`FIX_ADD_WINDOW`] for a sound.
+pub const FIX_ADD_HEARD_WINDOW: &str = concat!(
+    "Ask about what was heard in the last ",
+    fix_window_seconds!(),
+    " seconds"
+);
 /// W0706's Fix: swap the fixed site for the description it should have been.
 pub const FIX_COVER_NEAREST_VENT: &str = "Cover the nearest vent you do not cover yet";
 /// I0003's Fix: write the named default out.

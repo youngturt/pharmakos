@@ -5,8 +5,8 @@
       "code": "E0210",
       "severity": "ERROR",
       "path": "/declarative/handlers/0/when/enemy_units_near/freshness/known_within_ms",
-      "message": "`known_within_ms` is 5000 ms, and a freshness of VISIBLE_NOW reads no window; only KNOWN_WITHIN reads one.",
-      "beginner": "\"Visible now\" asks about what your side sees this moment, so it takes no time window. Leave the window out, or ask about what was seen within it.",
+      "message": "`known_within_ms` is 5000 ms, and a freshness of VISIBLE_NOW (\"visible now\") reads no window; only KNOWN_WITHIN reads one.",
+      "beginner": "What is so this moment takes no time window. Leave the window out, or ask about what was seen or heard within it.",
       "suggestions": [
         {
           "title": "Leave the window out",
@@ -44,10 +44,10 @@
       ]
     }
   ],
-  "report_hash": "quTOVaYHDaw=",
-  "rules_hash": "mTdtjRqUjiY=",
+  "report_hash": "K47+GBVRbFc=",
+  "rules_hash": "JoXlexI//Bg=",
   "plan_fingerprint": "k89looY4IXw=",
-  "verifier_version": "0.1.0-s4.24",
+  "verifier_version": "0.1.0-s4.25",
   "size_units": 3,
   "size_budget": 128
 }

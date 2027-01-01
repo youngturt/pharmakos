@@ -307,6 +307,76 @@ fn malformed() -> Vec<Malformed> {
             "E0111",
             "/enemy_structure_near/near/beacon_anchor",
         ),
+        // M8's `ears4`: `heard_near`, and the commander's own place in it alone.
+        when(
+            &format!(r#"{{"heard_near":{{"radius_voxels":24,{visible},"sound":"GUNFIRE"}}}}"#),
+            "E0101",
+            "/heard_near/near",
+        ),
+        when(
+            &format!(
+                r#"{{"heard_near":{{"near":{{}},"radius_voxels":24,{visible},"sound":"GUNFIRE"}}}}"#
+            ),
+            "E0111",
+            "/heard_near/near",
+        ),
+        when(
+            &format!(
+                r#"{{"heard_near":{{"near":{{"my_commander":{{}}}},{visible},"sound":"GUNFIRE"}}}}"#
+            ),
+            "E0101",
+            "/heard_near/radius_voxels",
+        ),
+        when(
+            &format!(r#"{{"heard_near":{{{near},"sound":"GUNFIRE"}}}}"#),
+            "E0209",
+            "/heard_near/freshness",
+        ),
+        when(
+            &format!(
+                r#"{{"heard_near":{{{near},"freshness":{{"kind":"KNOWN_WITHIN"}},"sound":"GUNFIRE"}}}}"#
+            ),
+            "E0209",
+            "/heard_near/freshness/known_within_ms",
+        ),
+        when(
+            &format!(
+                r#"{{"heard_near":{{{near},"freshness":{{"kind":"VISIBLE_NOW","known_within_ms":5000}},"sound":"GUNFIRE"}}}}"#
+            ),
+            "E0210",
+            "/heard_near/freshness/known_within_ms",
+        ),
+        when(
+            &format!(r#"{{"heard_near":{{{near},{visible}}}}}"#),
+            "E0111",
+            "/heard_near/sound",
+        ),
+        when(
+            &format!(r#"{{"heard_near":{{{near},{visible},"sound":99}}}}"#),
+            "E0018",
+            "/heard_near/sound",
+        ),
+        when(
+            &format!(
+                r#"{{"heard_near":{{"near":{{"beacon_anchor":{{"beacon_id":"b_77"}}}},"radius_voxels":24,{visible},"sound":"GUNFIRE"}}}}"#
+            ),
+            "E0401",
+            "/heard_near/near/beacon_anchor/beacon_id",
+        ),
+        when(
+            &format!(
+                r#"{{"enemy_units_near":{{"near":{{"my_commander":{{}}}},"radius_voxels":24,{count},{visible}}}}}"#
+            ),
+            "E0423",
+            "/enemy_units_near/near/my_commander",
+        ),
+        when(
+            &format!(
+                r#"{{"enemy_structure_near":{{"near":{{"my_commander":{{}}}},"radius_voxels":24,"any_kind":{{}},{visible}}}}}"#
+            ),
+            "E0423",
+            "/enemy_structure_near/near/my_commander",
+        ),
         // The rule applied to the predicates that already had their effect.
         when(
             r#"{"beacon_hp_pct":{"beacon":{},"pct":{"op":"LT","value":50}}}"#,
@@ -385,6 +455,16 @@ fn well_formed() -> Vec<String> {
             r#"{{"enemy_structure_near":{{{near},"any_kind":{{}},"freshness":{{"kind":"VISIBLE_NOW"}}}}}}"#
         )),
         ruled(r#"{"kw_supply":{"kw":{"op":"LT","value":20}}}"#),
+        ruled(&format!(
+            r#"{{"heard_near":{{{near},"freshness":{{"kind":"KNOWN_WITHIN","known_within_ms":2147483647}},"sound":"GUNFIRE"}}}}"#
+        )),
+        ruled(
+            r#"{"heard_near":{"near":{"my_commander":{}},"radius_voxels":4294967295,"freshness":{"kind":"VISIBLE_NOW"},"sound":"GUNFIRE"}}"#,
+        ),
+        // Refused for its stage on both sides, by its one code.
+        ruled(&format!(
+            r#"{{"heard_near":{{{near},"freshness":{{"kind":"VISIBLE_NOW"}},"sound":"VOICE"}}}}"#
+        )),
         ruled(r#"{"kw_draw":{"kw":{"op":"GT","value":4}}}"#),
         placed(r#"{"toward":{"feature":{"vent":{"rank":"NEAREST","coverage":"UNCOVERED"}}}}"#),
         placed(r#"{"toward":{"feature":{"seam":{"rank":"NEAREST","coverage":"ANY"}}}}"#),
@@ -459,6 +539,62 @@ fn a_well_formed_construct_qualifies_and_the_sim_compiles_it() {
             }
         }
     }
+}
+
+/// M8's `ears4`: `no_radius_and_no_freshness_are_refused`, each at its own place, in
+/// both the sim and the Ledger, so neither is read as "anywhere" or "ever".
+#[test]
+fn no_radius_and_no_freshness_are_refused() {
+    let rules = rules();
+    for (left_out, code, at, body) in [
+        (
+            "radius",
+            "E0101",
+            "/heard_near/radius_voxels",
+            r#"{"heard_near":{"near":{"my_commander":{}},"freshness":{"kind":"VISIBLE_NOW"},"sound":"GUNFIRE"}}"#,
+        ),
+        (
+            "freshness",
+            "E0209",
+            "/heard_near/freshness",
+            r#"{"heard_near":{"near":{"my_commander":{}},"radius_voxels":48,"sound":"GUNFIRE"}}"#,
+        ),
+    ] {
+        let text = ruled(body);
+        assert_eq!(
+            errors(&text, &rules),
+            [(code.to_owned(), format!("{WHEN}{at}"))],
+            "no {left_out}"
+        );
+        let decoded: Playbook = json::decode(&text).expect("the case decodes");
+        assert!(Plan::compile(&decoded, &rules).is_err(), "no {left_out}");
+    }
+}
+
+/// M8's `ears4`: nothing speaks yet, so a file that waits on a voice is refused with a
+/// code of its own, by the sim and the Ledger both, and gunfire is not.
+#[test]
+fn a_voice_is_refused_until_there_are_voices() {
+    let rules = rules();
+    let text = |sound: &str| {
+        ruled(&format!(
+            r#"{{"heard_near":{{"near":{{"my_commander":{{}}}},"radius_voxels":48,"freshness":{{"kind":"VISIBLE_NOW"}},"sound":"{sound}"}}}}"#
+        ))
+    };
+    let voice = text("VOICE");
+    assert_eq!(
+        errors(&voice, &rules),
+        [("E0032".to_owned(), format!("{WHEN}/heard_near/sound"))]
+    );
+    let decoded: Playbook = json::decode(&voice).expect("the case decodes");
+    let error = Plan::compile(&decoded, &rules).expect_err("nothing speaks yet");
+    let refusal = Refusal::of(&error).expect("an entry of the sim's refusal table");
+    assert_eq!(code_for_construct(refusal.construct), Some("E0032"));
+
+    let guns = text("GUNFIRE");
+    assert_eq!(errors(&guns, &rules), []);
+    let decoded: Playbook = json::decode(&guns).expect("the case decodes");
+    assert!(Plan::compile(&decoded, &rules).is_ok());
 }
 
 /// S3's plan, decision 8: an absent `on_fail` reads as SKIP (the register's

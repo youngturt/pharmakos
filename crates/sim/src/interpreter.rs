@@ -1030,6 +1030,9 @@ pub enum Cond {
     /// of a kind, or of any kind (`None`), within a radius of a place, under a
     /// freshness window.
     EnemyStructureNear(Near, u32, Option<crate::tables::StructureKind>, Freshness),
+    /// `heard_near`: whether the commander knows of gunfire that was surely
+    /// within a radius of a place, under a freshness window (M8's `ears4`).
+    HeardNear(Near, u32, Freshness),
     /// `kw_supply`: the seat's whole power supply, in whole `kW`.
     KwSupply(Cmp, i64),
     /// `kw_draw`: the seat's whole power draw, in whole `kW`.
@@ -1046,6 +1049,8 @@ pub enum Near {
     Voxel([i16; 3]),
     /// The anchor of whichever own beacon the selector picks.
     Beacon(BeaconSpec),
+    /// Where the seat's commander stands: [`Cond::HeardNear`]'s only.
+    Commander,
 }
 
 /// How fresh a sighting must be for an enemy predicate to count it
@@ -1055,7 +1060,8 @@ pub enum Freshness {
     /// Seen on this decision tick's look: sightings are recorded on every
     /// decision tick before the decision phase reads them
     /// ([`crate::survey::record_sightings`], run from the programs phase), so
-    /// "visible now" is a sighting whose tick is the current one.
+    /// "visible now" is a sighting whose tick is the current one. Of a sound,
+    /// heard less than two rounds of listening ago ([`Cond::HeardNear`]).
     VisibleNow,
     /// Seen within this many game milliseconds, inclusive: at least 1.
     KnownWithin(Ms),
@@ -2150,6 +2156,7 @@ fn compile_attack_settings(
 /// The Defend settings a row names (S2's `dfnd`): `engagement_radius_pct`,
 /// refused past 100; `pursue`, refused when it is a number this build does
 /// not name; `picket_scouts`, refused past what Defend's byte column holds;
+/// `look_at_gunfire`, a written `false` standing the guard down;
 /// and the protect list, each entry `my_commander` or one of the seat's own
 /// beacons by name or selector. Each is written only when the row names it.
 ///
@@ -2211,6 +2218,7 @@ fn compile_defend_settings(
         pursue,
         pickets,
         protect,
+        looks: defend.look_at_gunfire,
     })
 }
 
@@ -2821,6 +2829,7 @@ fn mandate_fields(mandate: &gp::v1::mandate_settings::Mandate) -> Result<u32, Pl
             set(defend.engagement_radius_pct != 0),
             set(defend.pursue != 0),
             set(defend.picket_scouts.is_some()),
+            set(defend.look_at_gunfire.is_some()),
         ]),
         // S2's `atk`: the verifier's `attack_fields`, field for field: a
         // written launch or retreat condition is a field each.
@@ -3235,7 +3244,7 @@ fn compile_cond(
             Ok(Cond::BeaconHasStructure(beacon, kind))
         }
         gp::v1::condition::Node::EnemyUnitsNear(predicate) => {
-            let near = compile_near(predicate.near.as_ref(), names, "enemy_units_near.near")?;
+            let near = compile_enemy_near(predicate.near.as_ref(), names, "enemy_units_near.near")?;
             let radius = compile_radius(predicate.radius_voxels, "enemy_units_near.radius_voxels")?;
             let (cmp, value) = int_compare(predicate.count.as_ref(), "enemy_units_near.count")?;
             let fresh =
@@ -3246,7 +3255,8 @@ fn compile_cond(
             compile_freshness(predicate.freshness.as_ref(), "enemy_beacon_known.freshness")?,
         )),
         gp::v1::condition::Node::EnemyStructureNear(predicate) => {
-            let near = compile_near(predicate.near.as_ref(), names, "enemy_structure_near.near")?;
+            let near =
+                compile_enemy_near(predicate.near.as_ref(), names, "enemy_structure_near.near")?;
             let radius = compile_radius(
                 predicate.radius_voxels,
                 "enemy_structure_near.radius_voxels",
@@ -3263,6 +3273,13 @@ fn compile_cond(
                 "enemy_structure_near.freshness",
             )?;
             Ok(Cond::EnemyStructureNear(near, radius, kind, fresh))
+        }
+        gp::v1::condition::Node::HeardNear(predicate) => {
+            let near = compile_near(predicate.near.as_ref(), names, "heard_near.near")?;
+            let radius = compile_radius(predicate.radius_voxels, "heard_near.radius_voxels")?;
+            let fresh = compile_freshness(predicate.freshness.as_ref(), "heard_near.freshness")?;
+            check_sound(predicate.sound)?;
+            Ok(Cond::HeardNear(near, radius, fresh))
         }
         gp::v1::condition::Node::KwSupply(predicate) => {
             let (cmp, value) = int_compare(predicate.kw.as_ref(), "kw_supply.kw")?;
@@ -3331,8 +3348,38 @@ fn compile_blueprint(
     Ok(kind)
 }
 
-/// An enemy predicate's `near`: a voxel on the map, or an own beacon by
-/// selector (`safest` among them).
+/// `heard_near.sound`: gunfire, the only sound anything hears in this build. A
+/// voice is refused for its stage, so no condition waits on what cannot come.
+fn check_sound(sound: i32) -> Result<(), PlanError> {
+    use gp::v1::heard_near::Sound;
+    match Sound::try_from(sound) {
+        Ok(Sound::Unspecified) => Err(PlanError::UnsetEnum("heard_near.sound")),
+        Ok(Sound::Gunfire) => Ok(()),
+        Ok(Sound::Voice) => Err(REFUSE_HEARD_VOICE.error()),
+        Err(_) => Err(PlanError::UnknownEnum {
+            field: "heard_near.sound",
+            value: sound,
+        }),
+    }
+}
+
+/// The `near` of a predicate about what was seen, which has no meaning for the
+/// commander's own place: refused, never read as another.
+fn compile_enemy_near(
+    near: Option<&gp::v1::NearPlace>,
+    names: &Names<'_>,
+    field: &'static str,
+) -> Result<Near, PlanError> {
+    match compile_near(near, names, field)? {
+        Near::Commander => Err(PlanError::MisplacedTarget(
+            "`my_commander` is a place to measure from in `heard_near` only",
+        )),
+        place => Ok(place),
+    }
+}
+
+/// An enemy predicate's `near`: a voxel on the map, an own beacon by selector
+/// (`safest` among them), or the commander.
 fn compile_near(
     near: Option<&gp::v1::NearPlace>,
     names: &Names<'_>,
@@ -3345,6 +3392,7 @@ fn compile_near(
             Ok(Near::Beacon(compile_beacon_ref(Some(reference), names)?))
         }
         Some(gp::v1::near_place::Place::Safest(_)) => Ok(Near::Beacon(BeaconSpec::Safest)),
+        Some(gp::v1::near_place::Place::MyCommander(_)) => Ok(Near::Commander),
         None => Err(PlanError::MissingBlock("near.place")),
     }
 }
@@ -3715,6 +3763,7 @@ pub enum PlanError {
     /// | a Build target (or a removal) anchored on a beacon selector rather than on a voxel or `on` a vent | S3 |
     /// | selector filter `side: ENEMY_KNOWN` | S3 |
     /// | selector filter `tags` | S3 |
+    /// | `heard_near` asking after a `VOICE` | M8, step B |
     ///
     /// S2's `dfnd` lifted Defend's settings, `most_threatened` and
     /// `beacon_under_attack`, and S2's `atk` Attack's settings, which have
@@ -3822,14 +3871,22 @@ pub const REFUSE_FILTER_TAGS: Refusal = Refusal {
             writing tags is legal, reading them is not)",
 };
 
+/// `heard_near` asking after a voice: M8's step B, the first thing that speaks.
+pub const REFUSE_HEARD_VOICE: Refusal = Refusal {
+    name: "heard_near_voice",
+    construct: "predicate `heard_near` asking after a `VOICE`",
+    stage: "M8's step B (voices on the radio; nothing speaks yet, so none is heard)",
+};
+
 /// Every construct the compile refuses for its stage, in the order
 /// [`PlanError::NotAtThisStage`]'s documentation lists them (E8).
-pub const REFUSALS: [Refusal; 5] = [
+pub const REFUSALS: [Refusal; 6] = [
     REFUSE_QUEUE_STRUCTURE,
     REFUSE_BUILD_BLUEPRINT,
     REFUSE_BUILD_BEACON_ANCHOR,
     REFUSE_ENEMY_KNOWN,
     REFUSE_FILTER_TAGS,
+    REFUSE_HEARD_VOICE,
 ];
 
 /// [`PlanError::WallBoxOffAWall`]'s words, apart so that `Display`'s match

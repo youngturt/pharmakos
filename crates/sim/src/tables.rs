@@ -5818,6 +5818,9 @@ pub struct DefendSettings {
     pub pickets: u8,
     /// Whether the protect list holds `my_commander`.
     pub escort: bool,
+    /// Whether a guard goes to look where guns were heard (`look_at_gunfire`; M8's
+    /// `ears4`): off until a row writes it.
+    pub looks: bool,
 }
 
 impl DefendSettings {
@@ -5914,6 +5917,10 @@ impl DefendTable {
     /// The table's tag in the state hash (E29), after the shell table's 1 and
     /// the site block's 2.
     pub const HASH_TAG: u8 = 3;
+
+    /// The hash tag of the Stakes whose guards go to look at gunfire, after
+    /// [`crate::ears::EarTables::DONE_HASH_TAG`].
+    pub const LOOKS_HASH_TAG: u8 = 82;
 
     /// An empty table with room for `beacons` rows, so a row opened inside a
     /// tick allocates nothing.

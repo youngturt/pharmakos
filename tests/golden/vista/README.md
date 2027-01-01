@@ -302,8 +302,11 @@ in `xtask/src/png.rs` apply to them as to the other three.
   locked rows in grey ("The rest of the clock (locked: from S6)", "Commander's
   position (locked: from S6)", "A beacon's reports since (locked: from S6)",
   "Aggregates (locked: from S6)"), the Commander and Own beacon groups, and
-  the start of Enemy knowledge at the frame's bottom edge; 83 rows are drawn
-  and the tree scrolls.
+  the start of Enemy knowledge at the frame's bottom edge; 83 rows were drawn
+  and the tree scrolls. **Re-rendered by M8's `ears4`** (pull request #474) from workflow
+  run 53080310165's artefact at `03efca03` (variance **1009**), when "Gunfire heard near" and its
+  fields joined the list below the frame: 86 rows are drawn. The main session looked at
+  both: the rows in view are the same, and the scroll bar is a little shorter.
 
 All but the ring are flat UI panels on the placeholder theme, so a font, theme
 or layout change in Godot moves them as surely as a change to their input does.
