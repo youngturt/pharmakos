@@ -423,7 +423,7 @@ What you edit, for each end, in the Lull. It reaches a Stake's end by a visit; t
 | Order | Family | Say it? | Worth saying for | Form |
 |---|---|---|---|---|
 | 1 | Go and Not yet | yes | 30 s | – |
-| 2 | Check-in | yes | one beat | – |
+| 2 | Check-in | yes, from M9 | one beat | – |
 | 3 | I am… | yes | 40 s | – |
 | 4 | True, and "not mine" | yes | 20 s | – |
 | 5 | Strangers in sight | yes | 20 s | one byte, by bearing |
@@ -466,16 +466,16 @@ What you edit, for each end, in the Lull. It reaches a Stake's end by a visit; t
 | **Gain** | Each aerial's shape and one of eight directions | One lookup and two sign tests for each end of a pair |
 | **Ground** | Nothing | One line over the column tops for each listener that could hear a call: M7's routine, at most the map's width in steps |
 | **A wedge** | 256 bits for each heard row, in the holder's own room | 256 sign tests, once for each listener that hears |
-| **Calls** | Each set's last beat spoken | A set speaks once a beat, in a slot fixed by its id, so even 300 sets make about one call a tick. A call is worked once, when it is made |
+| **Calls** | Each set's last beat spoken | *Stale: there is no slot, and calls are heard on the ears' round (`m8-plan-voices.md`, section 2).* A set speaks once a beat, in a slot fixed by its id, so even 300 sets make about one call a tick. A call is worked once, when it is made |
 | **The floor** | One number for each listener and channel | Worked again only when a static source starts, stops, falls or changes channel |
 | **Used beats** | One 64-bit word for each page, and one for each holder that has learnt any of it, passed on as looks are and never given to a seat at once | A bit test for each call |
 | **A report** | Its claimed sender and signature, its true sender and kind (hidden, for the recap), its bearing, its check number | Three tests when it arrives |
 | **Heard squares as places to look** | Rows in the heard table, with a room and a count of what made way | Read by Survey and Defend on their decision ticks, as probe areas are now |
-| **The link** | For each pairing: notches left, the count spent, a short queue | One step a second for each end |
-| **Coverage** (P7's gate) | A bit for each Mast and Stake pair | Worked again only for a Mast that is raised or lost, or a pair whose ground changed |
+| **The link** | For each pairing: notches left, the count spent, a short queue | One step a second for each pairing. What is kept is more than this: `m8-plan-link.md`, section 3 |
+| **Coverage** (P7's gate) | *Stale: nothing is kept (`m8-plan-voices.md`).* A bit for each Mast and Stake pair | Worked again only for a Mast that is raised or lost, or a pair whose ground changed |
 | **The Ledger's rings** | Nothing | The same sum over the ground the seat knows, for the calls the orders could make. It estimates and never runs a Push |
 
-No new random stream is needed. No floats: wedges come from sign tests on whole-number cross products. A call's listeners are taken in id order. Together this should add well under a millisecond to a worst tick, but that is a guess until step A of `m8-plan.md` measures it.
+No new random stream is needed (*stale: voices take a fourth, for who speaks first*). No floats: wedges come from sign tests on whole-number cross products. A call's listeners are taken in id order. Together this should add well under a millisecond to a worst tick, but that is a guess until step A of `m8-plan.md` measures it.
 
 ## Appendix D. What changed from the first draft, and why
 
