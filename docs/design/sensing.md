@@ -430,6 +430,8 @@ it yet: a key is pressed only by tests until `voice2a`.*
 - **How a call is taken** (from `voice2a`) goes by the reader's own word and nothing else. A beat is used where that
   word is of the call's own press and holds the beat. With no word of the page, or of another press of it, earlier or
   later, the reader takes every beat as unused, and reads the call: a fresh key deafens nobody.
+  That is for M8, where nobody speaks in another's name. It is settled again before false reports are built, since a
+  stranger who learnt an old page could otherwise use it after a fresh key (decisions-log item 401 (5)).
 - **A machine that stands by several Stakes of its seat** tells each of them which beats it used, and hears from each
   which it knows and how lately that was in touch, as each hears its looks.
 - **A machine homed anew while out of touch** keeps the page of the Stake it left until it stands with its new one.
