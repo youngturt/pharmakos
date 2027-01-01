@@ -91,8 +91,8 @@
 //! From M8's `rumour0` the view says too which things the seat holds only
 //! **unconfirmed** looks of ([`Scope::set_unconfirmed`]; `sensing.md`, section
 //! 3.3), by a setter of its own for the same reason. The view never says why:
-//! whether the Stake that told it stands below Vouched or is in doubt is no
-//! fact of the look. One check reads it, the warning on an Attack target that
+//! whether the Stake that told it stands below Vouched or is in doubt, or it came by
+//! radio, is no fact of the look. One check reads it, the warning on an Attack target that
 //! rests on such a look alone (`W0724`), and it bars nothing.
 //!
 //! # Names of Stakes that are gone (M7's `sense2a`)

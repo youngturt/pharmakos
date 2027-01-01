@@ -1490,8 +1490,8 @@ E0031  ERROR  decode and version  raised at: none at the skeleton (retired by S4
   Installing a rote on a tower came later in the game. Nothing you wrote was dropped.
 
 E0032  ERROR  decode and version  raised at: structure
-  `heard_near` asks after a VOICE, and no voice can be heard in this build; GUNFIRE is the only sound it can ask after.
-  Voices on the radio come later in the game. Ask about gunfire instead.
+  `heard_near` asks after a VOICE, and GUNFIRE is the only sound it can ask after in this build.
+  Your machines hear voices on the radio, but a playbook cannot wait for one yet. Ask about gunfire instead.
 
 E0033  ERROR  decode and version  raised at: structure
   `set_say` says something for a Mast or for anyone at all, which no set does in this build; MURMUR is the only loudness it may ask for.
@@ -2023,14 +2023,14 @@ W0723  WARNING  schedule, conflicts and staleness  raised at: lint
 
 W0724  WARNING  schedule, conflicts and staleness  raised at: semantics
   your seat's only word of {target} is a rumour: unconfirmed, with no confirmed look beside it. Being unconfirmed refuses nothing by itself, but the word may be wrong, and the raid may find nothing there.
-  What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a scout or your commander to look first: what a unit sees for itself is confirmed.
+  What a Stake below Vouched, or one in doubt, tells you is unconfirmed, and so is what comes by radio. Send a scout or your commander to look first: what a unit sees for itself is confirmed.
 
 W0725  WARNING  schedule, conflicts and staleness  raised at: lint
   `known_within_ms` is {found} ms, and a sound is kept for {max} ms after it was last heard (`sensing.ear_memory_ms` in the rules table): this asks about the last {max} ms and no farther back.
   Your side forgets gunfire some time after the last shot, so a longer window finds nothing more.
 
 W0726  WARNING  schedule, conflicts and staleness  raised at: lint
-  nothing this row says AT_ONCE is sent: this Stake is not on the air, and {why}.
+  {what}, and {why}.
   A Stake joins the air when your commander presses KEY there, and that needs the Stake commissioned and a Radio Mast of yours that hears it. Until then its news goes home on foot or by cable.
 
 I0001  INFO  information  raised at: estimate

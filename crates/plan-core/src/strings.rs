@@ -547,7 +547,7 @@ pub const FRESH_NONE: &str = "at no freshness the file names";
 
 /// `HeardNear.Sound.GUNFIRE`.
 pub const SOUND_GUNFIRE: &str = "gunfire";
-/// `HeardNear.Sound.VOICE`, which the verifier refuses until M8's step B.
+/// `HeardNear.Sound.VOICE`, which the verifier refuses until M8's `voice5`.
 pub const SOUND_VOICE: &str = "a voice";
 /// A sound left out, which the verifier refuses.
 pub const SOUND_NONE: &str = "a sound the file does not name";

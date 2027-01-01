@@ -1789,8 +1789,8 @@ impl Semantics<'_> {
 
     /// `W0724` (M8's `rumour0`), once for one target however many rows name
     /// it. It says that the look is unconfirmed and never why: which Stake told
-    /// it, and whether that one stands below Vouched or is in doubt, are not in
-    /// the view. No Fix: whom to raid, and whether to look again first, are the
+    /// it, whether that one stands below Vouched or is in doubt, and whether it came
+    /// by radio are not in the view. No Fix: whom to raid, and whether to look again first, are the
     /// player's.
     fn rumour(&mut self, here: String, quarry: Quarry, target: impl Into<Said>, at: Option<Voxel>) {
         if !self.rumours_told.insert(quarry) {

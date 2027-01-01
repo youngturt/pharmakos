@@ -2089,8 +2089,19 @@ fn what_is_said_off_the_air_is_never_sent() {
     let warns = |rows: &str, scope: &Scope| {
         codes_of(&one_visit("b_01", rows), scope, &snapshot).contains(&"W0726".to_owned())
     };
-    let mut with_a_mast = scope.clone();
-    with_a_mast.set_has_a_mast(true);
+    let mut off_the_roll = scope.clone();
+    off_the_roll.set_has_a_mast(true);
+    let commissioned = StakeHoldfast {
+        vouched: true,
+        entered: true,
+        roll: Roll::SetApart,
+        ..StakeHoldfast::default()
+    };
+    let with_a_mast = off_the_roll.clone();
+    let with_a_mast = with_a_mast
+        .with_holdfast("b_01", commissioned)
+        .expect("ours");
+    let scope = scope.with_holdfast("b_01", commissioned).expect("ours");
     let on_the_air = |stake: &str| {
         let mut scope = scope.clone();
         scope.set_on_the_air(stake).expect("the seat's own");
@@ -2103,6 +2114,13 @@ fn what_is_said_off_the_air_is_never_sent() {
     assert!(!warns(&now, &on_the_air("b_01")), "on the air already");
     assert!(warns(&now, &on_the_air("b_02")), "another Stake's air");
     assert!(!warns(&say("ONLY_AT_HOME"), &scope), "told at home");
+    // A press at a Stake off the roll fails, and a file that commissions it first is quiet.
+    assert!(warns(&keyed, &off_the_roll), "said, and the press fails");
+    assert!(warns(key, &off_the_roll), "the press alone");
+    assert!(!warns(key, &with_a_mast), "on the roll already");
+    let commission = r#"{"press":{"kind":"COMMISSION"}}"#;
+    let all = format!("{commission},{key},{now}");
+    assert!(!warns(&all, &off_the_roll), "commissioned here");
 }
 
 /// `W0714` by the column (decisions-log item 247), as the sim finds a

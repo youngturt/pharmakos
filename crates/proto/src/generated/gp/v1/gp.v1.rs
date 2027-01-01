@@ -2692,8 +2692,8 @@ pub mod heard_near {
         Unspecified = 0,
         /// A gun.
         Gunfire = 1,
-        /// A voice on the radio. Held for step B: no voice can be heard yet, so the
-        /// verifier refuses it (E0032) and the editor does not offer it.
+        /// A voice on the radio. Machines hear them, and no condition asks after one
+        /// yet: the verifier refuses it (E0032) and the editor does not offer it.
         Voice = 2,
     }
     impl Sound {

@@ -3882,7 +3882,7 @@ pub enum PlanError {
     /// | a Build target (or a removal) anchored on a beacon selector rather than on a voxel or `on` a vent | S3 |
     /// | selector filter `side: ENEMY_KNOWN` | S3 |
     /// | selector filter `tags` | S3 |
-    /// | `heard_near` asking after a `VOICE` | M8, step B |
+    /// | `heard_near` asking after a `VOICE` | M8, `voice5` |
     ///
     /// S2's `dfnd` lifted Defend's settings, `most_threatened` and
     /// `beacon_under_attack`, and S2's `atk` Attack's settings, which have
@@ -3990,11 +3990,12 @@ pub const REFUSE_FILTER_TAGS: Refusal = Refusal {
             writing tags is legal, reading them is not)",
 };
 
-/// `heard_near` asking after a voice: M8's step B, the first thing that speaks.
+/// `heard_near` asking after a voice: M8's `voice5`. Voices are heard already, and no
+/// condition reads them.
 pub const REFUSE_HEARD_VOICE: Refusal = Refusal {
     name: "heard_near_voice",
     construct: "predicate `heard_near` asking after a `VOICE`",
-    stage: "M8's step B (voices on the radio; nothing speaks yet, so none is heard)",
+    stage: "M8's `voice5` (voices are heard, and no condition asks after one yet)",
 };
 
 /// A `set_say` entry meant for a Mast or for anyone at all: M8's `voice2b`.

@@ -2513,7 +2513,8 @@ impl SightingTable {
     }
 
     /// Whether each sighting is unconfirmed, a row at a time (M7's
-    /// `sense1b2`): a look only a Stake below Vouched, or one in doubt, had.
+    /// `sense1b2`): a look a Stake below Vouched, or one in doubt, had, or one that
+    /// came by radio (M8's `voice2a`).
     #[must_use]
     pub fn unconfirmed(&self) -> impl ExactSizeIterator<Item = bool> + '_ {
         self.word

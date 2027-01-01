@@ -940,10 +940,10 @@ message KnownGun {
   // two are the same, so also for one in sight now.
   optional int32 told_age_ms = 6;
 
-  // True while the look told here is unconfirmed: only a Stake below Vouched,
-  // or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
-  // look the seat trusts may be kept beside it, of the same place, since this
-  // stands still: this row is the newer look, and says nothing of the older.
+  // True while the look told here is unconfirmed: a Stake below Vouched, or one
+  // in doubt, had it, or it came by radio (docs/design/sensing.md, section 3.3).
+  // An older look the seat trusts may be kept beside it, of the same place, since
+  // this stands still: this row is the newer look, and says nothing of the older.
   bool unconfirmed = 7;
 
   // How old `sighting_age_ms` is, as a client draws it: always set, and FRESH
@@ -978,10 +978,10 @@ message KnownStake {
   // two are the same, so also for one in sight now.
   optional int32 told_age_ms = 6;
 
-  // True while the look told here is unconfirmed: only a Stake below Vouched,
-  // or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
-  // look the seat trusts may be kept beside it, of the same place, since this
-  // stands still: this row is the newer look, and says nothing of the older.
+  // True while the look told here is unconfirmed: a Stake below Vouched, or one
+  // in doubt, had it, or it came by radio (docs/design/sensing.md, section 3.3).
+  // An older look the seat trusts may be kept beside it, of the same place, since
+  // this stands still: this row is the newer look, and says nothing of the older.
   bool unconfirmed = 7;
 
   // How old `sighting_age_ms` is, as a client draws it: always set, and FRESH
@@ -1520,7 +1520,7 @@ message BeaconSummary {
   optional int32 told_age_ms = 19;
 
   // ANOTHER seat's beacon only: true while the look told here is unconfirmed:
-  // only a Stake below Vouched, or one in doubt, had it
+  // a Stake below Vouched, or one in doubt, had it, or it came by radio
   // (docs/design/sensing.md, section 3.3). False while the seat's commander
   // has it in sight: what a unit saw itself is confirmed, and the commander's
   // sight is the seat's as it happens. An older look the seat trusts may be
@@ -3774,9 +3774,10 @@ message RememberedContact {
   // How old `seen_age_ms` is, as a client draws it: always set.
   AgeStep age_step = 10;
 
-  // True while the report this row tells is not trusted: only a Stake below
-  // Vouched, or one in doubt, had the look, or every Stake `marked_by` names is
-  // in doubt where the row is the mark's (docs/design/sensing.md, section 3.3).
+  // True while the report this row tells is not trusted: a Stake below Vouched,
+  // or one in doubt, had the look, it came by radio, or every Stake `marked_by`
+  // names is in doubt where the row is the mark's (docs/design/sensing.md,
+  // section 3.3).
   // As KnownGun.unconfirmed, it says nothing of an older report the seat
   // trusts. So it is not ViewEntity.unconfirmed, which is of the marks alone.
   bool unconfirmed = 11;

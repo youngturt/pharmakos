@@ -252,8 +252,8 @@
     "family": "decode and version",
     "severity": "ERROR",
     "emitter": "structure",
-    "message": "`heard_near` asks after a VOICE, and no voice can be heard in this build; GUNFIRE is the only sound it can ask after.",
-    "beginner": "Voices on the radio come later in the game. Ask about gunfire instead."
+    "message": "`heard_near` asks after a VOICE, and GUNFIRE is the only sound it can ask after in this build.",
+    "beginner": "Your machines hear voices on the radio, but a playbook cannot wait for one yet. Ask about gunfire instead."
   },
   {
     "code": "E0033",
@@ -1317,7 +1317,7 @@
     "severity": "WARNING",
     "emitter": "semantics",
     "message": "your seat's only word of {target} is a rumour: unconfirmed, with no confirmed look beside it. Being unconfirmed refuses nothing by itself, but the word may be wrong, and the raid may find nothing there.",
-    "beginner": "What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a scout or your commander to look first: what a unit sees for itself is confirmed."
+    "beginner": "What a Stake below Vouched, or one in doubt, tells you is unconfirmed, and so is what comes by radio. Send a scout or your commander to look first: what a unit sees for itself is confirmed."
   },
   {
     "code": "W0725",
@@ -1332,7 +1332,7 @@
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "nothing this row says AT_ONCE is sent: this Stake is not on the air, and {why}.",
+    "message": "{what}, and {why}.",
     "beginner": "A Stake joins the air when your commander presses KEY there, and that needs the Stake commissioned and a Radio Mast of yours that hears it. Until then its news goes home on foot or by cable."
   },
   {

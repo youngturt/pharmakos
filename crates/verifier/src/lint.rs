@@ -126,6 +126,8 @@ pub(crate) fn run(
         walls: Vec::new(),
         said: Vec::new(),
         keyed: Vec::new(),
+        commissioned: Vec::new(),
+        commissions_by_description: false,
         raises_a_mast: false,
         out,
     };
@@ -558,8 +560,12 @@ struct Lints<'a> {
     /// The `set_say` rows that say something at once, each with the Stake it is set at,
     /// for `W0726`.
     said: Vec<(String, String)>,
-    /// The Stakes the file presses `KEY` at.
-    keyed: Vec<String>,
+    /// The rows that press `KEY`, each with the Stake it is pressed at.
+    keyed: Vec<(String, String)>,
+    /// The Stakes the file presses `COMMISSION` at.
+    commissioned: Vec<String>,
+    /// Whether it presses one at a Stake it names by description, which may be any.
+    commissions_by_description: bool,
     /// Whether the file has a Radio Mast built.
     raises_a_mast: bool,
     out: &'a mut Builder,
@@ -567,21 +573,45 @@ struct Lints<'a> {
 
 impl Lints<'_> {
     /// `W0726` (M8's `voice2a`): what a Stake is told to say at once, where it is not on
-    /// the air and will not be. Only a Stake the file names is judged: which one a
-    /// description reads is settled as the visit begins.
+    /// the air and will not be; and a `KEY` press at a Stake nobody has commissioned. Only
+    /// a Stake the file names is judged: which one a description reads is settled as the
+    /// visit begins.
     fn unsent(&mut self) {
         let has_a_mast = self.scope.has_a_mast() || self.raises_a_mast;
+        let keyed = core::mem::take(&mut self.keyed);
         for (at, stake) in core::mem::take(&mut self.said) {
             if self.scope.is_on_the_air(&stake) {
                 continue;
             }
-            let why = match (self.keyed.contains(&stake), has_a_mast) {
+            let is_keyed = keyed.iter().any(|(_, of)| *of == stake);
+            let why = match (is_keyed, has_a_mast) {
+                (false, _) => strings::NO_ROW_KEYS_IT,
+                (true, _) if self.stays_uncommissioned(&stake) => strings::NOT_COMMISSIONED,
                 (true, true) => continue,
                 (true, false) => strings::NO_MAST_TO_KEY_IT,
-                (false, _) => strings::NO_ROW_KEYS_IT,
             };
-            self.out.emit(Diag::new("W0726", at).arg("why", why));
+            let what = strings::SAYS_NOTHING_AT_ONCE;
+            self.out
+                .emit(Diag::new("W0726", at).arg("what", what).arg("why", why));
         }
+        for (at, stake) in keyed {
+            if self.stays_uncommissioned(&stake) {
+                let what = strings::KEY_PRESS_FAILS;
+                let why = strings::NOT_COMMISSIONED;
+                self.out
+                    .emit(Diag::new("W0726", at).arg("what", what).arg("why", why));
+            }
+        }
+    }
+
+    /// Whether the snapshot shows `stake` off the roll and no row could put it there. Of a
+    /// Stake the snapshot does not hold, nothing is known.
+    fn stays_uncommissioned(&self, stake: &str) -> bool {
+        let ours = self.scope.beacon(stake);
+        ours.is_some_and(|known| known.side == crate::scope::Ownership::Own)
+            && self.scope.holdfast(stake).roll == crate::scope::Roll::Off
+            && !self.commissions_by_description
+            && !self.commissioned.iter().any(|held| held == stake)
     }
 }
 
@@ -633,13 +663,23 @@ impl Visit for Lints<'_> {
 
     /// What `W0726` reads of a visit: who it lets say what, and whom it keys.
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
+        let commissions = interface.rows.iter().any(|row| match row.row.as_ref() {
+            Some(interface_row::Row::Press(press)) => {
+                press.kind == i32::from(press_row::Kind::Commission)
+            }
+            _ => false,
+        });
         let Some(beacon_ref::Ref::BeaconId(stake)) = interface
             .beacon
             .as_ref()
             .and_then(|beacon| beacon.r#ref.as_ref())
         else {
+            self.commissions_by_description |= commissions;
             return;
         };
+        if commissions {
+            self.commissioned.push(stake.clone());
+        }
         let rows_at = pointer::child(at, "rows");
         for (index, row) in interface.rows.iter().enumerate() {
             match row.row.as_ref() {
@@ -654,7 +694,8 @@ impl Visit for Lints<'_> {
                 Some(interface_row::Row::Press(press))
                     if press.kind == i32::from(press_row::Kind::Key) =>
                 {
-                    self.keyed.push(stake.clone());
+                    let here = pointer::child(&pointer::at(&rows_at, index), "press");
+                    self.keyed.push((here, stake.clone()));
                 }
                 _ => {}
             }

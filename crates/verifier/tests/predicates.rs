@@ -571,7 +571,7 @@ fn no_radius_and_no_freshness_are_refused() {
     }
 }
 
-/// M8's `ears4`: nothing speaks yet, so a file that waits on a voice is refused with a
+/// M8's `ears4`: no condition asks after a voice yet, so a file that waits on one is refused with a
 /// code of its own, by the sim and the Ledger both, and gunfire is not.
 #[test]
 fn a_voice_is_refused_until_there_are_voices() {
@@ -587,7 +587,7 @@ fn a_voice_is_refused_until_there_are_voices() {
         [("E0032".to_owned(), format!("{WHEN}/heard_near/sound"))]
     );
     let decoded: Playbook = json::decode(&voice).expect("the case decodes");
-    let error = Plan::compile(&decoded, &rules).expect_err("nothing speaks yet");
+    let error = Plan::compile(&decoded, &rules).expect_err("no condition asks after a voice yet");
     let refusal = Refusal::of(&error).expect("an entry of the sim's refusal table");
     assert_eq!(code_for_construct(refusal.construct), Some("E0032"));
 

@@ -366,8 +366,12 @@ pub fn event_text(event: &Event) -> String {
             )
         }
         // Not whether a stranger heard it: nobody knows.
-        EventKind::OwnCallKnown => format!("A call that a set of {seat} made is known."),
-        EventKind::ReportTaken => report_taken_line(event.value, &seat),
+        EventKind::OwnCallKnown => format!(
+            "{} was told of a call that {} made.",
+            capitalise(&seat),
+            one_of_ours(event, &seat)
+        ),
+        EventKind::ReportTaken => report_taken_line(event, &seat),
         // Not whose: nobody knows.
         EventKind::VoicePlaced => voice_line(event.value),
         // M7's `sense1d-pulse`: the same words to its owner and to an enemy that
@@ -1518,7 +1522,7 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
              reach"
         }
         StepFailure::NoBeaconRoom => "the seat has no room for another beacon",
-        StepFailure::NoMast => "no lit Radio Mast of yours hears that Stake",
+        StepFailure::NoMast => "no lit Radio Mast of yours hears the Stake",
         StepFailure::NotCommissioned => "only a Stake on the roll joins the air",
         StepFailure::CommanderDead => "the commander died",
         StepFailure::FeatureLost => "the vent or seam it was bound to is gone",
@@ -1831,16 +1835,27 @@ fn voice_line(value: i64) -> String {
     }
 }
 
+/// The Stake or unit of `seat` an event is about.
+fn one_of_ours(event: &Event, seat: &str) -> String {
+    use pharmakos_sim::knowledge::AssetId;
+    let what = match event.subject.map(AssetId::tag) {
+        Some(AssetId::TAG_BEACON) => "a Stake",
+        Some(AssetId::TAG_UNIT) => "a unit",
+        _ => "something",
+    };
+    format!("{what} of {seat}")
+}
+
 /// One thing home was told by radio, by its [`pharmakos_sim::say::What`].
-fn report_taken_line(value: i64, seat: &str) -> String {
+fn report_taken_line(event: &Event, seat: &str) -> String {
     use pharmakos_sim::say::What;
-    let told = match u8::try_from(value).map(What::from_id) {
-        Ok(Some(What::EnemyNear)) => "an enemy is near",
-        Ok(Some(What::UnderAttack)) => "it is under attack",
-        Ok(Some(What::CableCut)) => "a cable is cut",
-        Ok(Some(What::TargetGone)) => "a target is gone",
-        Ok(Some(What::CommanderHunted)) => "the commander is hunted",
-        Ok(None) | Err(_) => "something this build does not name",
+    let told = match u8::try_from(event.value).map(What::from_id) {
+        Ok(Some(What::EnemyNear)) => String::from("an enemy is near"),
+        Ok(Some(What::UnderAttack)) => format!("{} was hit", one_of_ours(event, seat)),
+        Ok(Some(What::CableCut)) => format!("a cable of {seat} is cut"),
+        Ok(Some(What::TargetGone)) => String::from("an enemy Stake it was sent to is gone"),
+        Ok(Some(What::CommanderHunted)) => format!("the commander of {seat} is hunted"),
+        Ok(None) | Err(_) => String::from("something this build does not name"),
     };
     format!("A set of {seat} reported by radio, unconfirmed: {told}.")
 }
@@ -2957,8 +2972,8 @@ pub fn foreign_beacon_remembered(
 
 /// `get_beacon`'s sentence after another seat's beacon's, where the look it is
 /// told by is unconfirmed (`docs/design/sensing.md`, section 3.3).
-pub const UNCONFIRMED_LOOK: &str = "That look is unconfirmed: only a Stake below Vouched, or one in \
-     doubt, had it.";
+pub const UNCONFIRMED_LOOK: &str = "That look is unconfirmed: a Stake below Vouched, or one in \
+     doubt, had it, or it came by radio.";
 
 /// An age in game milliseconds as `45 s` or `3:00`, rounded down, as
 /// [`clock`] renders a fact.
@@ -3331,6 +3346,39 @@ mod tests {
         }
         for value in [-1, 256, i64::MAX] {
             assert_eq!(super::gunfire_line(value), "Gunfire heard.");
+        }
+    }
+
+    /// What a seat is told of a call and of a report: whose it was, and what of theirs.
+    #[test]
+    fn a_report_by_radio_says_what_it_is_of() {
+        use pharmakos_sim::knowledge::AssetId;
+        use pharmakos_sim::tables::{BeaconId, UnitId};
+        let stake = AssetId::of_beacon(BeaconId::new(3)).expect("an id");
+        let unit = AssetId::of_unit(UnitId::new(3)).expect("an id");
+        let line = |kind, value, subject| {
+            super::event_text(&Event {
+                subject: Some(subject),
+                ..event(kind, Some(1), value)
+            })
+        };
+        assert_eq!(
+            line(EventKind::OwnCallKnown, 90, unit),
+            "Seat 1 was told of a call that a unit of seat 1 made."
+        );
+        for (what, of, told) in [
+            (1, unit, "an enemy is near"),
+            (2, unit, "a unit of seat 1 was hit"),
+            (2, stake, "a Stake of seat 1 was hit"),
+            (3, stake, "a cable of seat 1 is cut"),
+            (4, stake, "an enemy Stake it was sent to is gone"),
+            (5, unit, "the commander of seat 1 is hunted"),
+            (9, unit, "something this build does not name"),
+        ] {
+            assert_eq!(
+                line(EventKind::ReportTaken, what, of),
+                format!("A set of seat 1 reported by radio, unconfirmed: {told}.")
+            );
         }
     }
 

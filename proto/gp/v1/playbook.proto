@@ -2016,8 +2016,8 @@ message HeardNear {
     // A gun.
     GUNFIRE = 1;
 
-    // A voice on the radio. Held for step B: no voice can be heard yet, so the
-    // verifier refuses it (E0032) and the editor does not offer it.
+    // A voice on the radio. Machines hear them, and no condition asks after one
+    // yet: the verifier refuses it (E0032) and the editor does not offer it.
     VOICE = 2;
   }
 }

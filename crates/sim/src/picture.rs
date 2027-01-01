@@ -31,8 +31,8 @@
 //!
 //! # A look's word
 //!
-//! A look taken by a sensor of a Stake below Vouched, or of one in doubt, is
-//! **unconfirmed** wherever it is told ([`Word`]; section 3.3, "Unconfirmed").
+//! A look taken by a sensor of a Stake below Vouched, or of one in doubt, or read in a
+//! report by radio, is **unconfirmed** wherever it is told ([`Word`]; section 3.3, "Unconfirmed").
 //! A doubtful word never takes away a trusted one: the last trusted look of the
 //! contact is kept in the same row beside a newer unconfirmed one, each by the
 //! fresher look, so no room changes and the order looks arrive in changes

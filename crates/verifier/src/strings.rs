@@ -260,13 +260,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Installing a rote on a tower came later in the game. Nothing you wrote was \
                    dropped.",
     },
-    // M8's `ears4`: `heard_near` asking after a voice, which nothing can hear until
-    // M8's step B.
+    // M8's `ears4`: `heard_near` asking after a voice, which no condition can until M8's
+    // `voice5`.
     Text {
         code: "E0032",
-        message: "`heard_near` asks after a VOICE, and no voice can be heard in this build; \
-                  GUNFIRE is the only sound it can ask after.",
-        beginner: "Voices on the radio come later in the game. Ask about gunfire instead.",
+        message: "`heard_near` asks after a VOICE, and GUNFIRE is the only sound it can ask \
+                  after in this build.",
+        beginner: "Your machines hear voices on the radio, but a playbook cannot wait for one \
+                   yet. Ask about gunfire instead.",
     },
     // M8's `voice2a`: what `set_say` may not ask for yet.
     Text {
@@ -1165,9 +1166,9 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         message: "your seat's only word of {target} is a rumour: unconfirmed, with no confirmed \
                   look beside it. Being unconfirmed refuses nothing by itself, but the word may \
                   be wrong, and the raid may find nothing there.",
-        beginner: "What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a \
-                   scout or your commander to look first: what a unit sees for itself is \
-                   confirmed.",
+        beginner: "What a Stake below Vouched, or one in doubt, tells you is unconfirmed, and so \
+                   is what comes by radio. Send a scout or your commander to look first: what a \
+                   unit sees for itself is confirmed.",
     },
     // M8's `ears4`: a window longer than a sound is kept.
     Text {
@@ -1181,8 +1182,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     // M8's `voice2a`: what may be said, where nobody can say it.
     Text {
         code: "W0726",
-        message: "nothing this row says AT_ONCE is sent: this Stake is not on the air, and \
-                  {why}.",
+        message: "{what}, and {why}.",
         beginner: "A Stake joins the air when your commander presses KEY there, and that needs \
                    the Stake commissioned and a Radio Mast of yours that hears it. Until then \
                    its news goes home on foot or by cable.",
@@ -1914,6 +1914,14 @@ pub const NOW_IN_SIGHT: &str = "\"visible now\"";
 pub const NOW_HEARD: &str = "\"heard just now\"";
 /// `W0726`'s `{why}` where no row presses `KEY` at the Stake.
 pub const NO_ROW_KEYS_IT: &str = "no row here presses KEY at it";
+/// `W0726`'s `{what}` at a list of what to say.
+pub const SAYS_NOTHING_AT_ONCE: &str =
+    "nothing this row says AT_ONCE is sent: this Stake is not on the air";
+/// `W0726`'s `{what}` at a `KEY` press.
+pub const KEY_PRESS_FAILS: &str = "this KEY press fails: this Stake is not commissioned";
+/// `W0726`'s `{why}` where a row presses `KEY` at a Stake off the roll.
+pub const NOT_COMMISSIONED: &str =
+    "no row here presses COMMISSION at it, which a KEY press needs first";
 /// `W0726`'s `{why}` where one does, and the press will fail.
 pub const NO_MAST_TO_KEY_IT: &str =
     "your seat has no Radio Mast and builds none here, so the KEY press fails";

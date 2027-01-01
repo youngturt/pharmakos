@@ -899,7 +899,7 @@ impl Shape {
     /// recycle ([`Shape::recycle_structure_row`]).
     fn row(&mut self) -> Json {
         match self.below(8) {
-            7 if !self.clean && self.rarely(3) => self.key_row(),
+            7 if self.rarely(3) => self.key_row(),
             7 => self.say_row(),
             6 => self.recycle_structure_row(),
             5 if !self.clean => self.install_row(),
@@ -1009,8 +1009,17 @@ impl Shape {
         Json::Object(vec![("set_say".to_owned(), Json::Object(fields))])
     }
 
-    /// A key press with any number of beats, or a page beside another press.
+    /// A key press: one the rules list a page for on a clean run, and otherwise with any
+    /// number of beats, or a page beside another press.
     fn key_row(&mut self) -> Json {
+        if self.clean {
+            let beats = pick(self, &["16", "32", "64"]);
+            let press = vec![
+                ("kind".to_owned(), Json::String("KEY".to_owned())),
+                ("page_beats".to_owned(), Json::Number(beats.to_owned())),
+            ];
+            return Json::Object(vec![("press".to_owned(), Json::Object(press))]);
+        }
         let kind = if self.rarely(3) { "VOUCH" } else { "KEY" };
         let beats = self.number(0, 70);
         let press = vec![

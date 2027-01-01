@@ -1537,7 +1537,8 @@ pub const CATALOGUE: &[Entry] = &[
         emitter: Emitter::Stage(Stage::Lint),
     },
     // M8's `voice2a`: a list of what to say at once, at a Stake that is not on the air and
-    // that no row puts there. It is written, and nothing is sent.
+    // that no row puts there, which is written, and nothing is sent; and a `KEY` press at a
+    // Stake nobody has commissioned, which fails.
     Entry {
         code: "W0726",
         family: Family::ScheduleConflictsAndStaleness,

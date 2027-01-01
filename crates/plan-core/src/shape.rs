@@ -348,7 +348,7 @@ impl Shape {
 
     /// What a `heard_near` may ask after: gunfire, the one sound of
     /// `gp.v1.HeardNear.Sound` the verifier takes. A `VOICE` is `E0032` until M8's
-    /// step B, so no menu offers it.
+    /// `voice5`, so no menu offers it.
     #[must_use]
     pub fn sound() -> Shape {
         Shape::Choice {

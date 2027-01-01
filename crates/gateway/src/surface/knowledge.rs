@@ -2707,8 +2707,8 @@ pub(crate) struct Remembered {
     /// Game milliseconds since the seat was told it, as [`Remembered::age_ms`]
     /// counts since it was seen.
     pub told_age_ms: u32,
-    /// Whether the look is unconfirmed (M7's `sense1b2`): only a Stake below
-    /// Vouched, or one in doubt, had it.
+    /// Whether the look is unconfirmed (M7's `sense1b2`): a Stake below
+    /// Vouched, or one in doubt, had it, or it came by radio.
     pub unconfirmed: bool,
 }
 

@@ -21,6 +21,13 @@
       "path": "/declarative/route/0/interface/rows/0/press/page_beats",
       "message": "this press has `page_beats` 20; a fresh page has one of the lengths the rules list.",
       "beginner": "Putting a Stake on the air gives it a page of 16, 32 or 64 beats. Each beat is used once, and a longer page takes longer to write. No other press has a page."
+    },
+    {
+      "code": "W0726",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/press",
+      "message": "this KEY press fails: this Stake is not commissioned, and no row here presses COMMISSION at it, which a KEY press needs first.",
+      "beginner": "A Stake joins the air when your commander presses KEY there, and that needs the Stake commissioned and a Radio Mast of yours that hears it. Until then its news goes home on foot or by cable."
     }
   ],
   "report_hash": "BJFD+OrPNPQ=",
