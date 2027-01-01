@@ -154,7 +154,8 @@ sound or *I am*. It does pass on an unconfirmed go-code, and it arrives unconfir
 **In touch, an end is silent,** as a set is. A cabled Stake, and a commander standing at a Stake that speaks for the
 seat, tell home by wire or by mouth, and spend nothing. **At any other Stake with an end, the Stake speaks for both**
 (**decided**): the commander shares its group's picture there, so the key says only its own *I am* and its go-codes.
-The group hears those codes at once, and home does not send them back.
+The group hears those codes at once. Home does not know where the commander stands, so it passes the code to B4 as to
+any other end, and the notches are spent.
 
 ## 3. The state, and where it lives
 
@@ -164,30 +165,34 @@ New module `crates/sim/src/link.rs`, with `link/{words.rs,pairing.rs,list.rs,tol
 | State | What a row holds | Room | When full | Lane |
 |---|---|---|---|---|
 | **Pairings**, the truth | its seat; its far end, a forward spar or the seat's commander; the home spar; its number, counted for each seat; notches left; notches spent; the tick it was made | one a beacon row and one a seat: 45 at the limits | cannot be | `link2a` |
-| **Pairings as each side believes them** | for each end: the pairing's number; notches left and spent, as last known; standing or ended; and, once that side may know, why it ended and, for a fall it was told of, when | two a pairing, 90 | cannot be | `link2a` |
+| **Pairings as each side believes them** | for each end: its Stake's whole id, or the commander; the pairing's number; notches left and spent, as last known; standing or ended; and, once that side may know, why it ended and, for a fall it was told of, when | The home side is held by seat and beacon row, and the far side by beacon row, each with the Stake's whole id. That is 3 × 42 + 3 home sides and 42 + 3 far sides, 174 in all. A far side goes when its Stake falls | cannot be | `link2a` |
 | **A spar's mark** | none, *severed*, or *severed and found*. Set on the spar a hand worked at, and only where that ended a pairing | one a structure row | cannot be | `link2a` |
-| **What an end remembers** | the sentence in flight (at most four bytes) with its standing, the notches of it gone and the tick it began; the last sentence sent, and when; words sent since the pairing was made; words gone unsaid; how many sentences ran on without a pause; the key's last `01` square; whether it was dark; which of `13`, `14`, `15`, `10` and `1F` it has said; the last tick of each trouble, for `1E`; the last tick it had news; the tick it last looked at its holder | 90 | cannot be | `link2b` |
-| **Queues** | for each end: a sentence, its family, the tick it was queued, which end it came from, and whether it is sure | 8 an end, 90 ends | the last family in the player's order makes way, the oldest of it first; counted in `07` | `link2b` |
+| **What an end remembers** | the sentence in flight (at most four bytes) with its standing, the notches of it gone and the tick it began; the last sentence sent, and when; words sent since the pairing was made; words gone unsaid; how many sentences ran on without a pause; the key's last `01` square; whether it was dark; which of `13`, `14`, `15`, `10` and `1F` it has said; the last tick of each trouble, for `1E`; the last tick it had news; the tick it last looked at its holder | as the beliefs, 174 | cannot be | `link2b` |
+| **Queues** | for each end: a sentence, its family, the tick it was queued, which end it came from, and whether it is sure | 8 a side, 174 sides | the last family in the player's order makes way, the oldest of it first; counted in `07` | `link2b` |
 | **The link's say list** | for each Stake, and for each commander from its sealed orders | 7 entries each | cannot be | `link2b` |
 | **Codes** | `voice5`'s 16 bits for each beacon row and each seat; 16 more, whether the last word on each letter was *Not yet*; and two a letter for how it came: by radio, by link, by link in doubt | as `voice5`'s | cannot be | `link2b` |
-| **Link counts** | for each end, for one Push: words, notches spent, words unsaid by family, ticks dark; `link3` adds reports vouched for | 90 | cannot be | `link2b` |
+| **Link counts** | for each end, for one Push: words, notches spent, words unsaid by family, ticks dark; `link3` adds reports vouched for | as the beliefs, 174 | cannot be | `link2b` |
 | **How news came** | a second bit beside each piece of news, with `voice2a`'s one: told, by radio, by link, by link in doubt | one a row of news | cannot be | `link2b` |
-| **Said lately** | for each end: what was told of (the word and its square), how many, when | 16 an end | the oldest makes way, and may be said again | `link3` |
+| **Said lately** | for each end: what was told of (the word and its square), how many, when | 16 a side, 174 sides | the oldest makes way, and may be said again | `link3` |
 | **Link sightings** | its holder; the word as it was said; one square; which end; sure or not; the tick its sentence began; beats old; the squares looked at since, 16 bits. Some 16 bytes | 16 a unit, 32 a group, 64 a seat (rules rows) | the oldest makes way, counted | `link3` |
 | **Reports to vouch for** | for each Stake, the last two reports it made by radio: beat, the notches then spent, check number, the items as taken and by whom; or a tally that came before its report | 2 a beacon row | the older goes | `link3` |
 | **Vouched looks** | one bit beside a look: a tally vouched for it. It moves with the look through every merge, and ends when a fresher look replaces it | one a look | cannot be | `link3` |
 | **Own Stakes as last told** | for each commander and own Stake: standing, hit points in percent, lit, last attacked, its units by role, its finished structures by kind, whether a repair drone stands in its sphere, its writ; and when told | 42 rows a commander | the one told of longest ago as fallen makes way | `link4` |
+
+**A beacon row is reused when its Stake falls, and a belief outlives the fall.** Home's side of the old pairing stands
+until home is told, whoever holds the row now. If the same seat pairs a new Stake in that row, home learns at that press
+that the old one ended. What an end remembers, its queue, its ring and its counts are keyed and roomed the same way.
 
 **When a side learns that its pairing ended** (**decided**). Until then its row stays, believed standing. It holds the
 count as last known, queues and drops words as before, and is shown as before.
 
 | Side | Learns |
 |---|---|
-| Home | at once when its own spar falls or is recycled, or home is struck; when it is told that the far Stake or spar fell; when a scan's finding reaches it; at a press there that finds the spar severed, and pairs anew; in the Lull |
+| Home | at once when its own spar falls or is recycled, or home is struck; when it is told that the far Stake or spar fell; when a scan's finding reaches it; when its seat pairs a new Stake in the fallen one's row; at a press there that finds the spar severed, and pairs anew; in the Lull |
 | A forward end | when its group is in touch with home, or its commander stands there and knows; by a scan there; in the Lull |
 | The commander | at a Stake that speaks for the seat; at a press that fails for it; by a scan it makes; when it sees the spar fall; in the Lull |
 
-Home does **not** learn that its own spar was severed unseen: it goes on believing in every pairing until a scan or the
+Home does **not** learn that its own spar was severed: it goes on believing in every pairing until a scan or the
 Lull, as a forward end does. As a Push opens, each belief is the truth again, since the Lull told all of it; and every
 end forgets what it remembers of the last Push, but for its words sent and the key's square.
 
@@ -203,9 +208,9 @@ the word, and the wedge is worked out from them when it is read (section 4.3).
 | a pairing whose far end is no finished spar of the seat's, nor its commander | `a_save_with_a_pairing_to_no_spar_is_refused` |
 | a home spar that does not stand at the Stake that speaks for the seat | `a_save_with_a_home_that_is_not_home_is_refused` |
 | more notches left than a pairing holds | `a_save_with_notches_from_nowhere_is_refused` |
-| a standing pairing that a side believes otherwise of, its counts among it; in a Lull, a side that believes in one that is gone; one believed ended by a fall with no tick, or one severed unseen with a tick | `a_save_with_a_belief_nothing_gave_is_refused` |
+| a standing pairing that a side believes otherwise of, its counts among it; in a Lull, a side that believes in one that is gone; one believed ended by a fall with no tick, or one severed and not found with a tick | `a_save_with_a_belief_nothing_gave_is_refused` |
 | a mark on anything but a spar, or on a paired one | `a_save_with_a_severed_end_still_paired_is_refused` |
-| a byte that is no word, a word that is held or void, or an operand missing | `a_save_with_a_word_outside_the_list_is_refused` |
+| a byte that is no word, a word that is held or void, or an operand missing; or, in a match of two seats, a word of the second stranger's | `a_save_with_a_word_outside_the_list_is_refused` |
 | a sentence its end may not send; one in flight that the notches left do not cover; a queue over its room; a tick in the future; an end that remembers what it cannot have said | `a_save_with_a_word_its_end_cannot_say_is_refused` |
 | a family twice in a list; a time out of range | `a_save_with_a_family_twice_is_refused` |
 | a letter that stands as *Go* and *Not yet*; a way it came on a letter never heard; *Not yet* by radio | `a_save_with_go_and_not_yet_together_is_refused` |
@@ -327,8 +332,8 @@ of its own (**decided**).
   the middle of the square the speaker stands in: a Stake's, or the commander's last `01`. No `01` yet, no wedge: the
   end always sends one first. The wedge holds the squares whose middles lie that way, the speaker's own always among
   them. The speaker takes its bearing between the same two middles, so the wedge always holds what it saw. It is cut
-  off at the farthest a speaker of its kind can see, by the rules, and a square more. `Rose` (`crates/sim/src/air.rs`)
-  gains the eighth centred so.
+  off at the farthest a speaker of its kind can see, by the rules, and a square's diagonal more. A thing in the
+  speaker's own square goes by its square. `Rose` (`crates/sim/src/air.rs`) gains the eighth centred so.
 - **A wedge is at most 16 squares,** so what was looked at is 16 bits, by the wedge's squares in order. On today's map
   it is at most five, worked out by hand for the largest sphere. A rules table in which one could pass 16 is refused
   as it loads.
@@ -355,7 +360,8 @@ of its own (**decided**).
   `03`.
 - **One match:** each thing the report told of becomes confirmed, if the seat's look is still the one that report
   brought. A look refreshed since is left alone. A confirmed look has no medium, so a bit beside it says that a tally
-  vouched for it. Five exact contacts for two bytes.
+  vouched for it. Five exact contacts for two bytes. No end says a vouched look by link, since it came by radio. The bit
+  is how the end knows.
 - **Two matches,** or a match in a name another report used on that beat: neither is confirmed.
 - **None yet:** the tally waits a beat, since a call can be heard up to 5.7 seconds late. Then the seat is told that
   "B4 vouches for a report that home did not hear", which is worth knowing. **And home marks that beat used** in its
@@ -383,7 +389,7 @@ where it came from and whether it is sure.
   old.
 - **Two own Stakes with ends in one square:** the reader cannot tell which. It is shown as "a Stake of yours at C-6",
   and it is the last report of neither.
-- The commander's own *I am* is not passed on, as `08` names a Stake.
+- The commander's own *I am* and its bearings are not passed on, as `08` names a Stake. What it told by square is.
 - **Nothing unconfirmed goes on but a go-code,** which stays unconfirmed (section 2).
 - A word is not sent back to the end it came from, nor to one in touch.
 
@@ -499,7 +505,7 @@ figure is the gateway's.
 
 | Code | Says | Lane |
 |---|---|---|
-| `E0035` | a family or word that is held: check-ins wait for M9 | `link2b` |
+| `E0035` | a family or word that is held or not yet said: check-ins wait for M9 | `link2b` |
 | `E0535` | a family named twice, or an entry that names no family | `link2b` |
 | `E0536` | more notches kept back than a pairing holds; a time out of range; a tally worth saying for over two beats, past which home holds no report to match | `link2b` |
 | `E0537` | *Not yet* by radio, or a code name given twice or too long | `link2b` |
@@ -523,13 +529,13 @@ would be running the Push. It checks in a Lull, when the seat knows its own, so 
 | **The Push** | Each word home takes, as it is taken: "B4, by link at 2:14: under attack." Each word the commander takes in the field, marked as the commander's. Link sightings on the map, as rough as they are. Each of its own pairings, as home believes it: notches left and spent |
 | **The commander's own sight** | Drawn live on the player's screen, as ruled (item 360 (4)), and known to no machine until a word brings it. So the player watches the commander see something home will not be told for eight seconds, or ever |
 | **The recap** | A link page, one row an end: words said, bytes and notches spent, words that went unsaid and of which family, reports vouched for, and "quiet while its light was out, 0:40" |
-| **The Lull** | All of its own: each pairing that stands, and each that ended. One whose spar or Stake fell says so and when, as for any loss. One severed says so if a scan or a pair of eyes found it. **One severed unseen reads "not paired", with no cause and no time.** The player may work out why |
+| **The Lull** | All of its own: each pairing that stands, and each that ended. One whose spar or Stake fell says so and when, as for any loss. One severed says so if a scan found it. **Any other severing reads "not paired", with no cause and no time;** a hand that was seen at the spar is told as a hand seen, and nothing more. The player may work out why |
 
 | Thing | Must not be told | How it is held |
 |---|---|---|
 | That a stranger has a link, is paired, or is speaking | To anybody, ever. A spar that is seen is a spar | No field; a stranger's spar carries its kind and nothing else |
 | That an end does not answer, or that its pairing ended | To the other end, in a Push | The view, the Ledger and the broadcast step read what that side believes (section 3). The count stands still, whatever the reason. No line, no state, no count of waiting words |
-| When a spar was severed unseen | To its own seat | The Lull says "not paired". The time would be the visitor's |
+| When a spar was severed that no scan found | To its own seat | The Lull says "not paired". The time would be the visitor's |
 | That a severed spar had been paired | To the toucher | One line for both, compared as bytes |
 | How many notches a forward pairing has | Nothing is hidden: both ends know it | Section 2's one count |
 | A tally's number, or the count in it | To another seat | Neither leaves the sim |
@@ -546,30 +552,31 @@ is heard or not.
 
 ## 8. What it may cost
 
-Limits: 45 pairings, so 90 ends. A pairing steps on the ticks a whole second from the one it was made on (**decided**),
-so no row number decides when a word goes. At worst all 45 were made on the same twentieth of a second. An end looks
+Limits: 42 Stakes, three of them home, so 39 forward pairings and three keys: 42 that can stand, with 84
+ends. A pairing steps on the ticks a whole second from the one it was made on (**decided**), so no row number
+decides when a word goes. At worst all 42 were made on the same twentieth of a second. An end looks
 for something to say on its step alone, so once a second.
 
 | Work | Worst count on a tick | Estimate |
 |---|---|---|
-| One notch at each end | 90 | under 0.01 ms |
-| Finding what an end has to say, where it is free and its holder has something new since it last looked | 90 ends, each through its holder's newest looks, 512 at most | 0.05 to 0.15 ms |
-| Arrivals: a row in a full room, a tally over two reports of five things | 90 | 0.05 ms |
+| One notch at each end | 84 | under 0.01 ms |
+| Finding what an end has to say, where it is free and its holder has something new since it last looked | 84 ends, and home's sides of pairings that ended, 174 sides at most. Each goes through its holder's newest looks, 512 at most, and the sides of one home read them once together | 0.05 to 0.15 ms |
+| Arrivals: a row in a full room, a tally over two reports of five things | 84 | 0.05 ms |
 | Survey and Defend, working out the wedges of up to 64 more rows | on decision ticks, by the meter they have | 0.05 ms |
 | Whom a brownout would shed first, for `15`: `shed_order` (`crates/sim/src/power.rs`) is private and sorts, so the power phase keeps its first answer for the tick | one a seat whose spare power is under 2 kW | 0.01 ms |
 | Hash: link sightings | 312 units × 16, 42 groups × 32 and 3 seats × 64: 6,528 rows of 16 bytes, 104 KB | 0.04 ms |
-| Hash: all the rest | 90 rings of 16, 90 queues of 8, reports, ends, beliefs, lists, counts, Stakes as told: 55 KB | 0.02 ms |
+| Hash: all the rest | 174 rings of 16, 33 KB; 174 queues of 8, 17 KB; what 174 sides believe, remember and count, 19 KB; reports, lists and Stakes as told, 18 KB: 87 KB | 0.04 ms |
 
-**The sum is 0.23 to 0.33 ms.** The first draft counted only the seats' 64 rows and gave the hash 0.02. With a wedge
+**The sum is 0.25 to 0.35 ms.** The first draft counted only the seats' 64 rows and gave the hash 0.02. With a wedge
 and the squares looked at kept as 256 bits each, those rows would be 520 KB and take 0.21 ms, going by step B's 8,064
 rows of some 53 bytes in at most 0.17. That is why a row holds a square and not a patch.
 
 **The bar: 0.3 ms of the dearest tick, its hash included, and 0.03 ms of the mean.** The high end of the sum passes it
-by a little, so `link3` is measured with every room full before its reviews. Step B may take 2 and 0.5, and M7's
+by 0.05, so `link3` is measured with every room full before its reviews. Step B may take 2 and 0.5, and M7's
 certified worst was 13.3 ms at p99 against 25. So room is left for the flying scout and M9.
 
-**The bench** is `crates/bench/src/link.rs`, with `crates/bench/tests/link.rs`. It drives all 45 pairings on one tick,
-each end with a full queue and a full picture, every sentence ending on that tick. It also prints the mean over the
+**The bench** is `crates/bench/src/link.rs`, with `crates/bench/tests/link.rs`. It drives all 42 that can stand on one
+tick, each end with a full queue and a full picture, every sentence ending on that tick. It also prints the mean over the
 gate's load with every forward Stake paired. The dearest of its ticks is added to `whole_ticks`
 (`crates/bench/src/air.rs`). `link2b` brings the load with what it builds, and `link3` fills it.
 
@@ -642,12 +649,14 @@ gate's p99 and mean before and after, as development figures.
 - **Does not build:** a word, a queue, a list. No notch is spent, and the pull request says so.
 - **Acceptance** (`crates/sim/tests/link.rs`, new):
   - *Made:* `pairing_at_home_pairs_the_key`; `a_forward_press_needs_a_paired_key`;
-    `a_press_refills_and_the_count_goes_on`; `a_dark_spar_cannot_be_paired`; `a_second_spar_does_not_take_over`; `the_key_refills_an_end_without_going_home`.
+    `a_press_refills_and_the_count_goes_on`; `a_dark_spar_cannot_be_paired`; `a_second_spar_does_not_take_over`;
+    `the_key_refills_an_end_without_going_home`.
   - *Ended:* `the_home_spar_takes_every_pairing_with_it`; `the_core_falls_and_the_next_stake_can_be_home`;
     `the_new_home_must_be_commissioned_first`; `a_strike_ends_the_pairing`;
     `the_last_commander_falls_and_its_pairings_are_cleared`.
   - *Believed:* `an_end_believes_in_its_pairing_until_it_is_told`; `home_does_not_know_its_own_spar_was_severed`;
-    `the_commander_learns_it_at_a_failed_press`; `the_lull_tells_each_side_the_truth`.
+    `a_reused_row_does_not_tell_that_the_old_stake_fell`; `the_commander_learns_it_at_a_failed_press`;
+    `the_lull_tells_each_side_the_truth`.
   - *Severed:* `a_hand_severs_an_end_and_its_stock`; `severing_an_unpaired_spar_reads_the_same`;
     `a_scan_finds_a_severed_end_and_does_not_mend_it`; `a_severed_end_makes_a_scan_unclean_once`;
     `a_new_press_clears_the_mark`; `a_hand_seen_at_a_spar_is_a_mark`; `strip_finds_no_spar_and_sever_no_gun`.
@@ -672,13 +681,15 @@ gate's p99 and mean before and after, as development figures.
     `NotchesSpent`.
   - How news came, as two bits. `NewsKind::Said` (7), whose detail is the word, **and whose word is in `News::key`**, so
     that `13` and then `16` from one Stake are two rows. `11` is told as `UnderAttack`, by link. `17` is a `Said` and no
-    `CableCut`, since that row names a place.
+    `CableCut`, since that row names a place. `1C` is a `Said` and no `Hunted`, since that row names whose machines they
+    are and the byte does not.
   - The link counts. The two refusals of `voice5` and `voice2a` that give way (section 3).
   - One event: a word taken, with its bytes in bits 0 to 31, their number in 32 to 34, and whether it is unconfirmed in
     35.
   - The codes of section 6 that it lists, and `E0602` for `RADIO` alone.
 - **Does not build:** sightings, `70`, rows 2 to 4 and 8 to B, `73` to `75`, and `08`: refused by the list as *not yet
-  said*, and the editor is not offered them.
+  said*, and the editor is not offered them. Until `link3`, the default lists leave these families out, and a list that
+  names one is refused with `E0035`. `link3` puts them in the defaults and lifts the refusal.
 - **Acceptance** (`crates/sim/tests/link_words_sent.rs`, new):
   - *Spent:* `a_byte_takes_four_seconds`; `a_pairing_holds_sixty_four_bytes`;
     `both_ends_talk_at_once_and_share_the_notches`; `a_sentence_never_starts_that_cannot_finish`;
@@ -698,8 +709,8 @@ gate's p99 and mean before and after, as development figures.
     `at_home_the_key_spends_nothing`; `at_a_far_stake_its_group_hears_the_code_at_once`;
     `home_passes_a_go_to_the_ends_it_names`; `a_go_from_an_end_in_doubt_stays_unconfirmed_when_passed_on`;
     `a_go_by_radio_is_not_passed_on_by_link`; `a_go_by_link_reaches_a_stake_off_the_air`.
-  - `a_resumed_match_sends_the_same_notch_on_the_same_tick`; `the_link_counts_add_up`; its refusals of section 3; the
-    bar.
+  - `a_resumed_match_sends_the_same_notch_on_the_same_tick`; `the_link_counts_add_up`;
+    `who_has_a_link_changes_nothing`, now with a talking link; its refusals of section 3; the bar.
 - **The determinism chain:** none moves. **Goldens:** the snapshot's, the rules hash's, the vocabulary's, the
   catalogue, the interpreter's broadcast transcript. **Bumps:** snapshot, 6 tags (ends, queues, lists, codes, counts, how
   news came), rules, verifier, 1 event, 1 step failure. **Contract PR:** yes. **Package:** yes.
@@ -716,13 +727,15 @@ gate's p99 and mean before and after, as development figures.
   what was said lately, with `02`, `04` and `05`; the link's sightings, their moves with a merge, a cut, a join and a
   commander coming home, as the heard rows move (`World::gather_ears`, `World::hand_ears`); the wedge from a square and
   a bearing; Survey and Defend reading them; `told_near`; the tally, its vouched bit and the beat it marks; passing on,
-  with `08`.
+  with `08`; these families in the default lists, and `E0035` lifted from them.
 - **Does not build:** any target, mark or fire on a word.
 - **Acceptance** (`crates/sim/tests/link_told.rs`, new):
   - *Said:* `raiders_to_my_east_is_one_byte`; `a_look_from_another_stake_is_sent_by_its_square`;
     `the_wedge_always_holds_what_was_seen`, over every square and every place in sight;
-    `no_wedge_passes_sixteen_squares`; `a_commander_that_moved_sends_the_square`; `few_becomes_many_for_one_byte`; `still_there_is_one_byte`;
-    `a_radio_look_is_never_said_by_link`; `an_end_in_doubt_still_tells_what_it_sees`;
+    `no_wedge_passes_sixteen_squares`; `a_commander_that_moved_sends_the_square`; `few_becomes_many_for_one_byte`;
+    `still_there_is_one_byte`;
+    `a_radio_look_is_never_said_by_link`; `a_vouched_look_is_never_said_by_link`;
+    `an_end_in_doubt_still_tells_what_it_sees`;
     `what_another_stake_in_doubt_saw_is_not_said`; `a_cut_off_group_speaks_through_one_end`;
     `a_far_stake_speaks_for_the_commander_that_stands_there`.
   - *Read:* `gone_strikes_the_one_it_can_only_mean`; `gone_with_two_there_strikes_neither`;
@@ -735,12 +748,14 @@ gate's p99 and mean before and after, as development figures.
     `a_tally_from_an_end_in_doubt_confirms_nothing`; `the_sightings_follow_the_tally`;
     `the_check_number_goes_by_the_count_when_the_report_was_made`.
   - *Passed on:* `from_my_stake_says_who_is_under_attack`; `a_bearing_passed_on_is_read_from_its_stake`;
+    `a_commanders_bearing_is_not_passed_on`;
     `a_passed_i_am_over_a_beat_old_is_dropped`; `two_stakes_in_one_square_are_neither`;
     `a_doubtful_word_is_not_made_true_by_home`; `a_word_is_not_sent_back_where_it_came_from`.
   - Each refusal; the bar.
 - **The determinism chain:** none moves. **Goldens:** the snapshot's, the rules hash's, the vocabulary's, the
   catalogue. **Bumps:** snapshot, 6 tags (three holders' sightings, the ring, the reports, the vouched bits), rules,
-  verifier, 1 event (a report vouched for). **Contract PR:** yes. **Package:** yes.
+  verifier, 1 event (a tally settled: its value says whether it vouched, matched two, or named a report home did not
+  hear). **Contract PR:** yes. **Package:** yes.
 - **PLACEHOLDERs** — owner, at S4's close: 45 s before saying again; the rooms, 16, 32 and 64; how long a sighting is
   kept, 180 s. **Asks:** questions 1 and 2, and does not wait for them.
 - **Risk:** a busy front spends a pairing in four minutes. That is the design. The recap's link page is how the player
@@ -794,7 +809,7 @@ cond.rs`), which is the part of that ruling nobody has built.
   that page, from the sim's link counts, which moves the save format. An older save loads without one.
 - **Acceptance:** `who_has_a_link_changes_nothing`, as bytes; `a_strangers_spar_is_only_a_spar`;
   `nothing_says_an_end_does_not_answer`; `a_severed_pairings_count_stands_still_in_the_view`;
-  `a_link_severed_unseen_reads_not_paired_with_no_time`; `a_broadcast_out_of_time_does_not_say_why`;
+  `a_severing_no_scan_found_reads_not_paired_with_no_time`; `a_broadcast_out_of_time_does_not_say_why`;
   `every_word_has_its_english`, over all 192; `a_code_name_is_quoted_and_goes_to_no_other_seat`;
   `the_commanders_sight_is_live_and_marked_as_not_told`; `the_link_page_adds_up`;
   `an_older_save_loads_without_the_link_page`; the cap with every list full; `buf breaking`.
@@ -968,7 +983,7 @@ The owner can veto each.
   refills any Stake without going home.
 - **After a tally the sightings still follow,** so a Stake with both voices may say a thing twice. Only the player can
   know whether the radio is to be trusted, and can switch the row off.
-- **An unseen severing shows in the Lull as "not paired",** with no cause and no time. You may work out why.
+- **A severing that no scan found shows in the Lull as "not paired",** with no cause and no time. You may work out why.
 - **Step C is some 11,000 lines in the sim,** and not the 2,000 to 3,000 the milestone's plan guessed (section 1.1).
 
 ## 15. The choices made here, and what in `signals.md` is wrong or stale
