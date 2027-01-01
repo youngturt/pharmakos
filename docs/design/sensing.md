@@ -395,12 +395,26 @@ it yet: a key is pressed only by tests until `voice2a`.*
 - **Every machine carries a copy of its Stake's page**, and marks the beats it knows are used. Copies are joined
   when it stands at a Stake of that one's group. So a scout and its Stake may use one beat, each unknown to the
   other. Its Stake off the air, it has no page once it has heard so.
-- **Home keeps its own word** of the beats it has heard on each page. A machine that reaches home tells it which
-  it used, and is told what else home heard. Its own Stake, cut off, learns of neither.
+- **Word of a page belongs to each Stake that learnt it.** A Stake knows its own page, and of any other Stake's the
+  latest press it was told of and which of its beats are used. Stakes joined by cable share all they know: the later
+  press counts, and of one press the beats are put together. Cut apart, each keeps what it knew.
+- **Home's word is what the Stakes that speak for the seat know.** So where the core falls and others come to speak,
+  home knows what they were told and nothing that the core alone was. A machine that reaches home tells it which
+  beats it used, and is told what else home heard. Its own Stake, cut off, learns of neither.
+- **A Stake keyed anew or struck out of touch takes nobody's word of its old page away.** They go by that page until
+  somebody brings word of the new one.
+- **How a call is taken** (from `voice2a`) goes by the reader's own word and nothing else. A beat is used where that
+  word is of the call's own press and holds the beat. With no word of the page, or of another press of it, earlier or
+  later, the reader takes every beat as unused, and reads the call: a fresh key deafens nobody.
+- **A machine that stands by several Stakes of its seat** tells each of them which beats it used, and hears from each
+  which it knows and how lately that was in touch, as each hears its looks.
 - **A machine homed anew while out of touch** keeps the page of the Stake it left until it stands with its new one.
 - **Word of home is as old as the last touch.** Every Stake and every machine, the Keybearer among them, keeps the
   tick on which it was last in touch with home. In touch, that is now. Stakes joined by cable share the latest of
   theirs. A machine at a Stake, or made at one, has that Stake's if it is later.
+- **A last touch says when a thing cut off last heard from home,** and is not what home itself knows. Stakes that come
+  to speak for the seat are in touch with it from then on, and learn nothing by that. Of its own Radio Masts such a
+  home knows those its last reports tell it of.
 - **A Stake hears of home from nobody else but its Keybearer**: what that one knows when it raises the Stake, and
   when it presses the key. A scout that has been home tells it nothing of Masts.
 - **A Push that opens resets none of it.** A Stake cut off knows in the next round what it knew in the last.

@@ -690,6 +690,9 @@ pub struct World {
     /// machine's word of home is (M8's `voice1`; [`crate::on_the_air`]). Hashed once a
     /// key was pressed.
     on_the_air: crate::on_the_air::OnTheAir,
+    /// How many rows the passes over them went through on the last tick
+    /// ([`World::air_rows`]). Diagnostic; never hashed.
+    air_rows: u32,
     /// Per-seat kill-credit counters, at most three per asset (item 17).
     /// Hashed **from the day it exists**, even though nothing fills it until
     /// combat lands at S2: a field that affects behaviour and is not hashed is
@@ -1835,6 +1838,7 @@ impl World {
                 unit_ceiling,
             )),
             on_the_air: crate::on_the_air::OnTheAir::new(beacon_limit, unit_ceiling),
+            air_rows: 0,
             credit: CreditTable::with_capacity(
                 unit_ceiling
                     .saturating_add(beacon_limit)
@@ -6262,6 +6266,7 @@ impl World {
         }
         self.shots.clear();
         self.work.reset();
+        self.air_rows = 0;
         self.ways.begin_tick();
         self.open_phase = Some(0);
         Ok(())
@@ -9542,6 +9547,7 @@ impl World {
         self.news_dropped = 0;
         self.ears = restored.ears;
         self.on_the_air = restored.on_the_air;
+        self.air_rows = 0;
         self.ears_dropped = 0;
         self.fallen_stakes = restored.fallen_stakes;
         self.fallen_stakes_refused = 0;

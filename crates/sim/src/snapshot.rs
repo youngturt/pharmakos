@@ -456,8 +456,8 @@ use serde::{Deserialize, Serialize};
 /// same rule.
 ///
 /// **Version 43 is which Stakes are on the air** (M8's `voice1`;
-/// `docs/design/sensing.md`, section 3.7). It adds each Stake's key and page, each unit's
-/// copy of a page, the last two calls of each set, and the tick each Stake and each unit
+/// `docs/design/sensing.md`, section 3.7). It adds each Stake's key, what each Stake knows
+/// of each page, each unit's copy of one, the last two calls of each set, and the tick each Stake and each unit
 /// was last in touch with home ([`crate::on_the_air::OnTheAirFile`]). The ticks are in
 /// every save, though the hash holds them only once a key was pressed. A version-42 file
 /// is refused rather than read, by the same rule.

@@ -947,7 +947,11 @@ impl World {
                 *at = new;
             }
         }
-        self.pictures.reach.clear();
+        // M8's `voice1`: pages and last touches go by the same reach.
+        let mut reach = core::mem::take(&mut self.pictures.reach);
+        self.meet_in_reach(&reach);
+        reach.clear();
+        self.pictures.reach = reach;
     }
 
     /// The Stake of beacon row `stake` fell this tick: every living unit at
@@ -1737,7 +1741,7 @@ fn hand_rank(target: Option<u32>, look: &Look) -> HandRank {
 
 /// Whether a unit of `seat` at `place` stands in `stake`'s reach, measured
 /// on the map whatever the heights ([`World::stake_at`]'s test).
-fn in_reach(stake: &Reach, seat: Option<u8>, place: Option<[Fx; 3]>) -> bool {
+pub(super) fn in_reach(stake: &Reach, seat: Option<u8>, place: Option<[Fx; 3]>) -> bool {
     let (Some(seat), Some(place)) = (seat, place) else {
         return false;
     };

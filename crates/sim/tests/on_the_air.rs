@@ -48,9 +48,13 @@ fn rules() -> RulesTable {
 }
 
 fn world_of(segment_ms: i32) -> World {
+    seated(2, segment_ms)
+}
+
+fn seated(seats: u32, segment_ms: i32) -> World {
     World::new(&WorldConfig {
         match_seed: SEED,
-        seats: 2,
+        seats,
         rules: rules(),
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
@@ -248,10 +252,19 @@ impl Match {
         key.expect("a row").presses
     }
 
-    /// The beats the Stake knows are used, and those home has heard.
+    /// The beats of the Stake's page it knows are used, and those the core does.
     fn beats(&self, stake: BeaconId) -> [u64; 2] {
         let page = self.page(stake).expect("on the air");
-        [page.used.raw(), page.heard.raw()]
+        let press = self.presses(stake);
+        let home = self.word(self.core(), stake);
+        let home = home.filter(|(known, _)| *known == press);
+        [page.used.raw(), home.map_or(0, |(_, used)| used)]
+    }
+
+    /// The press of `of`'s that `reader` knows of, and the beats of it known used.
+    fn word(&self, reader: BeaconId, of: BeaconId) -> Option<(u32, u64)> {
+        let word = self.world().on_the_air().word(self.row(reader), of)?;
+        Some((word.press, word.used.raw()))
     }
 
     fn copy(&self, unit: UnitId) -> Option<PageCopy> {
@@ -451,7 +464,7 @@ fn a_core_that_falls_is_off_the_air() {
     let refused = game.world_mut().put_on_the_air(core, PageLength::Sixteen);
     assert_eq!(refused, Err(KeyRefused::NoStake));
     let mute = game.world_mut().use_the_beat(Set::Stake(core));
-    assert_eq!(mute, Err(Mute::OffTheAir));
+    assert_eq!(mute, Err(Mute::NoSet));
 }
 
 #[test]
@@ -621,6 +634,166 @@ fn a_unit_homed_anew_out_of_touch_carries_its_old_page() {
     assert_eq!(game.beats(core), [0, 0]);
 }
 
+/// The core falls: whoever speaks for the seat then knows of each page what it was told
+/// itself, and nothing the core alone was told.
+#[test]
+fn a_new_speaker_knows_no_word_the_core_alone_had() {
+    for joined in [false, true] {
+        let mut game = Match::new();
+        let core = game.core();
+        let [second, third] = [0, 2].map(|away| game.post(away));
+        let (at_core, out) = (column(game.world(), core), game.field(1));
+        for post in [second, third] {
+            game.key(post);
+        }
+        let scouts = [second, third].map(|of| game.unit(of, out));
+        let keybearer = (game.keybearer(), out);
+        let [one, two] = scouts;
+        game.hold(&[(one, out), (two, out), keybearer], ARRIVES);
+        for scout in scouts {
+            game.speak(Set::Unit(scout));
+        }
+        if joined {
+            game.join(core, second);
+        }
+        game.hold(&[(one, at_core), (two, at_core), keybearer], ARRIVES);
+        for post in [second, third] {
+            assert_eq!(game.word(core, post), Some((1, 1)));
+        }
+        // Out again, so that nobody tells it anew.
+        game.hold(&[(one, out), (two, out), keybearer], ARRIVES);
+        game.strike_down(DamageTarget::Beacon(core));
+        game.hold(&[(one, out), (two, out), keybearer], SETTLES);
+        assert!(!game.world().beacons().stands(game.row(core)));
+        let (own, others) = if joined { (1, Some((1, 1))) } else { (0, None) };
+        assert_eq!(game.word(second, second), Some((1, own)), "{joined}");
+        assert_eq!(game.word(second, third), others, "{joined}");
+        // It speaks for the seat, and a save of it says no more.
+        assert_eq!(game.touch(second), game.now());
+        let mut again = game.resumed(&game.save());
+        for side in [&mut game, &mut again] {
+            side.hold(&[(one, out), (two, out), keybearer], 40);
+            assert_eq!(side.word(second, third), others);
+        }
+        assert_eq!(game.world().state_hash(), again.world().state_hash());
+    }
+}
+
+/// A Stake keyed anew or struck out of touch: home goes on by the page it was told of,
+/// and a scout with that page hears of it there, until somebody brings word of the new.
+#[test]
+fn home_keeps_its_word_of_the_old_page_until_it_is_told() {
+    for struck in [false, true] {
+        let mut game = Match::new();
+        let (post, core) = (game.post(0), game.core());
+        let (home, at_core) = (column(game.world(), post), column(game.world(), core));
+        let (one_out, two_out) = (game.field(1), game.field(2));
+        game.key(post);
+        let [one, two] = [0, 1].map(|_| game.unit(post, home));
+        game.hold(&[(one, one_out), (two, two_out)], ARRIVES);
+        game.speak(Set::Unit(one));
+        game.hold(&[(one, at_core), (two, two_out)], ARRIVES);
+        game.hold(&[(one, one_out), (two, two_out)], ARRIVES);
+        if struck {
+            assert!(game.world_mut().press_directly(post, Press::Strike));
+        } else {
+            game.key(post);
+        }
+        assert_eq!(game.word(core, post), Some((1, 1)));
+        assert_eq!(game.used_by(two), 0);
+        game.hold(&[(one, one_out), (two, at_core)], ARRIVES);
+        assert_eq!(game.word(core, post), Some((1, 1)));
+        assert_eq!((game.copy(two).unwrap().press, game.used_by(two)), (1, 1));
+        if struck {
+            continue;
+        }
+        // One comes from the Stake with the fresh page, and the old one is forgotten.
+        game.hold(&[(one, home), (two, two_out)], ARRIVES);
+        game.next_beat(&[(one, one_out), (two, two_out)]);
+        game.speak(Set::Unit(one));
+        game.hold(&[(one, at_core), (two, two_out)], ARRIVES);
+        assert_eq!(game.word(core, post), Some((2, 0b10)));
+        // A machine with the old page tells home nothing of the new, nor is it told.
+        game.hold(&[(one, one_out), (two, at_core)], ARRIVES);
+        assert_eq!(game.word(core, post), Some((2, 0b10)));
+        assert_eq!((game.copy(two).unwrap().press, game.used_by(two)), (1, 1));
+    }
+}
+
+/// Two posts joined to each other and to nothing else gather word of a third Stake's
+/// page, and pass it on, and home hears none of it.
+#[test]
+fn a_forward_group_keeps_word_of_a_page_of_its_own() {
+    let mut game = Match::new();
+    let core = game.core();
+    let [first, second, third] = [0, 1, 2].map(|away| game.post(away));
+    let at = [first, second].map(|post| column(game.world(), post));
+    let out = [game.field(1)[0], game.field(1)[1] + 60];
+    game.join(first, second);
+    game.key(third);
+    let [one, two] = [0, 1].map(|_| game.unit(third, out));
+    game.hold(&[(one, out), (two, out)], ARRIVES);
+    game.speak(Set::Unit(one));
+    game.hold(&[(one, at[0]), (two, out)], ARRIVES);
+    for post in [first, second] {
+        assert_eq!(game.word(post, third), Some((1, 1)));
+    }
+    assert_eq!((game.word(core, third), game.used_by(two)), (None, 0));
+    game.hold(&[(one, out), (two, at[1])], ARRIVES);
+    assert_eq!(game.used_by(two), 1, "told at the other of the two");
+    assert_eq!(game.beats(third), [0, 0]);
+    // Cut apart, each keeps it.
+    game.cut(second);
+    game.hold(&[(one, out), (two, out)], ARRIVES);
+    for post in [first, second] {
+        assert_eq!(game.word(post, third), Some((1, 1)));
+    }
+}
+
+/// A unit where its own uncabled post's ground and the core's overlap stands by both, as
+/// its looks are told to both: each hears its beats, and it hears each.
+#[test]
+fn a_unit_that_stands_by_two_groups_tells_and_hears_both() {
+    let mut game = Match::new();
+    let core = game.core();
+    let [x, y] = column(game.world(), core);
+    let at = game.world().standing_point([x - 34, y + 6, 0]);
+    let post = game
+        .world_mut()
+        .place_beacon_directly(OURS, at, MandateKind::Survey, PRIORITY_NORMAL)
+        .expect("a Stake");
+    game.commission(post);
+    game.key(post);
+    let (between, out) = ([x - 17, y + 3], game.field(0));
+    let [one, two] = [0, 1].map(|_| game.unit(post, out));
+    game.hold(&[(one, out), (two, out)], ARRIVES);
+    game.speak(Set::Unit(one));
+    game.next_beat(&[(one, out), (two, out)]);
+    game.speak(Set::Unit(two));
+    game.hold(&[(one, between), (two, out)], ARRIVES);
+    assert_eq!(
+        game.world().unit_stands_at(one),
+        Some(post),
+        "counted there"
+    );
+    assert_eq!(game.beats(post), [1, 1]);
+    assert!(
+        game.unit_touch(one) + 5 >= game.now(),
+        "it has word of home"
+    );
+    assert!(
+        game.touch(post) + 5 < game.now(),
+        "and its Stake none by it"
+    );
+    // What the core alone hears, it hears there and tells its Stake.
+    game.hold(
+        &[(one, between), (two, column(game.world(), core))],
+        2 * ARRIVES,
+    );
+    assert_eq!(game.beats(post), [0b11, 0b11]);
+    assert_eq!(game.used_by(one), 0b11);
+}
+
 /// A Stake falls and another takes its row: nothing of the first is the second's, and a
 /// page of the first's still in the field is nobody's.
 #[test]
@@ -656,6 +829,128 @@ fn a_row_used_again_starts_from_nothing() {
     game.hold(&[(keybearer, kept), (scout, home)], ARRIVES);
     assert_eq!(game.beats(next), [0, 0]);
     game.resumed(&game.save());
+}
+
+/// A unit counted at a cut-off post that is no home of its own, and standing by the core
+/// too: its own Stake far off is keyed anew, and it has the page by the core.
+#[test]
+fn a_unit_has_its_fresh_page_by_whichever_group_it_stands_by() {
+    let mut game = Match::new();
+    let core = game.core();
+    let [x, y] = column(game.world(), core);
+    let at = game.world().standing_point([x - 34, y + 6, 0]);
+    let cut_off = game
+        .world_mut()
+        .place_beacon_directly(OURS, at, MandateKind::Survey, PRIORITY_NORMAL)
+        .expect("a Stake");
+    let far = game.post(0);
+    game.join(core, far);
+    game.key(far);
+    let between = [x - 18, y + 3];
+    let unit = game.unit(far, between);
+    game.hold(&[(unit, between)], ARRIVES);
+    assert_eq!(game.world().unit_stands_at(unit), Some(cut_off));
+    game.key(far);
+    game.hold(&[(unit, between)], ARRIVES);
+    assert_eq!(game.copy(unit).expect("a page").press, 2);
+}
+
+/// A Stake falls with its machines standing at it, on each tick between two decision
+/// ticks: nobody tells a fallen Stake anything, and every save of it loads.
+#[test]
+fn nobody_tells_a_fallen_stake_anything() {
+    for wait in 0..5 {
+        for core_falls in [false, true] {
+            let mut game = Match::new();
+            let (core, post) = (game.core(), game.post(0));
+            game.commission(core);
+            let fell = if core_falls { core } else { post };
+            let at = column(game.world(), fell);
+            game.key(fell);
+            let (unit, keybearer) = (game.unit(fell, at), game.keybearer());
+            let held = [(unit, at), (keybearer, game.field(2))];
+            game.hold(&held, ARRIVES + wait);
+            assert!(game.copy(unit).is_some());
+            game.strike_down(DamageTarget::Beacon(fell));
+            let mut loaded = world_of(600_000);
+            for _ in 0..8 {
+                game.hold(&held, 1);
+                let save = game.save();
+                assert_eq!(
+                    save.restore_into(&mut loaded),
+                    Ok(()),
+                    "{core_falls} {wait}"
+                );
+                let fell = fell.raw() & 0xfff;
+                assert!(save.on_the_air.words.iter().all(|word| word.0 != fell));
+            }
+        }
+    }
+}
+
+/// A machine standing at a Stake hears on the tick its Stake is keyed, or the Stake it
+/// stands at is told, and not only on a decision tick.
+#[test]
+fn a_machine_at_a_stake_hears_on_any_tick() {
+    for wait in 0..5 {
+        let mut game = Match::new();
+        let (core, [post, forward]) = (game.core(), [0, 1].map(|away| game.post(away)));
+        let [at_core, home, at_forward] = [core, post, forward].map(|of| column(game.world(), of));
+        let out = [game.field(0)[0], game.field(0)[1] + 60];
+        game.key(post);
+        let [one, two, near] = [0, 1, 2].map(|_| game.unit(post, home));
+        game.hold(&[(one, out), (two, at_core), (near, home)], ARRIVES);
+        game.speak(Set::Unit(one));
+        let held = [(one, at_forward), (two, at_core), (near, home)];
+        game.hold(&held, ARRIVES + wait);
+        assert_eq!(game.word(core, post), Some((1, 0)), "it told its page");
+        assert_eq!(game.used_by(two), 0);
+        game.join(core, forward);
+        game.hold(&held, 1);
+        assert_eq!(game.word(core, post), Some((1, 1)));
+        assert_eq!(game.used_by(two), 1, "after {wait}");
+        game.key(post);
+        game.hold(&held, 1);
+        assert_eq!(game.copy(near).expect("a page").press, 2, "after {wait}");
+    }
+}
+
+/// What home knows of a fallen Stake's page is never taken for its successor's in the
+/// same row, and gives way once home has word of that.
+#[test]
+fn word_of_a_fallen_stakes_page_is_not_of_the_next_ones() {
+    let mut game = Match::new();
+    let (post, core) = (game.post(0), game.core());
+    let (at_core, out) = (column(game.world(), core), game.field(1));
+    game.key(post);
+    let scout = game.unit(post, out);
+    game.hold(&[(scout, out)], ARRIVES);
+    game.speak(Set::Unit(scout));
+    game.hold(&[(scout, at_core)], ARRIVES);
+    game.strike_down(DamageTarget::Beacon(post));
+    game.hold(&[(scout, out)], SETTLES);
+    let next = game.post(0);
+    assert_eq!(next.raw() & 0xfff, post.raw() & 0xfff, "the same row");
+    game.key(next);
+    game.hold(&[(scout, out)], ARRIVES);
+    assert_eq!(game.word(core, post), Some((1, 1)));
+    assert_eq!(game.word(core, next), None);
+    let mut save = game.save();
+    game.resumed(&save);
+    // No word is left where no key was ever pressed.
+    let mut loaded = world_of(600_000);
+    save.on_the_air = OnTheAirFile {
+        words: vec![save.on_the_air.words[0]],
+        ..OnTheAirFile::default()
+    };
+    let refused = save.restore_into(&mut loaded);
+    assert_eq!(refused, Err(SnapshotError::OutOfRange("air_begun")));
+    save.on_the_air.begun = true;
+    assert_eq!(save.restore_into(&mut loaded), Ok(()));
+    game.join(core, next);
+    game.hold(&[(scout, out)], ARRIVES);
+    assert_eq!(game.word(core, post), None);
+    assert_eq!(game.word(core, next), Some((1, 0)));
 }
 
 #[test]
@@ -923,8 +1218,8 @@ const HAPPENS: [u32; 18] = [
 
 /// A match with a bit of all of it on both seats, played a while. `seen` is shown the
 /// match about each tick on which something happens: just after it is done, and as each
-/// of the next ticks ends. (Shown every tick of the 700, it held as well.)
-fn busy(mut seen: impl FnMut(&Match)) -> Match {
+/// of the next ticks ends. With `every_tick` it is shown each of the 700.
+fn busy(every_tick: bool, mut seen: impl FnMut(&Match)) -> Match {
     let mut game = Match::new();
     let core = game.core();
     let [first, second, third] = [0, 1, 2].map(|away| game.post(away));
@@ -942,7 +1237,7 @@ fn busy(mut seen: impl FnMut(&Match)) -> Match {
         let _ = game.world_mut().use_the_beat(set);
     };
     for tick in 0..700_u32 {
-        let shown = HAPPENS.iter().any(|at| (*at..at + 5).contains(&tick));
+        let shown = every_tick || HAPPENS.iter().any(|at| (*at..at + 5).contains(&tick));
         match tick {
             20 | 100 => game.key(first),
             30 => {
@@ -1007,9 +1302,20 @@ fn busy(mut seen: impl FnMut(&Match)) -> Match {
 /// strike and a row used again.
 #[test]
 fn every_save_of_a_busy_match_loads() {
+    busy_saves_load(false, 100);
+}
+
+/// The same on every tick of it, which takes minutes.
+#[test]
+#[ignore = "takes minutes: run by hand"]
+fn every_ticks_save_of_a_busy_match_loads() {
+    busy_saves_load(true, 700);
+}
+
+fn busy_saves_load(every_tick: bool, at_least: u32) {
     let mut loaded = world_of(600_000);
     let mut saves = 0;
-    let last = busy(|game| {
+    let last = busy(every_tick, |game| {
         let save = game.save();
         assert_eq!(save.restore_into(&mut loaded), Ok(()), "at {}", save.tick);
         assert_eq!(loaded.on_the_air(), game.world().on_the_air());
@@ -1021,7 +1327,7 @@ fn every_save_of_a_busy_match_loads() {
         );
         saves += 1;
     });
-    assert!(saves > 100, "{saves}");
+    assert!(saves >= at_least, "{saves}");
     let save = last.save().on_the_air;
     assert!(save.keys.len() >= 3, "{save:?}");
     assert!(!save.copies.is_empty() && !save.unit_calls.is_empty());
@@ -1103,6 +1409,117 @@ fn a_save_on_the_tick_a_cable_is_cut_loads() {
     assert!(game.touch(post) < game.touch(core), "it was cut");
 }
 
+/// Before the first press the hash holds none of this, so no chain and no golden would
+/// say that a resumed match had other last touches: this does, on every tick.
+#[test]
+fn a_resumed_match_keeps_the_same_last_touches_before_any_key() {
+    let mut game = Match::new();
+    let core = game.core();
+    let [first, second] = [0, 1].map(|away| game.post(away));
+    let [at_core, home, out] = [column(game.world(), core), column(game.world(), first), {
+        let [x, y] = game.field(1);
+        [x, y + 60]
+    }];
+    game.join(core, first);
+    let units = [first, second, core].map(|of| game.unit(of, home));
+    // The fixtures leave part of it to the next tick.
+    game.play(1);
+    let mut again = game.resumed(&game.save());
+    for tick in 0..240 {
+        for side in [&mut game, &mut again] {
+            match tick {
+                60 => side.cut(first),
+                120 => side.join(first, second),
+                200 => side.strike_down(DamageTarget::Beacon(core)),
+                _ => {}
+            }
+            let [a, b, c] = units;
+            let held = if tick % 80 < 40 {
+                [(a, home), (b, at_core), (c, out)]
+            } else {
+                [(a, out), (b, home), (c, home)]
+            };
+            side.hold(&held, 1);
+        }
+        assert_eq!(
+            game.world().on_the_air(),
+            again.world().on_the_air(),
+            "{tick}"
+        );
+        if tick % 15 == 0 {
+            again = game.resumed(&game.save());
+        }
+    }
+    assert!(!game.world().on_the_air().has_begun());
+}
+
+/// A seat of three goes out, its Keybearer fallen, whose row is never freed: the rest
+/// play on, and every tick about it saves and loads.
+#[test]
+fn a_seat_that_goes_out_saves_and_loads() {
+    let mut runner = Runner::new(seated(3, 600_000)).unwrap_or_else(|error| panic!("{error}"));
+    runner.begin_push().expect("the Push begins");
+    let mut game = Match { runner, seat: OURS };
+    let (core, keybearer) = (game.core(), game.keybearer());
+    let at_core = column(game.world(), core);
+    game.commission(core);
+    game.key(core);
+    game.hold(&[(keybearer, at_core)], ARRIVES);
+    game.speak(Set::Unit(keybearer));
+    game.speak(Set::Stake(core));
+    let mut loaded = seated(3, 600_000);
+    game.strike_down(DamageTarget::Unit(keybearer));
+    for _ in 0..20 {
+        game.play(1);
+        let save = game.save();
+        assert_eq!(save.restore_into(&mut loaded), Ok(()), "at {}", save.tick);
+        assert_eq!(loaded.state_hash(), game.world().state_hash());
+        assert_eq!(loaded.on_the_air(), game.world().on_the_air());
+    }
+    assert!(!game.world().beacons().stands(game.row(core)), "it is out");
+    assert!(game.copy(keybearer).is_some(), "its row is kept");
+    for set in [Set::Unit(keybearer), Set::Stake(core)] {
+        assert_eq!(game.world_mut().use_the_beat(set), Err(Mute::NoSet));
+    }
+}
+
+/// Saved as the Push closes and in the recap with a Stake cut off, and played on.
+#[test]
+fn a_save_at_a_lulls_edge_while_cut_off_goes_on_the_same() {
+    let mut game = Match::of(OURS, 10_000);
+    let (post, core) = (game.post(0), game.core());
+    game.join(core, post);
+    game.key(post);
+    game.play(20);
+    game.cut(post);
+    game.play(20);
+    game.speak(Set::Stake(post));
+    let cut = game.touch(post);
+    while game.runner.step().expect("the tick runs").is_some() {}
+    let resume = |save: &Snapshot| {
+        let mut runner = Runner::new(world_of(10_000)).unwrap_or_else(|error| panic!("{error}"));
+        runner.restore(save).expect("the save restores");
+        Match { runner, seat: OURS }
+    };
+    let mut recap = resume(&game.save());
+    for side in [&mut game, &mut recap] {
+        assert!(side.runner.end_recap().unwrap(), "the recap closes");
+    }
+    let mut lull = resume(&game.save());
+    for side in [&mut game, &mut recap, &mut lull] {
+        assert_eq!(side.runner.begin_push(), Ok(true), "the next Push begins");
+        side.play(20);
+        assert_eq!(
+            (side.touch(post), side.word(core, post)),
+            (cut, Some((1, 0)))
+        );
+    }
+    for side in [&recap, &lull] {
+        assert_eq!(side.world().state_hash(), game.world().state_hash());
+        assert_eq!(side.world().on_the_air(), game.world().on_the_air());
+    }
+}
+
 /// Nothing is hashed until a key is pressed, and a save made before that carries the
 /// last touches: the first press finds them true in the match resumed as in the one
 /// played through.
@@ -1162,6 +1579,8 @@ fn full_save() -> (Match, Snapshot) {
     let save = game.save();
     let air = &save.on_the_air;
     assert_eq!((air.keys.len(), air.copies.len()), (1, 1));
+    // The core's word of it, and then its own.
+    assert_eq!(air.words.len(), 2);
     assert_eq!((air.stake_calls.len(), air.unit_calls.len()), (1, 1));
     assert!(air.stake_calls[0].2.is_some() && air.unit_calls[0].2.is_some());
     (game, save)
@@ -1169,21 +1588,43 @@ fn full_save() -> (Match, Snapshot) {
 
 type Edit = fn(&mut OnTheAirFile, u32);
 
+/// The column that is refused, and the edit, which may take a row from another save.
+type Kept<'a> = (&'a str, &'a dyn Fn(&mut OnTheAirFile));
+
 /// Each thing hashed is hashed: a save changed in it alone, to what a run could write,
 /// restores to another hash.
 #[test]
 fn every_column_is_in_the_hash_and_the_save() {
-    let edits: [(&str, Edit); 17] = [
-        ("presses", |air, _| air.keys[0].1 += 1),
+    let edits: [(&str, Edit); 20] = [
+        ("presses", |air, _| {
+            air.keys[0].1 += 1;
+            air.words[1].2 += 1;
+        }),
         ("off the air", |air, _| air.keys[0].2 = None),
         ("length", |air, _| {
-            air.keys[0].2.as_mut().unwrap().0 = 32;
+            air.keys[0].2 = Some(32);
+            air.copies[0].3 = 32;
+            air.words[0].3 = 32;
+            air.words[1].3 = 32;
+        }),
+        ("no word", |air, _| {
+            air.words.remove(0);
+        }),
+        ("a word's press", |air, _| {
+            air.keys[0].1 += 1;
+            for word in &mut air.words {
+                word.2 += 1;
+            }
+        }),
+        ("a word's length", |air, _| {
+            // Of a page before the Stake's own.
+            air.keys[0].1 += 1;
+            air.words[1].2 += 1;
+            air.words[0].3 = 32;
             air.copies[0].3 = 32;
         }),
-        ("used", |air, _| air.keys[0].2.as_mut().unwrap().1 ^= 1 << 9),
-        ("heard", |air, _| {
-            air.keys[0].2.as_mut().unwrap().2 ^= 1 << 9;
-        }),
+        ("used", |air, _| air.words[1].4 ^= 1 << 9),
+        ("heard", |air, _| air.words[0].4 ^= 1 << 9),
         ("no copy", |air, _| air.copies.clear()),
         ("copy's Stake", |air, _| air.copies[0].1 = 0),
         ("copy's beats", |air, _| air.copies[0].4 ^= 1 << 9),
@@ -1219,6 +1660,10 @@ fn every_column_is_in_the_hash_and_the_save() {
             let row = u32::try_from(game.row(core)).unwrap();
             changed.on_the_air.copies[0].1 = core.raw();
             changed.on_the_air.keys.insert(0, (row, 1, None));
+            changed
+                .on_the_air
+                .words
+                .insert(0, (row, core.raw(), 1, 16, 0));
         }
         assert_eq!(changed.restore_into(&mut loaded), Ok(()), "{what}");
         assert_eq!(
@@ -1233,6 +1678,7 @@ fn every_column_is_in_the_hash_and_the_save() {
     // The copy's press, against a Stake keyed twice.
     let mut twice = save.clone();
     twice.on_the_air.keys[0].1 = 2;
+    twice.on_the_air.words[1].2 = 2;
     let mut both = twice.clone();
     both.on_the_air.copies[0].2 = 2;
     let of = |save: &Snapshot, world: &mut World| {
@@ -1247,18 +1693,12 @@ const FAR: u32 = 1_000_000;
 
 /// Edits of [`full_save`]'s save to what no run writes, each with the column that is
 /// refused for it and what is wrong.
-const BROKEN: [(&str, &str, Edit); 31] = [
+const BROKEN: [(&str, &str, Edit); 44] = [
     ("air_begun", "keys in a match with none", |air, _| {
         air.begun = false;
     }),
     ("air_keys", "a length no page has", |air, _| {
-        air.keys[0].2.as_mut().unwrap().0 = 17;
-    }),
-    ("air_keys", "a used beat past the page", |air, _| {
-        air.keys[0].2.as_mut().unwrap().1 |= 1 << 16;
-    }),
-    ("air_keys", "a heard beat past the page", |air, _| {
-        air.keys[0].2.as_mut().unwrap().2 |= 1 << 16;
+        air.keys[0].2 = Some(17);
     }),
     ("air_keys", "a page of no press", |air, _| air.keys[0].1 = 0),
     ("air_keys", "a row past the table", |air, _| {
@@ -1269,7 +1709,7 @@ const BROKEN: [(&str, &str, Edit); 31] = [
     }),
     ("air_keys", "no commission", |air, _| {
         // The core, which nobody commissioned.
-        air.keys.insert(0, (0, 1, Some((16, 0, 0))));
+        air.keys.insert(0, (0, 1, Some(16)));
     }),
     ("air_copies", "a press not yet made", |air, _| {
         air.copies[0].2 += 1;
@@ -1277,6 +1717,53 @@ const BROKEN: [(&str, &str, Edit); 31] = [
     ("air_copies", "press 0", |air, _| air.copies[0].2 = 0),
     ("air_copies", "a Stake never keyed", |air, _| {
         air.keys.clear();
+        air.words.clear();
+        air.stake_calls.clear();
+    }),
+    (
+        "air_words",
+        "a Stake that does not know its page",
+        |air, _| {
+            air.words.remove(1);
+        },
+    ),
+    ("air_words", "a Stake that knows an older one", |air, _| {
+        air.keys[0].1 += 1;
+    }),
+    ("air_words", "a press not yet made", |air, _| {
+        air.words[0].2 += 1;
+    }),
+    ("air_words", "press 0", |air, _| air.words[0].2 = 0),
+    ("air_words", "another length", |air, _| air.words[0].3 = 64),
+    ("air_copies", "two lengths of an older page", |air, _| {
+        air.keys[0].1 += 1;
+        air.words[1].2 += 1;
+        air.words[0].3 = 32;
+    }),
+    ("air_words", "another length than the key's", |air, _| {
+        air.keys[0].2 = Some(64);
+    }),
+    ("air_words", "a length no page has", |air, _| {
+        air.words[0].3 = 1;
+    }),
+    ("air_words", "a beat past the page", |air, _| {
+        air.words[0].4 |= 1 << 16;
+    }),
+    ("air_words", "a Stake never raised", |air, _| {
+        air.words[0].1 += 1;
+    }),
+    ("air_words", "held by another seat's", |air, _| {
+        air.words[0].0 = 1;
+    }),
+    ("air_words", "held past the table", |air, _| {
+        air.words[1].0 = FAR;
+    }),
+    ("air_words", "one word twice", |air, _| {
+        air.words.insert(0, air.words[0]);
+    }),
+    ("air_words", "out of order", |air, _| air.words.swap(0, 1)),
+    ("air_stake_calls", "a Stake never keyed", |air, _| {
+        air.stake_calls[0].0 = 0;
     }),
     ("air_copies", "another length", |air, _| {
         air.copies[0].3 = 32;
@@ -1293,6 +1780,7 @@ const BROKEN: [(&str, &str, Edit); 31] = [
     ("air_copies", "another seat's Stake", |air, _| {
         // Seat 1's core, keyed once by then.
         air.keys.insert(0, (1, 1, None));
+        air.words.insert(1, (1, 1, 1, 16, 0));
         air.copies[0].1 = 1;
     }),
     ("air_copies", "a unit twice", |air, _| {
@@ -1368,37 +1856,106 @@ fn a_restore_refuses_what_no_run_writes() {
 
 /// A row that is free holds nobody, so nothing is kept for it.
 #[test]
-fn a_restore_refuses_a_free_rows_set() {
+fn a_restore_refuses_what_is_kept_for_a_free_row() {
     let mut game = Match::new();
     let (post, core) = (game.post(0), game.core());
     game.key(post);
-    let scout = game.unit(core, game.field(1));
+    let away = game.field(1);
+    let scout = game.unit(core, away);
+    let other = game.unit(post, away);
+    game.speak(Set::Stake(post));
+    game.speak(Set::Unit(other));
     game.play(ARRIVES);
+    let full = game.save().on_the_air;
     let rows = [game.row(post), game.unit_row(scout)].map(|row| u32::try_from(row).unwrap());
+    let [stake, unit] = rows;
     game.strike_down(DamageTarget::Beacon(post));
     game.strike_down(DamageTarget::Unit(scout));
     game.play(SETTLES);
     let save = game.save();
-    let touches = [&save.on_the_air.stake_touch, &save.on_the_air.unit_touch];
-    for (rows_kept, row) in touches.into_iter().zip(rows) {
-        assert!(rows_kept.iter().all(|(kept, _)| *kept != row), "forgotten");
+    let air = &save.on_the_air;
+    for (kept, row) in [(&air.stake_touch, stake), (&air.unit_touch, unit)] {
+        assert!(kept.iter().all(|(kept, _)| *kept != row), "forgotten");
     }
+    assert!(air.keys.is_empty() && air.words.is_empty() && air.stake_calls.is_empty());
     let mut loaded = world_of(600_000);
-    let [stake, unit] = rows;
-    let mut kept = save.clone();
-    kept.on_the_air.stake_touch.push((stake, 1));
-    kept.on_the_air.stake_touch.sort_unstable();
-    assert_eq!(
-        kept.restore_into(&mut loaded),
-        Err(SnapshotError::OutOfRange("air_stake_touch"))
-    );
-    let mut kept = save;
-    kept.on_the_air.unit_touch.push((unit, 1));
-    kept.on_the_air.unit_touch.sort_unstable();
-    assert_eq!(
-        kept.restore_into(&mut loaded),
-        Err(SnapshotError::OutOfRange("air_unit_touch"))
-    );
+    let mut refused = |what: &str, edit: &dyn Fn(&mut OnTheAirFile)| {
+        let mut kept = save.clone();
+        edit(&mut kept.on_the_air);
+        let air = &mut kept.on_the_air;
+        air.stake_touch.sort_unstable();
+        air.unit_touch.sort_unstable();
+        air.copies.sort_unstable();
+        air.unit_calls.sort_unstable();
+        let refused = kept.restore_into(&mut loaded);
+        assert!(
+            matches!(refused, Err(SnapshotError::OutOfRange(column)) if column == what),
+            "{what}: {refused:?}"
+        );
+    };
+    refused("air_stake_touch", &|air| air.stake_touch.push((stake, 1)));
+    refused("air_unit_touch", &|air| air.unit_touch.push((unit, 1)));
+    refused("air_keys", &|air| air.keys.push((stake, 1, None)));
+    refused("air_words", &|air| air.words.push(full.words[0]));
+    refused("air_stake_calls", &|air| {
+        air.stake_calls.push(full.stake_calls[0]);
+    });
+    refused("air_copies", &|air| {
+        air.copies.push((unit, post.raw(), 1, 16, 0));
+    });
+    refused("air_unit_calls", &|air| {
+        let (_, last, before) = full.unit_calls[0];
+        air.unit_calls.push((unit, last, before));
+    });
+}
+
+/// A core's row is never freed, so a fallen one is refused by its not standing.
+#[test]
+fn a_restore_refuses_a_fallen_cores_page_and_calls() {
+    let mut game = Match::new();
+    let core = game.core();
+    game.post(0);
+    game.commission(core);
+    game.key(core);
+    game.speak(Set::Stake(core));
+    let full = game.save().on_the_air;
+    game.play(1);
+    game.strike_down(DamageTarget::Beacon(core));
+    game.play(SETTLES);
+    let save = game.save();
+    let mut loaded = world_of(600_000);
+    assert_eq!(save.restore_into(&mut loaded), Ok(()));
+    let edits: [Kept<'_>; 3] = [
+        ("air_keys", &|air| air.keys[0].2 = Some(16)),
+        ("air_words", &|air| air.words.insert(0, full.words[0])),
+        ("air_stake_calls", &|air| {
+            air.stake_calls.insert(0, full.stake_calls[0]);
+        }),
+    ];
+    for (what, edit) in edits {
+        let mut kept = save.clone();
+        edit(&mut kept.on_the_air);
+        let refused = kept.restore_into(&mut loaded);
+        assert!(
+            matches!(refused, Err(SnapshotError::OutOfRange(column)) if column == what),
+            "{what}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stake_keyed_as_often_as_is_counted_is_refused() {
+    let mut game = Match::new();
+    let post = game.post(0);
+    game.key(post);
+    let mut save = game.save();
+    save.on_the_air.keys[0].1 = u32::MAX;
+    save.on_the_air.words[0].2 = u32::MAX;
+    let mut game = game.resumed(&save);
+    let hash = game.world().state_hash();
+    let refused = game.world_mut().put_on_the_air(post, PageLength::Sixteen);
+    assert_eq!(refused, Err(KeyRefused::PressesSpent));
+    assert_eq!(game.world().state_hash(), hash, "nothing is changed");
 }
 
 /// A Stake may know of home from before it was raised, and a copy may outlive its Stake.
@@ -1422,29 +1979,65 @@ fn a_restore_takes_what_is_old() {
     game.resumed(&game.save());
 }
 
-/// The work of a tick at the limits, counted: every unit row and every Stake row full,
-/// all Stakes on the air. Run by hand, with `--ignored --nocapture`.
+/// The work of a tick at the limits, counted as it is done: every unit row and every
+/// Stake row full, all Stakes on the air, first all apart and then each seat's joined.
+/// `--nocapture` prints it.
 #[test]
-#[ignore = "prints a cost: run by hand"]
-fn what_a_tick_costs_at_the_limits() {
+fn a_tick_at_the_limits_goes_through_no_more_than_this() {
     let mut game = Match::new();
-    game.key_every_row();
+    let apart = game.key_every_row();
+    let stakes = u32::try_from(game.world().beacons().ids().len()).unwrap();
+    let units = u32::try_from(game.world().units().ids().len()).unwrap();
+    let mut ticks = Vec::new();
+    for joined in [false, true] {
+        if joined {
+            for pair in apart.windows(2) {
+                let [(seat, one), (of, other)] = [pair[0], pair[1]];
+                if seat == of {
+                    game.seat = seat;
+                    game.join(one, other);
+                }
+            }
+            game.play(20);
+        }
+        for _ in 0..10 {
+            game.play(1);
+            ticks.push(game.world().air_rows());
+        }
+    }
+    // Two ticks of each ten are decision ticks, which hold each unit against each Stake.
+    for ten in ticks.chunks_mut(10) {
+        ten.sort_unstable();
+    }
     let mut enc = Enc::with_capacity(1 << 16);
     game.world().on_the_air().encode(&mut enc);
-    let hashed = enc.body().len();
-    let stakes = game.world().beacons().ids().len();
-    let units = game.world().units().ids().len();
-    // Stakes: told once, shared against each other, and joined twice. Units: told
-    // twice, and gone through twice in each of the two joinings.
-    let rows = stakes + stakes * stakes * 2 + stakes * 2 + units * 7;
-    println!("{stakes} Stakes and {units} units: {hashed} bytes hashed, {rows} rows gone through");
+    let (hashed, words) = (enc.body().len(), game.save().on_the_air.words.len());
+    println!(
+        "{stakes} Stakes, {units} units, {words} words: {hashed} bytes hashed, {} rows gone \
+         through on a tick and {} on a decision tick",
+        ticks[17], ticks[19]
+    );
+    let words = u32::try_from(words).unwrap();
+    assert!(
+        words > 400,
+        "joined, each of a seat's knows every page: {words}"
+    );
+    // Twice a tick, each Stake and each word is gathered and handed back, and each unit
+    // tells and hears; the third pass does the first again and holds each pair thrice.
+    let twice = 2 * (2 * stakes + 2 * words + 2 * units);
+    assert!(ticks[7].max(ticks[17]) <= twice, "{ticks:?} past {twice}");
+    assert!(ticks[0] > 2 * units, "the work is counted: {ticks:?}");
+    let third = 2 * stakes + 2 * words + 3 * units * stakes;
+    let most = twice + third;
+    assert!(ticks[9].max(ticks[19]) <= most, "{ticks:?} past {most}");
+    assert!(hashed < 80_000, "{hashed}");
 }
 
 impl Match {
     /// Fill the tables as far as the seats' shares let them, key every Stake and let
     /// every set speak on two beats.
-    fn key_every_row(&mut self) {
-        let mut sets = Vec::new();
+    fn key_every_row(&mut self) -> Vec<(SeatId, BeaconId)> {
+        let (mut sets, mut keyed) = (Vec::new(), Vec::new());
         for seat in [OURS, THEIRS] {
             self.seat = seat;
             let core = self.core();
@@ -1464,6 +2057,7 @@ impl Match {
             for stake in &stakes {
                 self.key(*stake);
                 sets.push(Set::Stake(*stake));
+                keyed.push((seat, *stake));
             }
             let at = self.world().standing_point([x, y, 0]);
             for stake in stakes.iter().cycle() {
@@ -1480,5 +2074,6 @@ impl Match {
             }
             self.next_beat(&[]);
         }
+        keyed
     }
 }
