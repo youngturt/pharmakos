@@ -109,6 +109,7 @@ named fills it.
 | `operator/` | The playbook the built-in operator seals for each seat, per seed; what it suggests to the wizard; and its memo of a round with scouts still out | T18, `sense3-picture` |
 | `vista/` | The rendered screenshots, compared with a tolerance, and the client's geometry and event-list goldens | T16, T20 (T19's scenes) |
 | `package/` | The unsigned zips' manifests: every entry's path, per platform | T21 |
+| `link/` | The link's 256 words: what each byte means, who may say it and when it is taken | M8's `link0` |
 
 ## Licences
 

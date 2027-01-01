@@ -806,7 +806,9 @@ cond.rs`), which is the part of that ruling nobody has built.
   `docs/agents/contracts.md`.
 - **Builds:** the fields of section 11; one function that says a sentence in English, from `link0`'s types, for feed,
   recap, briefing and `gamectl` alike; the link page; notches as words and seconds left; the last Push's record with
-  that page, from the sim's link counts, which moves the save format. An older save loads without one.
+  that page, from the sim's link counts, which moves the save format. An older save loads without one. `square_name`
+  (`crates/gateway/src/strings.rs`) reads `link0`'s `square_byte`, so a square's row is turned to count from the north
+  in one place.
 - **Acceptance:** `who_has_a_link_changes_nothing`, as bytes; `a_strangers_spar_is_only_a_spar`;
   `nothing_says_an_end_does_not_answer`; `a_severed_pairings_count_stands_still_in_the_view`;
   `a_severing_no_scan_found_reads_not_paired_with_no_time`; `a_broadcast_out_of_time_does_not_say_why`;
