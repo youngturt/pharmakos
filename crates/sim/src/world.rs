@@ -49,6 +49,7 @@ mod ground;
 mod holdfast;
 mod known;
 mod news;
+mod on_the_air;
 mod picture;
 mod reports;
 mod study;
@@ -685,6 +686,13 @@ pub struct World {
     kept: crate::kept::KeptTable,
     /// What the machines heard of guns firing ([`crate::ears`]; M8's `ears1`).
     ears: crate::ears::EarTables,
+    /// Which Stakes are on the air, what each set knows of its page, and how old each
+    /// machine's word of home is (M8's `voice1`; [`crate::on_the_air`]). Hashed once a
+    /// key was pressed.
+    on_the_air: crate::on_the_air::OnTheAir,
+    /// How many rows the passes over them went through on the last tick
+    /// ([`World::air_rows`]). Diagnostic; never hashed.
+    air_rows: u32,
     /// Per-seat kill-credit counters, at most three per asset (item 17).
     /// Hashed **from the day it exists**, even though nothing fills it until
     /// combat lands at S2: a field that affects behaviour and is not hashed is
@@ -1552,6 +1560,7 @@ pub(crate) struct RestoredTables {
     pub(crate) pulses: crate::sensor_spire::PulseTable,
     pub(crate) kept: crate::kept::KeptTable,
     pub(crate) ears: crate::ears::EarTables,
+    pub(crate) on_the_air: crate::on_the_air::OnTheAir,
     pub(crate) credit: CreditTable,
     pub(crate) shells: ShellTable,
     pub(crate) defend: crate::tables::DefendTable,
@@ -1829,6 +1838,8 @@ impl World {
                 beacon_limit,
                 unit_ceiling,
             )),
+            on_the_air: crate::on_the_air::OnTheAir::new(beacon_limit, unit_ceiling),
+            air_rows: 0,
             credit: CreditTable::with_capacity(
                 unit_ceiling
                     .saturating_add(beacon_limit)
@@ -2314,6 +2325,7 @@ impl World {
             self.beacon_limit,
             self.unit_limit,
         ));
+        self.on_the_air.reserve(self.beacon_limit, self.unit_limit);
         self.last_reports.reserve_rows();
         self.fallen_stakes.reserve_rows();
         let seats = self.heard.rows().len();
@@ -2913,6 +2925,7 @@ impl World {
             Some(slot) => *slot = hp.is_alive(),
             None => self.beacon_alive.push(hp.is_alive()),
         }
+        self.a_stake_is_raised(row.index());
         // A beacon placed on the Defend writ holds its Defend row from its
         // first tick (S2's `dfnd`).
         if mandate == MandateKind::Defend {
@@ -3783,6 +3796,7 @@ impl World {
             self.router.push_unit();
         }
         self.router.request(unit.raw());
+        self.a_unit_is_made(unit.index(), row.index());
         self.placed_since_broadphase.push(unit);
         let tick = self.tick;
         let value = crate::events::Fabricated { kind, tagged }.encode();
@@ -6255,6 +6269,7 @@ impl World {
         }
         self.shots.clear();
         self.work.reset();
+        self.air_rows = 0;
         self.ways.begin_tick();
         self.open_phase = Some(0);
         Ok(())
@@ -7525,6 +7540,7 @@ impl World {
         // Last, after the rows the tick freed are gone, in every phase a tick
         // runs: the joins hold until the next tick's end.
         self.cable_pass();
+        self.share_last_touches();
         crate::sensor_spire::keep_pulses(self);
         if closed {
             // In a Lull a seat knows what its commander has seen (M7's
@@ -7582,6 +7598,7 @@ impl World {
                         self.refs.retired();
                     }
                     self.forget_unit_row(row.index());
+                    self.on_the_air.forget_unit(row.index());
                     self.router.reset(row.raw());
                     self.ways.reset(row.raw());
                 }
@@ -7599,12 +7616,11 @@ impl World {
                     .get(row.index())
                     .and_then(|seat| crate::power::core_of(self, SeatId::new(*seat)))
                     == Some(id);
-                if dead
-                    && !core
-                    && !self.owes_credit(AssetId::of_beacon(id))
-                    && self.beacons.release(row)
-                {
-                    self.refs.retired();
+                if dead && !core && !self.owes_credit(AssetId::of_beacon(id)) {
+                    if self.beacons.release(row) {
+                        self.refs.retired();
+                    }
+                    self.on_the_air.forget_stake(row.index());
                 }
             }
             if let Some(id) = self.structures.id_of(row) {
@@ -7731,6 +7747,7 @@ impl World {
                 // with what its group knew: at the edge, while the group's
                 // picture is whole, and before the row can be freed.
                 self.stake_fell(index);
+                self.on_the_air.stake_fell(index);
                 // X-08's "beacons lost", counted at the edge: the row will be
                 // freed once the death settles, so the count cannot be read
                 // off the table afterwards (S2's plan, E1).
@@ -8753,6 +8770,9 @@ impl World {
         // squares its own guns fired from, each writing nothing while it holds
         // nothing (item 136's block rule).
         self.ears.encode(enc);
+        // M8's `voice1`: the keys, the sets and the last touches, all three writing
+        // nothing while no key was ever pressed (item 136's block rule).
+        self.on_the_air.encode(enc);
     }
 
     /// The Stakes' last-scan block (M7's `sense1b3`): nothing while no Stake
@@ -9529,6 +9549,8 @@ impl World {
         self.last_reports_refused = 0;
         self.news_dropped = 0;
         self.ears = restored.ears;
+        self.on_the_air = restored.on_the_air;
+        self.air_rows = 0;
         self.ears_dropped = 0;
         self.fallen_stakes = restored.fallen_stakes;
         self.fallen_stakes_refused = 0;

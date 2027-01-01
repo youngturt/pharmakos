@@ -1238,6 +1238,91 @@ mod tick {
         assert!(done > 8, "noises done with: {done}");
     }
 
+    /// **Keys, pages and last touches allocate nothing** (M8's `voice1`): two posts on the
+    /// air with thirty units about, every set speaking as it may, a key pressed anew, a
+    /// cable joining the two, a unit struck down and a post after it, in a world played
+    /// straight through and in one restored just before.
+    #[test]
+    fn sets_and_keys_allocate_nothing() {
+        use pharmakos_sim::math::quantity::Damage;
+        use pharmakos_sim::on_the_air::Set;
+        use pharmakos_sim::tables::{SeatId, UnitId, UnitKind};
+        use pharmakos_sim::voice::{BEAT_TICKS, PageLength};
+        use pharmakos_sim::world::{DamageOrder, DamageTarget};
+        let mut enc = Enc::with_capacity(1024 * 1024);
+        let mut straight = super::harness_runner_of(strong_cores());
+        warm_up(&mut straight, &mut enc);
+        let ours = SeatId::new(0);
+        let world = straight.world_mut();
+        let posts = two_posts(world);
+        for post in posts {
+            for press in [
+                pharmakos_sim::holdfast::Press::Vouch,
+                pharmakos_sim::holdfast::Press::Commission,
+            ] {
+                assert!(world.press_directly(post, press));
+            }
+            for beside in 0..15 {
+                let at = world.standing_point([170 + 2 * beside, 62, 0]);
+                assert!(world.field_unit(ours, post, UnitKind::Scout, at).is_some());
+            }
+        }
+        for _ in 0..12 {
+            straight.step().unwrap().expect("a tick of the segment");
+            straight.clear_events();
+        }
+        let save = pharmakos_sim::snapshot::Snapshot::capture(straight.world()).expect("a save");
+        let mut restored = super::harness_runner_of(strong_cores());
+        restored.restore(&save).expect("the save restores");
+        let units: Vec<UnitId> = straight
+            .world()
+            .units()
+            .ids()
+            .iter()
+            .map(|id| UnitId::new(*id))
+            .collect();
+        let hashes = [&mut straight, &mut restored].map(|runner| {
+            let world = runner.world_mut();
+            assert!(world.lay_cable_directly(ours, posts[0], posts[1]));
+            let (mut allocated, mut said) = (0, 0_u32);
+            for tick in 0..2 * BEAT_TICKS {
+                if tick == 400 {
+                    // Filed out here: a host's order is no part of a tick.
+                    for target in [
+                        DamageTarget::Beacon(posts[0]),
+                        DamageTarget::Unit(*units.last().expect("a unit")),
+                    ] {
+                        let order = DamageOrder {
+                            target,
+                            amount: Damage::new(1_000_000).expect("a positive amount"),
+                            by: SeatId::new(1),
+                            source: None,
+                        };
+                        world.request_damage(order).expect("filed");
+                    }
+                }
+                let before = allocations();
+                if tick % 200 == 0 {
+                    for post in posts {
+                        let keyed = world.put_on_the_air(post, PageLength::SixtyFour);
+                        said += u32::from(keyed.is_ok());
+                    }
+                }
+                for unit in &units {
+                    said += u32::from(world.use_the_beat(Set::Unit(*unit)).is_ok());
+                }
+                world.step(&mut enc).expect("a tick of the segment");
+                allocated += allocations() - before;
+                world.clear_events();
+            }
+            assert_eq!(allocated, 0, "a set or a key allocated {allocated} times");
+            assert!(said > 30, "{said} keys and calls");
+            assert!(world.beacons().row_of(posts[0]).is_err(), "one fell");
+            world.state_hash()
+        });
+        assert_eq!(hashes[0], hashes[1], "capacity is not state");
+    }
+
     /// Seat 0's core.
     fn first_core(world: &World) -> usize {
         let seat = pharmakos_sim::tables::SeatId::new(0);

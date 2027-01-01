@@ -426,8 +426,10 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 - **Lenses:** determinism, rooms and refusals; what a set in the field knows, against what is true.
 - **Owns:** the sim lane's list, and the goldens the snapshot's version moves.
 - **Builds:**
-  - **The key**, on each Stake's row: on the air or not, how many key presses it has had, the page's length, the
-    beats it has used and the beats home has heard, a 64-bit word each. A fresh press clears both words.
+  - **The key**, on each Stake's row: on the air or not, how many key presses it has had, and the page's length.
+    Beside it, for each Stake of its seat whose page it has word of, the latest press it knows and the beats it knows
+    used, a 64-bit word. A fresh press gives the Stake itself a fresh word. What others know of the older page stays
+    until they are told of the new one.
   - **The set**, on each unit's row: which press of its Stake's its page is from, its copy of the used beats,
     and the beat, tick and square of each of its last two calls (section 2). A Stake keeps those too. A unit takes its page
     when in touch with its Stake, and their used beats are joined only when both are of the same press.
@@ -462,6 +464,55 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
   **Contract PR:** yes. **Package:** no. **PLACEHOLDERs, asks:** none.
 - **Risk:** state with no player on it can be wrong quietly. Its tests are written from `voice2a`'s worked
   cases.
+- **Built** (**decided** where it differs): snapshot 43, tags 84 to 86; `crates/sim/src/on_the_air.rs`, and its
+  passes in `crates/sim/src/world/on_the_air.rs`.
+  - **One table of its own**, not columns of the Stakes' and units' tables, so those tables' blocks stay as they are.
+  - **A match that never presses a key** hashes none of it, and yet every save carries last touch, since the first
+    press must find it true. A flag, saved too, says whether any key was ever pressed. From then on all of it is
+    hashed on every tick, though no Stake be on the air any more.
+  - **A unit's copy names its Stake** beside the press: a unit homed anew out of touch still has the old Stake's page.
+  - **The count of presses outlives the page** until the row is free, so an old page is known for one after a strike.
+  - **A call keeps its tick and square.** The beat follows from the tick.
+  - **In touch** is `speaks_for` on the holder, as the last reports have it. A unit counts at a Stake from the next
+    decision tick, so its copy is up to that much behind.
+  - **Two passes.** With `keep_reports`, before the tick's falls: what is in touch has this tick. After the cable
+    pass: groups share as the joins then stand. A group that comes to speak for its seat only now has this tick
+    from the next one, and through a join to home at once.
+  - **Word of a page is each Stake's own.** The key keeps the presses and the length. What is known of a page, its
+    latest press and the beats used, is a row for each Stake that knows it and each Stake it is of, 42 by 42 at the
+    most, hashed and saved only where it is held. Home's word is what its Stakes know, so nothing is done when others
+    come to speak for the seat.
+  - **Word is gathered, then handed on:** units tell the Stake they are counted at, each group's Stakes share what they
+    know through one of them, and then each unit hears. So no row's place changes anything.
+  - **On a decision tick** the same is done for each unit at every Stake of its seat it stands by, by the rule its
+    report goes by. What one group tells it there it tells the others on the next decision tick.
+  - **A restore refuses more than the table says:** anything kept for a free row; rows out of order; a last touch of
+    0, which is left out of a save; a page of no press, or at a Stake that does not stand; one page of two lengths; a
+    copy or a word of another seat's Stake or of one never raised; a word held by a Stake that does not stand; a Stake
+    that was keyed and does not know its own page; a Stake's calls where it does not stand or was never keyed; and any
+    key, word, copy or call where no key was ever pressed. A copy or a word of a Stake that is gone is taken.
+  - **Before the first press no chain and no golden can catch a wrong last touch,** since it is history that the hash
+    does not hold. `a_resumed_match_keeps_the_same_last_touches_before_any_key` compares the table itself, a match
+    played against one resumed, on every tick.
+  - **`a_tick_allocates_nothing`** is `sets_and_keys_allocate_nothing`, in `tests/allocations.rs`, where the allocator
+    that counts is.
+  - **Cost, counted as it is done** (`World::air_rows`; `a_tick_at_the_limits_goes_through_no_more_than_this` holds it
+    to a bound): at 42 Stakes on the air, each seat's all joined, and 308 units, each set with two calls behind it,
+    29,803 bytes hashed, 4,760 rows gone through on a tick and 43,568 on a decision tick, most of those
+    a unit held against a Stake, as its report already is.
+  - **Left to `voice2b`:** the last touch a Stake takes from the one whose Mast answered its key.
+  - **A machine that falls** hears and tells nothing from then on. What it told while in touch is known.
+  - **For `voice2a` to know:**
+    - Whether a beat is used is judged by the reader's own word: `OnTheAir::word(reader, stake)`, for any Stake of the
+      seat as the reader and any as the page's. It is used only where that word is of the call's press and holds the
+      beat. With no word, or word of another press, the call is read and every beat is taken as unused.
+    - A call read teaches its reader what a machine standing there would: `OnTheAir::learn`. A later press than it knew
+      takes the place of the earlier. A call from an earlier press is read and changes no word, since one word is kept
+      for each page's Stake, so a second call on the same beat of that old page is read too.
+    - A unit that heard a beat and comes home marks it heard there, though home's own ear has not had its turn.
+    - A Stake struck or keyed anew out of touch takes no word from anybody.
+    - A set keyed anew may not speak again on a beat it spoke on.
+    - A unit as a reader has a copy of its own Stake's page only, and no word of any other.
 
 ### `voice2a` — the sim and the contract: the first words
 
@@ -588,8 +639,17 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 - **Builds:**
   - **`CALL` and `SHOUT`** in the say list.
   - **The Mast roll**: a row for each time a Mast of the seat's was finished, turned or lost: which, where, its
-    aerial, from which tick and until which. A speaker reads it **as of its last touch** (`voice1`), so "as last
-    known" needs no copy in each unit. A press now also gives the Stake the last touch of the one whose Mast
+    aerial, from which tick and until which. A speaker cut off reads it **as of its last touch** (`voice1`), so "as
+    last known" needs no copy in each unit. **A group that speaks for its seat does not read it as of now**
+    (**decided**): a last touch says when a thing cut off last heard from home, and one that comes to speak for the
+    seat, the core having fallen, has heard nothing by that. Such a group knows the Masts its seat's last reports tell
+    it of.
+    - **Not yet in the sim, and this lane's to settle first.** A structure has no last report of its own; the nearest is
+      that of the Stake it is homed to (`BeaconTable::reported_at`). That tick is one for the whole seat: it is not
+      made anew when others come to speak, so it still says what the fallen core had heard, and each Push that opens
+      sets it to now. By it, B would know a Mast of C's that only the core was told of. What would say it rightly is,
+      for each Stake, how lately it has word of each other Stake, shared as `voice1`'s words are, in the same pass
+      (`World::groups_share`) and the same room, 42 by 42 ticks. A press now also gives the Stake the last touch of the one whose Mast
     answered.
   - **Lit Masts are dealt their turns by rank among their seat's lit Masts**, not by row in the structure table:
     ruins between them could put 24 of 120 on one turn. When a Mast falls or is lit the ranks move, and nothing is
