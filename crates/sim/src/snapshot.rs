@@ -3960,7 +3960,8 @@ impl Snapshot {
 
     /// Every guard sent to look is a raider that lives, its Stake one of its own seat's
     /// while that stands, and one still on its way there is one `goes` says is, by its
-    /// row and its noise (M8's `ears4`).
+    /// row and its noise (M8's `ears4`). A Stake has one out at a time, and its id is
+    /// nobody's after it.
     ///
     /// # Errors
     ///
@@ -3981,7 +3982,9 @@ impl Snapshot {
                 && seat.is_none_or(|seat| self.unit_seat.get(row) == Some(seat))
                 && (*is_over || goes(row, *noise))
         };
-        if self.ears.legs.iter().all(is_sent) {
+        let senders: std::collections::BTreeSet<u32> =
+            self.ears.legs.iter().map(|(_, _, _, by, _)| *by).collect();
+        if self.ears.legs.iter().all(is_sent) && senders.len() == self.ears.legs.len() {
             Ok(())
         } else {
             Err(SnapshotError::OutOfRange("ears_legs"))

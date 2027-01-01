@@ -1032,7 +1032,7 @@ type Change = fn(&mut Snapshot);
 fn a_restore_refuses_a_guard_out_that_no_run_sends() {
     let (runner, ..) = one_on_its_way();
     let save = save(&runner);
-    let broken: [(&str, &str, Change); 20] = [
+    let broken: [(&str, &str, Change); 21] = [
         ("one no Stake sent", "ears_legs", |s| {
             s.ears.legs[0].3 = BeaconId::NONE.raw();
         }),
@@ -1068,6 +1068,20 @@ fn a_restore_refuses_a_guard_out_that_no_run_sends() {
         ("one out twice", "ears_legs", |s| {
             let leg = s.ears.legs[0];
             s.ears.legs.push(leg);
+        }),
+        ("two of one Stake", "ears_legs", |s| {
+            let first = s.ears.legs[0];
+            let row = usize::try_from(first.0).expect("a row");
+            let other = (0..s.unit_kind.len())
+                .find(|other| {
+                    *other != row
+                        && s.unit_kind[*other] == s.unit_kind[row]
+                        && s.unit_home[*other] == s.unit_home[row]
+                })
+                .expect("its other guard");
+            let other = u32::try_from(other).expect("a row");
+            s.ears.legs.push((other, first.1, first.2, first.3, true));
+            s.ears.legs.sort_unstable();
         }),
         ("one on its way to be mended", "ears_legs", |s| {
             let row = usize::try_from(s.ears.legs[0].0).expect("a row");
