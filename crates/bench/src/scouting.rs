@@ -50,7 +50,7 @@ use crate::stats::micros;
 const AFTER: usize = 9;
 
 /// The seats of a match.
-const SEATS: [SeatId; 3] = [SeatId::new(0), SeatId::new(1), SeatId::new(2)];
+pub(crate) const SEATS: [SeatId; 3] = [SeatId::new(0), SeatId::new(1), SeatId::new(2)];
 
 /// The Survey Stakes of a seat, beside its core.
 const POSTS: usize = 2;
@@ -304,14 +304,14 @@ fn prowl(world: &mut World, prowlers: &[Prowler]) -> Result<(), Error> {
 }
 
 /// A refusal of the sim's, met while `during`.
-fn refused(during: &'static str, error: &impl std::fmt::Display) -> Error {
+pub(crate) fn refused(during: &'static str, error: &impl std::fmt::Display) -> Error {
     Error::Sim {
         during,
         reason: error.to_string(),
     }
 }
 
-fn a_world(root: &Path, seed: u64) -> Result<World, Error> {
+pub(crate) fn a_world(root: &Path, seed: u64) -> Result<World, Error> {
     let mut rules = committed_rules(root)?.message().clone();
     // Cores that power their seat's whole share of units.
     let power = rules
@@ -612,7 +612,7 @@ fn fill_the_ears(
     Ok(())
 }
 
-fn row_of(noise: u32, source: Square, patch: Patch, last: u32) -> HeardRow {
+pub(crate) fn row_of(noise: u32, source: Square, patch: Patch, last: u32) -> HeardRow {
     // Its seat was told of a patch that is a place, once.
     let is_told = patch.count() <= 6;
     // LOOKED: the last two columns.

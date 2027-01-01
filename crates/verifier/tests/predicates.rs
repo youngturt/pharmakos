@@ -378,7 +378,6 @@ fn malformed() -> Vec<Malformed> {
             "/enemy_structure_near/near/my_commander",
         ),
         // The rule applied to the predicates that already had their effect.
-        // The rule applied to the predicates that already had their effect.
         when(
             r#"{"beacon_hp_pct":{"beacon":{},"pct":{"op":"LT","value":50}}}"#,
             "E0111",

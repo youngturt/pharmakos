@@ -451,7 +451,8 @@ use serde::{Deserialize, Serialize};
 /// `docs/design/sensing.md`, section 3.6). Each Defend Stake adds whether one does
 /// ([`Snapshot::defend_looks`]), as does each record of orders kept
 /// ([`crate::kept::KeptColumns::guard`]), and the file adds who is out to which square for
-/// which noise ([`crate::ears::EarsFile::legs`]) and the noises each Stake is done with
+/// which noise, for which Stake, and whether it is on its way home
+/// ([`crate::ears::EarsFile::legs`]), and the noises each Stake is done with
 /// ([`crate::ears::EarsFile::done`]). A version-41 file is refused rather than read, by the
 /// same rule.
 ///
@@ -3963,12 +3964,9 @@ impl Snapshot {
                 && looks
                 && writ(row) == Some(crate::seams::MandateKind::Defend.id())
         };
-        if !self.ears.legs.iter().all(|(row, noise, _)| {
-            let row = crate::math::index::row(*row);
-            guard(row) && heard(row).iter().any(|heard| heard.noise == *noise)
-        }) {
-            return Err(SnapshotError::OutOfRange("ears_legs"));
-        }
+        self.check_the_sent(beacons, |row, noise| {
+            guard(row) && heard(row).iter().any(|heard| heard.noise == noise)
+        })?;
         let defends = |key: &u32| defend.row_of(BeaconId::new(*key)).is_some();
         if !self.ears.done.iter().all(|(_, key, ..)| defends(key)) {
             return Err(SnapshotError::OutOfRange("ears_done"));
@@ -3990,6 +3988,39 @@ impl Snapshot {
             return Err(SnapshotError::OutOfRange("ears_searches"));
         }
         Ok(())
+    }
+
+    /// Every guard sent to look is a raider that lives, its Stake one of its own seat's
+    /// while that stands, and one still on its way there is one `goes` says is, by its
+    /// row and its noise (M8's `ears4`). A Stake has one out at a time, and its id is
+    /// nobody's after it.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`].
+    fn check_the_sent(
+        &self,
+        beacons: &BeaconTable,
+        goes: impl Fn(usize, u32) -> bool,
+    ) -> Result<(), SnapshotError> {
+        let is_sent = |(row, noise, _, sender, is_over): &crate::ears::LegRow| {
+            let row = crate::math::index::row(*row);
+            let stake = beacons.row_of(BeaconId::new(*sender)).ok();
+            let stake = stake.filter(|stake| beacons.stands(stake.index()));
+            let seat = stake.and_then(|stake| beacons.seats().get(stake.index()));
+            self.unit_kind.get(row) == Some(&crate::tables::UnitKind::Raider.id())
+                && self.unit_free.get(row) == Some(&0)
+                && self.unit_hp.get(row).is_some_and(|hp| *hp > 0)
+                && seat.is_none_or(|seat| self.unit_seat.get(row) == Some(seat))
+                && (*is_over || goes(row, *noise))
+        };
+        let senders: std::collections::BTreeSet<u32> =
+            self.ears.legs.iter().map(|(_, _, _, by, _)| *by).collect();
+        if self.ears.legs.iter().all(is_sent) && senders.len() == self.ears.legs.len() {
+            Ok(())
+        } else {
+            Err(SnapshotError::OutOfRange("ears_legs"))
+        }
     }
 
     /// What each seat's machines know away from its core (M7's `sense1b`),

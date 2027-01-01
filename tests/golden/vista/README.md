@@ -9,7 +9,7 @@ SPDX-License-Identifier: GPL-3.0-or-later AND (MIT OR Apache-2.0)
 the wizard's first page (T19's shots) were committed and compared by T20, when
 the `screenshot` step became required.
 
-Seventeen files, and none of them is compared by the `golden` step
+Eighteen files, and none of them is compared by the `golden` step
 (`xtask/src/golden.rs` lists `vista/` in `SELF_COMPARED_AREAS`):
 
 | File | Compared by | Re-baselined with |
@@ -18,7 +18,7 @@ Seventeen files, and none of them is compared by the `golden` step
 | `expected.rows.png` | the same | the same |
 | `expected.wizard.png` | the same | the same |
 | `expected.ring.png`, `expected.lobby.png`, `expected.templates.png`, `expected.playtest.png`, `expected.rule_list.png`, `expected.picker.png` | the same | the same |
-| `expected.out_of_touch.png`, `expected.test_view.png`, `expected.last_sightings.png`, `expected.unconfirmed.png`, `expected.veil.png`, `expected.pulse.png` | the same | the same |
+| `expected.out_of_touch.png`, `expected.test_view.png`, `expected.last_sightings.png`, `expected.unconfirmed.png`, `expected.veil.png`, `expected.pulse.png`, `expected.heard.png` | the same | the same |
 | `expected.geometry.txt` | `crates/client-gdext/tests/vista_fixture.rs`, byte for byte, on every leg | `PHARMAKOS_BLESS_VISTA=1 cargo test -p pharmakos-client-gdext` |
 | `expected.events.txt` | `crates/client-gdext/tests/event_list.rs`, byte for byte, on every leg | the same |
 
@@ -105,7 +105,7 @@ north coordinates is nearest the camera).
 
 Decisions-log item 105 (5): every PNG golden here is rendered by CI's Linux
 run, never on a developer's machine. `cargo xtask screenshot` stages the
-extension, renders every shot (fifteen, from M7's `sense4-spire`) and only then checks them, so a shot whose
+extension, renders every shot (sixteen, from M8's `ears5`) and only then checks them, so a shot whose
 golden is missing is still rendered, its `actual.*.png` is uploaded in the
 `vista screenshot (linux)` job's `vista-screenshot` artefact, and the step fails
 naming it. Each shot's size and red-channel variance goes out first, as a
@@ -302,8 +302,11 @@ in `xtask/src/png.rs` apply to them as to the other three.
   locked rows in grey ("The rest of the clock (locked: from S6)", "Commander's
   position (locked: from S6)", "A beacon's reports since (locked: from S6)",
   "Aggregates (locked: from S6)"), the Commander and Own beacon groups, and
-  the start of Enemy knowledge at the frame's bottom edge; 83 rows are drawn
-  and the tree scrolls.
+  the start of Enemy knowledge at the frame's bottom edge; 83 rows were drawn
+  and the tree scrolls. **Re-rendered by M8's `ears4`** (pull request #474) from workflow
+  run 53080310165's artefact at `03efca03` (variance **1009**), when "Gunfire heard near" and its
+  fields joined the list below the frame: 86 rows are drawn. The main session looked at
+  both: the rows in view are the same, and the scroll bar is a little shorter.
 
 All but the ring are flat UI panels on the placeholder theme, so a font, theme
 or layout change in Godot moves them as surely as a change to their input does.
@@ -375,6 +378,14 @@ of the reach the page sends. To the left is a Sensor Spire going up, its lamp se
 a Resonance Spire, a tower with no lamp; in front an enemy's Sensor Spire, red under the same lamp.
 Behind are the seat's glowing Stake with its orange ring, and its commander. The pulse's look and the lamp
 are an art PLACEHOLDER for S6.
+
+`expected.heard.png` is the shot M8's `ears5` (pull request #472) added, from workflow run
+52998579525 at `bb75ecc4`, taken and looked at the same way; red-channel variance **953**. It draws
+`godot/fixtures/view_heard.jsonl`, the gateway's own page of a Push, over the same ground, with the
+test switch on: where the seat's machines heard gunfire, a blue wash over each patch's squares, whole
+and with no mark in its middle, its edge as strong at every age and its fill fainter with it. The words
+beside the brightest say how well and how long ago it was heard. In front, in white stripes, is a
+patch the seat was not told of. The wash's colour is a PLACEHOLDER for S4's stage demo.
 
 ### What a diff in the PNG means
 

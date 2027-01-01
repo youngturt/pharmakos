@@ -298,7 +298,8 @@ impl World {
         };
         let claim = match holder {
             Holder::Unit(row) => {
-                let leg = self.ears.leg_of(row).map(|leg| leg.noise);
+                let leg = self.ears.leg_of(row).filter(|leg| !leg.is_over);
+                let leg = leg.map(|leg| leg.noise);
                 scout.and_then(|row| self.ears.claim_of(row)).or(leg)
             }
             _ => None,
@@ -634,15 +635,36 @@ impl World {
         self.ears.set_search(row, &Search::default());
     }
 
-    /// Where the guard in unit row `row` is out to look ([`crate::defend::looks`]).
+    /// Where the guard in unit row `row` was sent to look, until it is back in touch
+    /// ([`crate::defend::looks`]).
     pub(crate) fn leg_of(&self, row: usize) -> Option<crate::ears::Leg> {
         self.ears.leg_of(row)
     }
 
-    /// Where the guard `unit` is out to look for guns that were heard, if it is.
+    /// Where the guard `unit` is on its way to look for guns that were heard, if it is.
     #[must_use]
     pub fn guard_leg(&self, unit: UnitId) -> Option<crate::ears::Leg> {
-        self.ears.leg_of(self.units.row_of(unit).ok()?.index())
+        let leg = self.ears.leg_of(self.units.row_of(unit).ok()?.index());
+        leg.filter(|leg| !leg.is_over)
+    }
+
+    /// The Stake that takes the guard `unit` to be out to look: from when it sends it
+    /// until it is back in touch, whether it is on its way there or home.
+    #[must_use]
+    pub fn guard_is_out_for(&self, unit: UnitId) -> Option<BeaconId> {
+        let leg = self.ears.leg_of(self.units.row_of(unit).ok()?.index())?;
+        Some(leg.sender)
+    }
+
+    /// Every guard sent to look that is not back in touch, by its unit row, ascending.
+    pub(crate) fn guards_out(&self) -> impl Iterator<Item = (usize, crate::ears::Leg)> + '_ {
+        let rows = self.ears.out_to_look();
+        rows.map(|(row, leg)| (crate::math::index::row(row), leg))
+    }
+
+    /// Whether `stake` has a guard out to look.
+    pub(crate) fn has_a_guard_out(&self, stake: BeaconId) -> bool {
+        self.ears.out_to_look().any(|(_, leg)| leg.sender == stake)
     }
 
     pub(crate) fn set_leg(&mut self, row: usize, leg: Option<crate::ears::Leg>) {
@@ -747,6 +769,12 @@ impl World {
         }
     }
 
+    /// `holder` hears `heard`.
+    #[cfg(test)]
+    pub(crate) fn hear_directly(&mut self, holder: Holder, heard: Heard) {
+        self.write_heard(holder, heard, true);
+    }
+
     /// It is the turn of the scout in unit row `row`.
     #[cfg(test)]
     pub(crate) fn give_a_turn(&mut self, row: usize) {
@@ -788,8 +816,9 @@ impl World {
     /// noise its scout knows of. One that no longer goes out owes no cell either, and is
     /// refused nothing; nor is one that knows of no noise.
     ///
-    /// Nor is a guard out that its orders no longer send, or that knows nothing of its
-    /// noise any more; and only a Defend Stake is done with a noise.
+    /// A guard turns back that its orders no longer send, or that knows nothing of its
+    /// noise any more, and is out no longer once it is back in touch
+    /// ([`crate::defend::looks`]); and only a Defend Stake is done with a noise.
     pub(super) fn let_claims_go(&mut self) {
         let (beacons, defend) = (&self.beacons, &self.defend);
         self.ears.forget_the_done(|row, key| {
@@ -798,10 +827,11 @@ impl World {
         for row in 0..crate::math::index::row(self.units.len()) {
             if let Some(leg) = self.ears.leg_of(row) {
                 let holder = self.holder_of_unit_row(row);
-                let holds = crate::defend::looks::goes_to_look(self, row)
+                let goes = !leg.is_over
+                    && crate::defend::looks::goes_to_look(self, row)
                     && holder.is_some_and(|holder| self.heard_of(holder, leg.noise).is_some());
-                if !holds {
-                    self.ears.set_leg(row, None);
+                if !goes {
+                    crate::defend::looks::turn_back(self, row);
                 }
             }
             if self.ears.owes_a_cell(row) && !crate::survey::goes_out(self, row) {

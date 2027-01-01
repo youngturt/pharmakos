@@ -23,9 +23,12 @@ use pharmakos_sim::ears::HeardRow;
 use pharmakos_sim::events::EventKind;
 use pharmakos_sim::interpreter::Plan;
 use pharmakos_sim::math::fixed::Fx;
+use pharmakos_sim::math::quantity::{Damage, Hp};
 use pharmakos_sim::runner::Runner;
+use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::Snapshot;
-use pharmakos_sim::tables::{SeatId, UnitId};
+use pharmakos_sim::tables::{BeaconId, Common, PRIORITY_NORMAL, SeatId, UnitId, UnitKind};
+use pharmakos_sim::world::{DamageOrder, DamageTarget};
 use pharmakos_sim::world::{World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::path::PathBuf;
@@ -131,11 +134,28 @@ struct Asked {
 }
 
 impl Asked {
-    /// What a rule is told that asks after gunfire within `radius` of its commander, at
-    /// the first decision after a save that holds the noise and nothing else heard.
+    /// What a rule is told that asks after gunfire within `radius` of its commander.
     fn answers(&self, radius: i32, fresh: &str) -> bool {
+        self.told(&near(ME, radius, fresh)).0
+    }
+
+    /// Whether `condition` is true at the first decision after a save that holds the
+    /// noise and nothing else heard, and how many ticks before it the last shot was.
+    fn told(&self, condition: &str) -> (bool, u32) {
+        self.told_after(condition, |_| {})
+    }
+
+    /// [`Asked::told`], with `first` done to the match as the Push begins.
+    fn told_after(&self, condition: &str, first: impl Fn(&mut Runner)) -> (bool, u32) {
+        self.told_of(&[], condition, first)
+    }
+
+    /// [`Asked::told_after`], where noises from `more` were heard as well as its own,
+    /// each later in the list than the one before.
+    fn told_of(&self, more: &[Patch], condition: &str, first: impl Fn(&mut Runner)) -> (bool, u32) {
         let mut runner = Runner::new(world()).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+        first(&mut runner);
         let stand = |runner: &mut Runner| {
             let at = runner
                 .world()
@@ -150,11 +170,16 @@ impl Asked {
 
         let mut save = Snapshot::capture(runner.world()).expect("between ticks");
         let last = save.tick - self.ago;
-        let source = self.patch.squares().next().expect("a square").raw();
-        let words = self.patch.words();
-        let row: HeardRow = (
-            7, source, 1, 1, words, 1, last, last, last, false, [0; 4], false,
-        );
+        let rows: Vec<HeardRow> = (7..)
+            .zip(std::iter::once(&self.patch).chain(more))
+            .map(|(noise, patch)| {
+                let source = patch.squares().next().expect("a square").raw();
+                let words = patch.words();
+                (
+                    noise, source, 1, 1, words, 1, last, last, last, false, [0; 4], false,
+                )
+            })
+            .collect();
         save.ears.next = 100;
         let world = runner.world();
         let seat = u32::from(OURS.raw());
@@ -168,22 +193,23 @@ impl Asked {
             }
         };
         file.retain(|(held, _, _)| *held != at);
-        file.push((at, key, vec![row]));
+        file.push((at, key, rows));
         file.sort_unstable_by_key(|(held, _, _)| *held);
         runner
             .restore(&save)
             .unwrap_or_else(|error| panic!("the save restores: {error}"));
         runner.clear_events();
 
-        let sealed = runner.world_mut().seal_playbook(OURS, plan(radius, fresh));
+        let sealed = runner.world_mut().seal_playbook(OURS, plan(condition));
         assert!(sealed, "sealed");
         for _ in 0..10 {
             stand(&mut runner);
             runner.step().expect("the tick runs").expect("in the Push");
             for event in runner.events() {
+                let ago = event.tick.raw() - last;
                 match event.kind {
-                    EventKind::StepSkipped => return true,
-                    EventKind::StepStarted => return false,
+                    EventKind::StepSkipped => return (true, ago),
+                    EventKind::StepStarted => return (false, ago),
                     _ => {}
                 }
             }
@@ -193,15 +219,29 @@ impl Asked {
     }
 }
 
-/// A route of one step, left out where gunfire was near.
-fn plan(radius: i32, fresh: &str) -> Plan {
+const ME: &str = r#"{"my_commander": {}}"#;
+
+/// Gunfire within `radius` of a place.
+fn near(place: &str, radius: i32, fresh: &str) -> String {
+    format!(
+        r#"{{"heard_near": {{"near": {place}, "radius_voxels": {radius}, "freshness": {fresh}, "sound": "GUNFIRE"}}}}"#
+    )
+}
+
+/// A route of one step, left out where `condition` is true.
+fn plan(condition: &str) -> Plan {
+    routed(&format!(
+        r#"{{"label": "asks", "hold": {{"ms": 60000}}, "skip_if": {condition}}}"#
+    ))
+}
+
+fn routed(steps: &str) -> Plan {
     let text = format!(
         r#"{{
   "schema_version": {{"major": 1, "minor": 0}},
   "meta": {{"title": "Gunfire near", "author_kind": "HUMAN"}},
   "kind": "PLAYBOOK",
-  "declarative": {{"route": [{{"label": "asks", "hold": {{"ms": 60000}}, "skip_if": {{"heard_near": {{
-    "near": {{"my_commander": {{}}}}, "radius_voxels": {radius}, "freshness": {fresh}, "sound": "GUNFIRE"}}}}}}], "handlers": []}},
+  "declarative": {{"route": [{steps}], "handlers": []}},
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}"#
     );
@@ -268,20 +308,229 @@ fn it_does_not_know_what_a_far_stake_heard() {
     assert!(asked(out, Who::Commander).answers(anywhere, NOW));
 }
 
+/// The last tick of each answer: `ago` is how long before the decision the last shot was.
 #[test]
 fn it_is_as_fresh_as_the_rule_asks() {
     let stands = field(&world());
     let (_, square) = squares_by(&world(), stands)[4];
-    let ago = |ago| Asked {
+    let asked = |ago| Asked {
         stands,
         who: Who::Commander,
         patch: Patch::only(square),
         ago,
     };
+    // The decision comes the same few ticks after every save.
+    let (_, later) = asked(0).told(&near(ME, 100, NOW));
+    let at = |ago: u32, fresh: &str| {
+        let (answer, was) = asked(ago - later).told(&near(ME, 100, fresh));
+        assert_eq!(was, ago, "the decision asked about");
+        answer
+    };
     // Two rounds of listening, so a lone shot never falls between two decisions: it is
     // told of up to a round after it was fired.
-    assert!(ago(13).answers(100, NOW));
-    assert!(!ago(21).answers(100, NOW));
-    assert!(ago(60).answers(100, &within(5_000)));
-    assert!(!ago(60).answers(100, &within(2_000)));
+    assert!(at(19, NOW));
+    assert!(!at(20, NOW));
+    // A window's own last tick is inside it.
+    assert!(at(100, &within(5_000)));
+    assert!(!at(101, &within(5_000)));
+    // One shorter than two rounds could miss a lone shot too, so it counts as two.
+    assert!(at(19, &within(50)));
+    assert!(!at(20, &within(50)));
+    assert!(at(20, &within(1_000)));
+    assert!(!at(21, &within(1_000)));
+}
+
+#[test]
+fn a_radius_reaches_the_middle_at_its_own_length() {
+    let stands = field(&world());
+    let square = squares_by(&world(), stands)[4].1;
+    let (x, y) = world().rules().squares().middle(square);
+    let asked = Asked {
+        stands,
+        who: Who::Commander,
+        patch: Patch::only(square),
+        ago: 0,
+    };
+    // Three, four and five, twelve times over, wherever the map lets them lie.
+    let side = |at: i32| if at > 100 { -1 } else { 1 };
+    let (x, y) = (x + 36 * side(x), y + 48 * side(y));
+    let place = format!(r#"{{"voxel": {{"x": {x}, "y": {y}, "z": 10}}}}"#);
+    assert!(asked.told(&near(&place, 60, NOW)).0);
+    assert!(!asked.told(&near(&place, 59, NOW)).0);
+}
+
+/// Every square of a patch is asked after, and not the first alone.
+#[test]
+fn one_square_outside_is_enough() {
+    let stands = field(&world());
+    let squares = squares_by(&world(), stands);
+    let (off, far) = squares[40];
+    let radius = reach(off) - 2;
+    for (_, close) in &squares[..4] {
+        let both = Asked {
+            stands,
+            who: Who::Commander,
+            patch: patch(&[*close, far]),
+            ago: 0,
+        };
+        assert!(!both.answers(radius, NOW), "{close:?}");
+        assert!(both.answers(radius + 3, NOW), "{close:?}");
+    }
+}
+
+/// A square is asked after once for every noise that may have come from it, and each
+/// noise still gets its own answer.
+#[test]
+fn noises_from_the_same_squares_are_told_apart() {
+    let stands = field(&world());
+    let squares = squares_by(&world(), stands);
+    let (off, far) = squares[40];
+    let radius = reach(off) - 2;
+    let [a, b, c] = [squares[0].1, squares[1].1, squares[2].1];
+    let rough = patch(&[a, b, far]);
+    let answers = |more: &[Patch]| {
+        let asked = Asked {
+            stands,
+            who: Who::Commander,
+            patch: rough,
+            ago: 0,
+        };
+        asked.told_of(more, &near(ME, radius, NOW), |_| {}).0
+    };
+    // Each holds the square outside, asked after by then or not.
+    assert!(!answers(&[patch(&[a, far]), patch(&[far]), rough]));
+    assert!(!answers(&[patch(&[b, c, far])]));
+    // One that does not is near, whether its squares were asked after before or not.
+    assert!(answers(&[patch(&[b, c, far]), patch(&[a, b])]));
+    assert!(answers(&[rough, patch(&[c])]));
+    assert!(answers(&[patch(&[a, c])]));
+}
+
+/// Nothing is near a Stake that fell, so what asks after it is false, and `not` of that
+/// is true.
+#[test]
+fn nothing_is_near_a_stake_that_fell() {
+    let stands = field(&world());
+    let square = squares_by(&world(), stands)[0].1;
+    let asked = Asked {
+        stands,
+        who: Who::Commander,
+        patch: Patch::only(square),
+        ago: 0,
+    };
+    let second = r#"{"beacon_anchor": {"beacon_id": "b_01"}}"#;
+    let anywhere = near(second, 10_000, NOW);
+    let raise = |runner: &mut Runner| {
+        // Too far off for the commander to stand at it.
+        let at = runner
+            .world()
+            .standing_point([stands[0] + 40, stands[1], 0]);
+        let stake = runner.world_mut().place_beacon_directly(
+            OURS,
+            at,
+            MandateKind::Defend,
+            PRIORITY_NORMAL,
+        );
+        stake.expect("room for a Stake")
+    };
+    let stood = asked.told_after(&anywhere, |runner| {
+        raise(runner);
+    });
+    assert!(stood.0, "while it stands");
+    let fell = |runner: &mut Runner| {
+        let stake = raise(runner);
+        runner
+            .world_mut()
+            .request_damage(DamageOrder {
+                target: DamageTarget::Beacon(stake),
+                amount: Damage::new(1_000_000).expect("a positive amount"),
+                by: THEIRS,
+                source: None,
+            })
+            .expect("the order is filed");
+    };
+    assert!(!asked.told_after(&anywhere, fell).0);
+    let none = format!(r#"{{"not": {{"item": {anywhere}}}}}"#);
+    assert!(asked.told_after(&none, fell).0);
+}
+
+/// Two guns fire at each other `off` columns from our commander, out in the field. What
+/// `condition` is told three seconds on.
+fn beside_a_fight(off: i32, condition: &str) -> bool {
+    let mut world = World::new(&WorldConfig {
+        match_seed: 0x00F1_2E00_C0DE_0001,
+        seats: 3,
+        rules: rules(),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![600_000],
+            round_limit: 1,
+            first_round: None,
+        },
+    })
+    .unwrap_or_else(|error| panic!("generating the world: {error}"));
+    let stands = field(&world);
+    let [x, y] = stands;
+    let theirs = |world: &World, seat: u8| {
+        let row = world.beacons().row_of_ordinal(SeatId::new(seat), 0);
+        BeaconId::new(world.beacons().ids()[row.expect("a core")])
+    };
+    let free = Common {
+        roe: 3,
+        retreat_hp_pct: 0,
+    };
+    let mut fight = Vec::new();
+    for (seat, kind, dx) in [(1, UnitKind::Raider, off), (2, UnitKind::Scout, off + 2)] {
+        let home = theirs(&world, seat);
+        world.set_common(home, free);
+        let at = world.standing_point([x + dx, y, 0]);
+        let unit = world
+            .field_unit(SeatId::new(seat), home, kind, at)
+            .expect("room for a unit");
+        fight.push((unit, at));
+    }
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+    let steps = format!(
+        r#"{{"label": "waits", "hold": {{"ms": 3000}}}},
+           {{"label": "asks", "hold": {{"ms": 60000}}, "skip_if": {condition}}}"#
+    );
+    assert!(runner.world_mut().seal_playbook(OURS, routed(&steps)));
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    let mut started = 0;
+    for _ in 0..200 {
+        let ours = commander(runner.world());
+        let at = runner.world().standing_point([x, y, 0]);
+        for (unit, at) in fight.iter().copied().chain([(ours, at)]) {
+            assert!(runner.world_mut().place_unit_directly(unit, at), "put");
+            let full = Hp::new(1_000);
+            runner.world_mut().set_unit_hp_directly(unit, full);
+        }
+        runner.step().expect("the tick runs").expect("in the Push");
+        for event in runner.events() {
+            match event.kind {
+                EventKind::StepSkipped => return true,
+                EventKind::StepStarted if event.seat == Some(OURS) => started += 1,
+                _ => {}
+            }
+        }
+        if started == 2 {
+            return false;
+        }
+        runner.clear_events();
+    }
+    panic!("no answer");
+}
+
+/// Gunfire is of something not in view: what the commander has a look of answers for
+/// the guns there, and `enemy_units_near` is what asks after it.
+#[test]
+fn a_gun_in_view_is_not_heard_near() {
+    let heard = near(ME, 10_000, &within(2_000));
+    let seen = format!(
+        r#"{{"enemy_units_near": {{"near": {{"safest": {{}}}}, "radius_voxels": 10000, "count": {{"op": "GE", "value": 1}}, "freshness": {}}}}}"#,
+        within(2_000)
+    );
+    assert!(beside_a_fight(60, &heard), "far off, it is heard");
+    assert!(!beside_a_fight(60, &seen), "and not seen");
+    assert!(!beside_a_fight(6, &heard), "close by, it is in view");
+    assert!(beside_a_fight(6, &seen), "and seen");
 }

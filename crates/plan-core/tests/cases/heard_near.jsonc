@@ -14,7 +14,11 @@
         "body":[{"label":"duck","hold":{"ms":1000}}],"resume":"CONTINUE","cooldown_ms":5000,"max_fires":1},
       {"id":"home","when":{"heard_near":{"near":{"safest":{}},"radius_voxels":60,
         "freshness":{"kind":"VISIBLE_NOW"},"sound":"GUNFIRE"}},
-        "body":[{"label":"listen","hold":{"ms":1000}}],"resume":"CONTINUE","cooldown_ms":5000,"max_fires":1}
+        "body":[{"label":"listen","hold":{"ms":1000}}],"resume":"CONTINUE","cooldown_ms":5000,"max_fires":1},
+      /* a window too short for a lone shot counts as a second */
+      {"id":"short","when":{"heard_near":{"near":{"my_commander":{}},"radius_voxels":48,
+        "freshness":{"kind":"KNOWN_WITHIN","known_within_ms":300},"sound":"GUNFIRE"}},
+        "body":[{"label":"look","hold":{"ms":1000}}],"resume":"CONTINUE","cooldown_ms":5000,"max_fires":1}
     ]
   },
   "fallback": {"hold":{"at":{"safest":{}}}}

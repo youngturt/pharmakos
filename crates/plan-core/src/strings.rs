@@ -500,6 +500,8 @@ pub const FRESH_WITHIN: &str = "seen in the last";
 pub const FRESH_HEARD_NOW: &str = "heard just now";
 /// [`FRESH_WITHIN`] of a sound.
 pub const FRESH_HEARD_WITHIN: &str = "heard in the last";
+/// After a window too short to be sure of a lone shot: what it counts as.
+pub const HEARD_COUNTS: &str = " (which counts as 1 s)";
 /// A freshness left out, which `E0209` rejects.
 pub const FRESH_NONE: &str = "at no freshness the file names";
 

@@ -43,7 +43,7 @@ use crate::air::{Patch, Square, Strength};
 use crate::encoding::Enc;
 use crate::picture::NO_KEY;
 use crate::reserved::Reserved;
-use crate::tables::ColumnBox;
+use crate::tables::{BeaconId, ColumnBox};
 
 /// The ticks of one round of listening: each machine listens on one tick of it,
 /// for the sounds of the whole round, so it hears each once. Ten, because with
@@ -51,6 +51,11 @@ use crate::tables::ColumnBox;
 /// decisions-log item 398). Technical, and no row: it moves a hearing by at most
 /// half a second.
 pub const ROUND_TICKS: u32 = 10;
+
+/// A sound last heard fewer ticks ago than this was heard just now (`heard_near`): two
+/// rounds of listening. A shot is heard up to a round after it was fired, so in one
+/// round a lone shot could fall between two decisions and never be told of.
+pub const JUST_HEARD_TICKS: u32 = 2 * ROUND_TICKS;
 
 /// How many squares the map is cut into.
 const SQUARES: usize = 256;
@@ -1126,12 +1131,17 @@ impl Default for Search {
 }
 
 /// Where a guard goes to look, and for which noise (M8's `ears4`; `crate::defend::looks`).
+/// It is kept until the guard is back in touch: till then its Stake takes it to be out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Leg {
     /// The noise's hidden number.
     pub noise: u32,
     /// The square it goes to the middle of.
     pub square: Square,
+    /// The Stake that sent it.
+    pub sender: BeaconId,
+    /// Whether it has looked, or turned back, and is on its way home.
+    pub is_over: bool,
 }
 
 /// How many noises a Stake lists as done with ([`Done`]): half of what a group's room
@@ -1483,7 +1493,7 @@ impl EarTables {
     }
 
     /// Every guard out to look, by its unit row, ascending.
-    fn out_to_look(&self) -> impl Iterator<Item = (u32, Leg)> + '_ {
+    pub(crate) fn out_to_look(&self) -> impl Iterator<Item = (u32, Leg)> + '_ {
         let rows = self.legs.iter().enumerate();
         rows.filter_map(|(row, leg)| Some((count(row), (*leg)?)))
     }
@@ -1613,6 +1623,8 @@ impl EarTables {
                 enc.u32(row);
                 enc.u32(leg.noise);
                 enc.u8(leg.square.raw());
+                enc.u32(leg.sender.raw());
+                enc.bool(leg.is_over);
             }
         }
         let done = self.those_done().count();
@@ -1717,13 +1729,17 @@ pub struct EarsFile {
     /// The unit row each seat's next turn to ask the way begins at, or nothing while
     /// none has had one.
     pub turns: Vec<u32>,
-    /// The guards out to look (M8's `ears4`): each its unit row, its noise's number and
-    /// the number of the square it goes to, ascending by row.
-    pub legs: Vec<(u32, u32, u16)>,
+    /// The guards out to look (M8's `ears4`), ascending by row ([`LegRow`]).
+    pub legs: Vec<LegRow>,
     /// The noises each Defend Stake is done with: its beacon row, its id, the number every
     /// lower one of which is done with, and the others, ascending; by row.
     pub done: Vec<(u32, u32, u32, Vec<u32>)>,
 }
+
+/// A guard out to look as the snapshot carries it ([`Leg`]): its unit row, its noise's
+/// number, the number of the square it goes to, the id of the Stake that sent it, and
+/// whether it is on its way home.
+pub type LegRow = (u32, u32, u16, u32, bool);
 
 /// A column of an [`EarsFile`] that no run writes, by its name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1834,7 +1850,10 @@ impl EarsFile {
             },
             legs: tables
                 .out_to_look()
-                .map(|(row, leg)| (row, leg.noise, u16::from(leg.square.raw())))
+                .map(|(row, leg)| {
+                    let square = u16::from(leg.square.raw());
+                    (row, leg.noise, square, leg.sender.raw(), leg.is_over)
+                })
                 .collect(),
             done: tables
                 .those_done()
@@ -1972,15 +1991,21 @@ impl EarsFile {
         (units, beacons): (u32, &[u32]),
     ) -> Result<(), EarsRefused> {
         let mut after = None;
-        for (row, noise, square) in &self.legs {
+        for (row, noise, square, sender, is_over) in &self.legs {
             let square = u8::try_from(*square).map_err(|_| EarsRefused("ears_legs"))?;
-            if after.is_some_and(|after| after >= *row) || *row >= units || *noise >= self.next {
+            if after.is_some_and(|after| after >= *row)
+                || *row >= units
+                || *noise >= self.next
+                || *sender == BeaconId::NONE.raw()
+            {
                 return Err(EarsRefused("ears_legs"));
             }
             after = Some(*row);
             let leg = Leg {
                 noise: *noise,
                 square: Square::from_raw(square),
+                sender: BeaconId::new(*sender),
+                is_over: *is_over,
             };
             tables.set_leg(crate::math::index::row(*row), Some(leg));
         }

@@ -1496,6 +1496,15 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Semantics),
     },
+    // M8's `ears4` (`docs/design/sensing.md`, section 3.6): a `heard_near` asking
+    // farther back than a sound is kept. It reads as if it asked that far, so it is
+    // a warning.
+    Entry {
+        code: "W0725",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
     // --- I...: information ---------------------------------------------------
     Entry {
         code: "I0001",

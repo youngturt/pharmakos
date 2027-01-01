@@ -659,6 +659,39 @@ impl World {
         target: crate::sight::Target,
         meter: &M,
     ) -> bool {
+        if let Holder::Unit(row) = holder {
+            return self.unit_holder_sees(row, target, meter);
+        }
+        self.walk_sees_metered(holder, target, meter)
+    }
+
+    /// [`World::holder_sees_metered`] for the list of the unit in `row`, which only the
+    /// unit itself writes to: its own sensor, at its own place in the walk, and no other.
+    fn unit_holder_sees<M: crate::seams::Meter + ?Sized>(
+        &self,
+        row: usize,
+        target: crate::sight::Target,
+        meter: &M,
+    ) -> bool {
+        // One in touch writes to its Stake's group, and its own list has no eyes.
+        if self.holder_of_unit_row(row) != Some(Holder::Unit(row)) {
+            return false;
+        }
+        let at = crate::math::index::row(self.beacons.len()).saturating_add(row);
+        self.sensor_at_metered(at, meter)
+            .is_some_and(|(sensor, next)| {
+                next == at.saturating_add(1)
+                    && sensor.sees_metered(self.land().heights, target, meter)
+            })
+    }
+
+    /// [`World::holder_sees_metered`] by the whole walk, whoever `holder` is.
+    fn walk_sees_metered<M: crate::seams::Meter + ?Sized>(
+        &self,
+        holder: Holder,
+        target: crate::sight::Target,
+        meter: &M,
+    ) -> bool {
         let surface = self.land().heights;
         let mut at: usize = 0;
         while let Some((sensor, next)) = self.sensor_at_metered(at, meter) {
@@ -1812,6 +1845,60 @@ mod tests {
     fn east(world: &World, voxels: i32) -> [Fx; 3] {
         let [x, y, _] = core_at(world);
         world.standing_point([x.floor_voxels().saturating_add(voxels), y.floor_voxels(), 0])
+    }
+
+    /// A unit's own list is asked of its own sensor alone, and that answers as the walk
+    /// of every sensor does: for each unit of a crowded field, as its callers ask
+    /// ([`World::holder_of_unit_row`]) in touch and out of it, and for its own list while
+    /// it is in touch, which sees nothing.
+    #[test]
+    fn a_units_own_eyes_answer_as_the_whole_walk_does() {
+        let mut world = world();
+        let theirs = SeatId::new(1);
+        let core_of = |world: &World, seat| {
+            crate::power::core_of(world, seat).unwrap_or_else(|| panic!("a core"))
+        };
+        for (n, off) in (-90..=90_i32).step_by(20).enumerate() {
+            let (seat, kind) = match n % 3 {
+                0 => (SEAT, UnitKind::Raider),
+                1 => (theirs, UnitKind::Raider),
+                _ => (SEAT, UnitKind::Scout),
+            };
+            let (home, at) = (core_of(&world, seat), east(&world, off));
+            let unit = world.field_unit(seat, home, kind, at);
+            assert!(unit.is_some(), "room for a unit");
+        }
+        let mut runner = crate::runner::Runner::new(world).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+        // In touch and out of touch, seen and not.
+        let mut asked = std::collections::BTreeMap::new();
+        for _ in 0..30 {
+            for _ in 0..5 {
+                assert!(runner.step().is_ok(), "the tick runs");
+            }
+            let world = runner.world();
+            let units = world.units();
+            let places = || units.positions().iter().zip(units.hit_points());
+            for row in 0..units.positions().len() {
+                let as_asked = world
+                    .holder_of_unit_row(row)
+                    .unwrap_or_else(|| panic!("a holder"));
+                let is_out = as_asked == Holder::Unit(row);
+                for (at, _) in places().filter(|(_, hp)| hp.is_alive()) {
+                    let target = crate::sight::Target::unit(world.rules(), UnitKind::Raider, *at);
+                    for holder in [as_asked, Holder::Unit(row)] {
+                        let sees = world.holder_sees(holder, target);
+                        let walked = world.walk_sees_metered(holder, target, &());
+                        assert_eq!(sees, walked, "{holder:?} of {target:?}");
+                        assert!(is_out || holder == as_asked || !sees, "no eyes of its own");
+                    }
+                    let sees = world.holder_sees(as_asked, target);
+                    *asked.entry((is_out, sees)).or_insert(0_u32) += 1;
+                }
+            }
+        }
+        let is_each = asked.len() == 4 && asked.values().all(|count| *count > 20);
+        assert!(is_each, "in touch and out, seen and not: {asked:?}");
     }
 
     /// An enemy unit's look, seen on `seen`.
