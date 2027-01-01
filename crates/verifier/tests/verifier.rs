@@ -2072,6 +2072,39 @@ fn one_building_per_column_is_quiet_where_the_file_is_lawful() {
     assert!(codes_of(&two, &scope, &snapshot).contains(&"W0714".to_owned()));
 }
 
+/// `W0726` (M8's `voice2a`): what a Stake is told to say at once is never sent where the
+/// Stake is off the air and the file does not put it there. One that is on the air needs no
+/// Mast to murmur, and what is only ever told at home needs no air.
+#[test]
+fn what_is_said_off_the_air_is_never_sent() {
+    let (scope, snapshot) = (fixture_scope(), fixture_snapshot());
+    let say = |when: &str| {
+        format!(
+            r#"{{"set_say":{{"stake":[{{"what":"UNDER_ATTACK","for_whom":"MURMUR","when":"{when}"}}]}}}}"#
+        )
+    };
+    let key = r#"{"press":{"kind":"KEY","page_beats":32}}"#;
+    let now = say("AT_ONCE");
+    let keyed = format!("{now},{key}");
+    let warns = |rows: &str, scope: &Scope| {
+        codes_of(&one_visit("b_01", rows), scope, &snapshot).contains(&"W0726".to_owned())
+    };
+    let mut with_a_mast = scope.clone();
+    with_a_mast.set_has_a_mast(true);
+    let on_the_air = |stake: &str| {
+        let mut scope = scope.clone();
+        scope.set_on_the_air(stake).expect("the seat's own");
+        scope
+    };
+    assert!(warns(&now, &scope), "nobody keys it");
+    assert!(warns(&now, &with_a_mast), "a Mast alone keys nothing");
+    assert!(warns(&keyed, &scope), "the press fails with no Mast");
+    assert!(!warns(&keyed, &with_a_mast), "keyed here");
+    assert!(!warns(&now, &on_the_air("b_01")), "on the air already");
+    assert!(warns(&now, &on_the_air("b_02")), "another Stake's air");
+    assert!(!warns(&say("ONLY_AT_HOME"), &scope), "told at home");
+}
+
 /// `W0714` by the column (decisions-log item 247), as the sim finds a
 /// target: a removal at another height on the column takes the point target
 /// out, so a second one after it is quiet; a wall beside a point target on
@@ -3999,6 +4032,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0723", Carries::Engine),
     ("W0724", Carries::Engine),
     ("W0725", Carries::Engine),
+    ("W0726", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),

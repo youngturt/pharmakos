@@ -52,6 +52,9 @@ pub enum Stream {
     Spawn,
     /// Map generation, used by the seeded generator (T5).
     Map,
+    /// Which square a seat's waiting sets speak from first, drawn afresh for each seat and
+    /// beat (M8's `voice2a`).
+    Voices,
 }
 
 impl Stream {
@@ -62,12 +65,13 @@ impl Stream {
             Stream::Combat => 1,
             Stream::Spawn => 2,
             Stream::Map => 3,
+            Stream::Voices => 4,
         }
     }
 
     /// Every stream, in id order. The confinement test walks it to prove the
     /// ids are distinct and dense.
-    pub const ALL: [Stream; 3] = [Stream::Combat, Stream::Spawn, Stream::Map];
+    pub const ALL: [Stream; 4] = [Stream::Combat, Stream::Spawn, Stream::Map, Stream::Voices];
 }
 
 /// The `SplitMix64` finaliser.

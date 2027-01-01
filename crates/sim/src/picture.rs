@@ -62,6 +62,28 @@ pub struct Glimpse {
     pub told: u32,
 }
 
+/// How a holder came by what it knows (M8's `voice2a`). Closed: M9 adds the link.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub enum Medium {
+    /// By its own machines, or by one that came to it.
+    #[default]
+    Told,
+    /// By a voice on the air, which anybody may have made.
+    Radio,
+}
+
+impl Medium {
+    /// What the word adds to the byte a row of the hash and the snapshot begins with:
+    /// nothing, or `radio`. So no row that came by no radio hashes otherwise than before
+    /// there was one.
+    pub(crate) const fn bit(self, radio: u8) -> u8 {
+        match self {
+            Medium::Told => 0,
+            Medium::Radio => radio,
+        }
+    }
+}
+
 /// Whether a look is trusted (`docs/design/sensing.md`, section 3.3,
 /// "Unconfirmed"), and, where it is not, the last trusted look of the same
 /// contact, older than it.
@@ -71,11 +93,14 @@ pub enum Word {
     /// unit did.
     #[default]
     Confirmed,
-    /// A sensor of a Stake below Vouched, or of one in doubt, took it.
+    /// A sensor of a Stake below Vouched, or of one in doubt, took it, or it came by
+    /// radio, whoever said it.
     Unconfirmed {
         /// The last trusted look of the contact, seen before this one;
         /// `None` when the holder knows of none.
         trusted: Option<Glimpse>,
+        /// How this one came.
+        medium: Medium,
     },
 }
 
@@ -231,16 +256,28 @@ impl Look {
     pub const fn trusted(&self) -> Option<Glimpse> {
         match self.word {
             Word::Confirmed => Some(self.glimpse()),
-            Word::Unconfirmed { trusted } => trusted,
+            Word::Unconfirmed { trusted, .. } => trusted,
         }
     }
 
-    /// This look's own place and ticks, when it is unconfirmed.
-    const fn doubtful(&self) -> Option<Glimpse> {
+    /// This look's own place and ticks, and how it came, when it is unconfirmed.
+    const fn doubtful(&self) -> Option<(Glimpse, Medium)> {
         match self.word {
             Word::Confirmed => None,
-            Word::Unconfirmed { .. } => Some(self.glimpse()),
+            Word::Unconfirmed { medium, .. } => Some((self.glimpse(), medium)),
         }
+    }
+
+    /// Whether it came by radio.
+    #[must_use]
+    pub const fn is_by_radio(&self) -> bool {
+        matches!(
+            self.word,
+            Word::Unconfirmed {
+                medium: Medium::Radio,
+                ..
+            }
+        )
     }
 
     /// This look, told to another holder on `now`: both what it says and the
@@ -250,7 +287,9 @@ impl Look {
         let word = match self.word {
             Word::Unconfirmed {
                 trusted: Some(Glimpse { at, seen, told: _ }),
+                medium,
             } => Word::Unconfirmed {
+                medium,
                 trusted: Some(Glimpse {
                     at,
                     seen,
@@ -272,13 +311,13 @@ impl Look {
     fn of_glimpses(
         base: Look,
         trusted: Option<Glimpse>,
-        doubtful: Option<Glimpse>,
+        doubtful: Option<(Glimpse, Medium)>,
     ) -> Option<Look> {
         let (shown, word) = match (trusted, doubtful) {
             (None, None) => return None,
             (Some(sure), None) => (sure, Word::Confirmed),
-            (Some(sure), Some(raw)) if raw.seen <= sure.seen => (sure, Word::Confirmed),
-            (trusted, Some(raw)) => (raw, Word::Unconfirmed { trusted }),
+            (Some(sure), Some((raw, _))) if raw.seen <= sure.seen => (sure, Word::Confirmed),
+            (trusted, Some((raw, medium))) => (raw, Word::Unconfirmed { trusted, medium }),
         };
         Some(Look {
             at: shown.at,
@@ -291,13 +330,13 @@ impl Look {
 
     /// This look and `other`, two looks of one contact, as one row: of the
     /// trusted looks the fresher, of the unconfirmed ones the fresher, by the
-    /// tick each was seen, of two of one tick the sooner told; and an
-    /// unconfirmed look no newer than the trusted one not at all. The order
+    /// tick each was seen, of two of one tick the sooner told, and of two told at
+    /// once the one that came by no radio; and an unconfirmed look no newer than the trusted one not at all. The order
     /// looks are merged in changes nothing.
     #[must_use]
     pub(crate) fn merged(self, other: Look) -> Look {
         let trusted = fresher(self.trusted(), other.trusted());
-        let doubtful = fresher(self.doubtful(), other.doubtful());
+        let doubtful = fresher_doubt(self.doubtful(), other.doubtful());
         // Whose look is shown says whose the contact is and what it was seen
         // as.
         let shown_by = |look: Look| {
@@ -318,7 +357,7 @@ impl Look {
         Look::of_glimpses(
             self,
             self.trusted().filter(|g| after(g, strike.trusted())),
-            self.doubtful().filter(|g| after(g, strike.doubtful())),
+            self.doubtful().filter(|(g, _)| after(g, strike.doubtful())),
         )
     }
 
@@ -334,7 +373,7 @@ impl Look {
             self.trusted()
                 .filter(|g| strike.trusted().is_none_or(|t| g.seen >= t)),
             self.doubtful()
-                .filter(|g| strike.doubtful().is_none_or(|t| g.seen > t)),
+                .filter(|(g, _)| strike.doubtful().is_none_or(|t| g.seen > t)),
         )
     }
 
@@ -366,7 +405,8 @@ impl Look {
             }
         };
         let gone = |glimpse: Option<Glimpse>| glimpse.filter(&empty).map(up_to);
-        let (sure, raw) = (gone(self.trusted()), gone(self.doubtful()));
+        let doubtful = self.doubtful().map(|(glimpse, _)| glimpse);
+        let (sure, raw) = (gone(self.trusted()), gone(doubtful));
         match (sure, raw) {
             (Some(sure), None) if self.doubtful().is_none() => Some(Strike::whole(sure)),
             (None, Some(raw)) if still && self.trusted().is_none() => Some(Strike::whole(raw)),
@@ -393,6 +433,24 @@ fn fresher(a: Option<Glimpse>, b: Option<Glimpse>) -> Option<Glimpse> {
         }
         (a, b) => a.or(b),
     }
+}
+
+/// [`fresher`] of two unconfirmed looks; where they tie, one that came by no radio.
+fn fresher_doubt(
+    a: Option<(Glimpse, Medium)>,
+    b: Option<(Glimpse, Medium)>,
+) -> Option<(Glimpse, Medium)> {
+    let (Some((one, by)), Some((other, or_by))) = (a, b) else {
+        return a.or(b);
+    };
+    let medium = if (one.seen, one.told) == (other.seen, other.told) {
+        by.min(or_by)
+    } else if fresher(Some(one), Some(other)) == Some(one) {
+        by
+    } else {
+        or_by
+    };
+    Some((fresher(Some(one), Some(other))?, medium))
 }
 
 /// A contact a holder has struck off, or one look of it: its place was seen
@@ -1541,12 +1599,12 @@ pub(crate) fn encode_words<L: core::borrow::Borrow<Look>>(
     enc.len(u32::try_from(held).unwrap_or(u32::MAX));
     for (holder, look) in rows {
         let look = look.borrow();
-        let Word::Unconfirmed { trusted } = look.word else {
+        let Word::Unconfirmed { trusted, medium } = look.word else {
             continue;
         };
         enc.u32(holder);
         enc.u32(look.asset);
-        enc.bool(trusted.is_some());
+        enc.u8(u8::from(trusted.is_some()) | medium.bit(2));
         if let Some(sure) = trusted {
             for axis in sure.at {
                 enc.i32(axis.raw());
@@ -1603,7 +1661,10 @@ mod tests {
     fn doubtful(asset: u32, seen: u32) -> Look {
         Look {
             at: [Fx::ZERO; 3],
-            word: Word::Unconfirmed { trusted: None },
+            word: Word::Unconfirmed {
+                trusted: None,
+                medium: Medium::Told,
+            },
             ..look(asset, seen)
         }
     }
@@ -1639,6 +1700,7 @@ mod tests {
         let kept = Look {
             word: Word::Unconfirmed {
                 trusted: Some(look(3, 10).glimpse()),
+                medium: Medium::Told,
             },
             ..doubtful(3, 20)
         };

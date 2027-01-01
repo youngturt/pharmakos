@@ -1323,6 +1323,112 @@ mod tick {
         assert_eq!(hashes[0], hashes[1], "capacity is not state");
     }
 
+    /// Two seats' crowds call and are called to by radio, beat after beat: the board, the
+    /// rooms and the log fill and empty, in a world played on and in one restored.
+    #[test]
+    fn voices_allocate_nothing() {
+        use pharmakos_sim::knowledge::AssetId;
+        use pharmakos_sim::math::quantity::Damage;
+        use pharmakos_sim::say::{ForWhom, SayEntry, SayList, Says, What, When};
+        use pharmakos_sim::tables::{SeatId, UnitId, UnitKind};
+        use pharmakos_sim::voice::{BEAT_TICKS, PageLength};
+        use pharmakos_sim::world::{DamageOrder, DamageTarget};
+        let mut enc = Enc::with_capacity(1024 * 1024);
+        let mut straight = super::harness_runner_of(strong_cores());
+        warm_up(&mut straight, &mut enc);
+        let world = straight.world_mut();
+        let mut list = SayList::SILENT;
+        for what in [What::UnderAttack, What::EnemyNear] {
+            let entry = SayEntry {
+                what,
+                for_whom: ForWhom::Murmur,
+                when: When::AtOnce,
+            };
+            list.add(entry).expect("one of each");
+        }
+        let says = Says {
+            stake: list,
+            units: list,
+        };
+        let mut crowd: Vec<(UnitId, SeatId, i32)> = Vec::new();
+        for (seat, x) in [(SeatId::new(0), 150), (SeatId::new(1), 234)] {
+            let at = world.standing_point([x, 62, 0]);
+            let post = world
+                .place_beacon_directly(
+                    seat,
+                    at,
+                    pharmakos_sim::seams::MandateKind::Survey,
+                    pharmakos_sim::tables::PRIORITY_NORMAL,
+                )
+                .expect("a Stake");
+            for press in [
+                pharmakos_sim::holdfast::Press::Vouch,
+                pharmakos_sim::holdfast::Press::Commission,
+            ] {
+                assert!(world.press_directly(post, press));
+            }
+            world
+                .put_on_the_air(post, PageLength::SixtyFour)
+                .expect("keyed");
+            world.set_say_directly(post, says).expect("its lists");
+            for _ in 0..12 {
+                let unit = world.field_unit(seat, post, UnitKind::Scout, at);
+                crowd.push((unit.expect("a unit"), seat, x));
+            }
+        }
+        for _ in 0..12 {
+            straight.step().unwrap().expect("a tick of the segment");
+            straight.clear_events();
+        }
+        let save = pharmakos_sim::snapshot::Snapshot::capture(straight.world()).expect("a save");
+        let mut restored = super::harness_runner_of(strong_cores());
+        restored.restore(&save).expect("the save restores");
+        let cores = [0, 1].map(|seat| {
+            let core = straight
+                .world()
+                .beacons()
+                .row_of_ordinal(SeatId::new(seat), 0);
+            let ids = straight.world().beacons().ids();
+            let id = *ids.get(core.expect("a core")).expect("its row");
+            AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(id)).expect("an id")
+        });
+        let hashes = [&mut straight, &mut restored].map(|runner| {
+            let world = runner.world_mut();
+            let (mut allocated, mut fullest) = (0, 0);
+            for tick in 0..3 * BEAT_TICKS {
+                // A host's orders are no part of a tick.
+                for (n, (unit, seat, x)) in (0_i32..).zip(&crowd) {
+                    let into = if *x < 192 { 40 } else { -40 };
+                    let at = world.standing_point([x + into + 2 * (n % 3), 40 + 4 * (n % 12), 0]);
+                    world.place_unit_directly(*unit, at);
+                    if tick % 100 == 50 {
+                        let by = 1 - seat.raw();
+                        let order = DamageOrder {
+                            target: DamageTarget::Unit(*unit),
+                            amount: Damage::new(1).expect("a positive amount"),
+                            by: SeatId::new(by),
+                            source: cores.get(usize::from(by)).copied(),
+                        };
+                        world.request_damage(order).expect("filed");
+                    }
+                }
+                let before = allocations();
+                world.step(&mut enc).expect("a tick of the segment");
+                allocated += allocations() - before;
+                fullest = fullest.max(world.voices().on_the_board());
+                world.clear_events();
+            }
+            assert_eq!(allocated, 0, "voices allocated {allocated} times");
+            let said = [0, 1].map(|seat| world.voices().log_of(seat).len());
+            assert!(
+                said.iter().all(|said| *said > 5) && fullest > 2,
+                "{said:?}, {fullest}"
+            );
+            world.state_hash()
+        });
+        assert_eq!(hashes[0], hashes[1], "capacity is not state");
+    }
+
     /// Seat 0's core.
     fn first_core(world: &World) -> usize {
         let seat = pharmakos_sim::tables::SeatId::new(0);

@@ -359,6 +359,17 @@ pub fn event_text(event: &Event) -> String {
         EventKind::LossReported => loss_reported_line(event, &seat),
         // Not whose guns: nobody knows.
         EventKind::GunfireHeard => gunfire_line(event.value),
+        EventKind::StakeOnTheAir => {
+            format!(
+                "A Stake of {seat} is on the air, with {} beats.",
+                event.value
+            )
+        }
+        // Not whether a stranger heard it: nobody knows.
+        EventKind::OwnCallKnown => format!("A call that a set of {seat} made is known."),
+        EventKind::ReportTaken => report_taken_line(event.value, &seat),
+        // Not whose: nobody knows.
+        EventKind::VoicePlaced => voice_line(event.value),
         // M7's `sense1d-pulse`: the same words to its owner and to an enemy that
         // sees it.
         EventKind::SensorSpirePulsed => format!("A Sensor Spire of {seat} pulsed."),
@@ -1807,6 +1818,31 @@ fn row_name(up: u8) -> String {
 /// The square `name` names, as [`square_name`] writes it.
 fn square_named(name: &str) -> Option<Square> {
     Square::all().find(|square| square_name(*square) == name)
+}
+
+/// A voice on the air, about the square `value` names.
+fn voice_line(value: i64) -> String {
+    match u8::try_from(value) {
+        Ok(square) => format!(
+            "A voice was heard on the air about square {}.",
+            square_name(Square::from_raw(square))
+        ),
+        Err(_) => String::from("A voice was heard on the air."),
+    }
+}
+
+/// One thing home was told by radio, by its [`pharmakos_sim::say::What`].
+fn report_taken_line(value: i64, seat: &str) -> String {
+    use pharmakos_sim::say::What;
+    let told = match u8::try_from(value).map(What::from_id) {
+        Ok(Some(What::EnemyNear)) => "an enemy is near",
+        Ok(Some(What::UnderAttack)) => "it is under attack",
+        Ok(Some(What::CableCut)) => "a cable is cut",
+        Ok(Some(What::TargetGone)) => "a target is gone",
+        Ok(Some(What::CommanderHunted)) => "the commander is hunted",
+        Ok(None) | Err(_) => "something this build does not name",
+    };
+    format!("A set of {seat} reported by radio, unconfirmed: {told}.")
 }
 
 const GUNFIRE_ABOUT: &str = "Gunfire heard about square ";

@@ -1293,7 +1293,7 @@
     "severity": "WARNING",
     "emitter": "semantics",
     "message": "no whole cable joins {stake} to the Stakes that report to your seat, so its raid picks {target} from what that Stake and any cabled to it have seen or been told, which may not be what your seat knows; the force waits until they {known}.",
-    "beginner": "A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names."
+    "beginner": "A Stake with no cable home hears only what reaches it on foot or, on the air, by radio. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names."
   },
   {
     "code": "W0722",
@@ -1326,6 +1326,14 @@
     "emitter": "lint",
     "message": "`known_within_ms` is {found} ms, and a sound is kept for {max} ms after it was last heard (`sensing.ear_memory_ms` in the rules table): this asks about the last {max} ms and no farther back.",
     "beginner": "Your side forgets gunfire some time after the last shot, so a longer window finds nothing more."
+  },
+  {
+    "code": "W0726",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "nothing this row says AT_ONCE is sent: this Stake is not on the air, and {why}.",
+    "beginner": "A Stake joins the air when your commander presses KEY there, and that needs the Stake commissioned and a Radio Mast of yours that hears it. Until then its news goes home on foot or by cable."
   },
   {
     "code": "I0001",

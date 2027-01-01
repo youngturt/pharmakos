@@ -88,7 +88,9 @@ fn take_in(
 /// As [`take_in`].
 fn best_of<'a>(rows: impl IntoIterator<Item = &'a Heard>) -> Result<Best, Error> {
     let mut best = Best::new();
-    for row in rows {
+    // `HeardPatch` has no word for a voice on the air yet (M8's `voice4` adds it), so one
+    // is left out, and never called gunfire.
+    for row in rows.into_iter().filter(|row| !row.is_a_voice()) {
         take_in(
             &mut best,
             (row.sounds_like, row.patch),
@@ -238,6 +240,14 @@ impl HeardPatch {
             |of: &str, name: &str| Json::String(pharmakos_proto::scope::wire_name(of, name));
         let kind = match self.kind {
             SoundKind::Gunfire => "GUNFIRE",
+            // E7: cannot miss: `best_of` leaves every voice out
+            SoundKind::Stake
+            | SoundKind::Mast
+            | SoundKind::Keybearer
+            | SoundKind::Scout
+            | SoundKind::Raider
+            | SoundKind::Drone
+            | SoundKind::Voice => "KIND_UNSPECIFIED",
         };
         let strength = match self.strength {
             Strength::Faint => "FAINT",
@@ -339,7 +349,9 @@ pub(super) fn times_of(
     let square = square_of(event)?;
     let tight = world.rules().sensing().ear_tight_squares.get();
     let rows = (world.heard_by(Holder::Seat(seat)).iter())
-        .filter(|row| row.patch.count() <= tight && row.patch.middle() == Some(square))
+        .filter(|row| {
+            !row.is_a_voice() && row.patch.count() <= tight && row.patch.middle() == Some(square)
+        })
         .map(|row| (row.told, row.last));
     let last = last_heard(rows, event.tick.raw())
         .ok_or_else(|| Error::internal("a seat was told of gunfire that it does not hold"))?;

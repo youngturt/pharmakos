@@ -12,21 +12,26 @@
 )]
 
 use pharmakos_proto::gp;
-use pharmakos_sim::events::EventKind;
+use pharmakos_sim::air::{Square, Strength};
+use pharmakos_sim::ears::{Heard, SoundKind};
+use pharmakos_sim::events::{Event, EventKind};
 use pharmakos_sim::holdfast::{FirstRound, Press};
 use pharmakos_sim::interpreter::{
     InterfaceTimes, Plan, PlanError, REFUSE_SAY_FROM_COVER, REFUSE_SAY_LOUD, StepFailed,
     StepFailure,
 };
+use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
+use pharmakos_sim::math::quantity::{Damage, Tick};
+use pharmakos_sim::picture::{Look, Medium, Word};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::say::{EntryRow, ForWhom, SayColumns, SayEntry, SayList, Says, What, When};
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
-use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, SeatId, StructureKind};
-use pharmakos_sim::voice::PageLength;
+use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind};
+use pharmakos_sim::voice::{BEAT_TICKS, Beat, PageLength};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
-use pharmakos_sim::world::{FileRefused, World, WorldConfig};
+use pharmakos_sim::world::{DamageOrder, DamageTarget, FileRefused, World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
 use std::path::PathBuf;
 
@@ -40,10 +45,23 @@ fn rules() -> RulesTable {
 }
 
 fn world_of(segment_ms: i32) -> World {
+    world_with(rules(), 2, segment_ms)
+}
+
+/// The committed rules with the supply to keep a crowd's sets lit.
+fn rules_for_a_crowd() -> RulesTable {
+    let mut message = rules().message().clone();
+    let power = message.power.as_mut().expect("a power block");
+    power.core_surplus_kw = 1_000;
+    power.map_ceiling_kw = 10_000;
+    RulesTable::from_message(&message).unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn world_with(rules: RulesTable, seats: u32, segment_ms: i32) -> World {
     World::new(&WorldConfig {
         match_seed: SEED,
-        seats: 2,
-        rules: rules(),
+        seats,
+        rules,
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
             round_limit: 3,
@@ -490,5 +508,1227 @@ fn what_may_be_said_is_saved() {
         }
         let other = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
         assert_ne!(other.world().state_hash(), copy.world().state_hash());
+    }
+}
+
+/// A match in its Push in which we have a Stake on the air in the middle of the map, on no
+/// cable: one unit of its in its reach to listen, and one past it.
+struct Air {
+    runner: Runner,
+    events: Vec<Event>,
+    post: BeaconId,
+    /// In the post's reach, towards `out`.
+    near: UnitId,
+    /// Out of it.
+    out: UnitId,
+    held: Vec<(UnitId, [i32; 2])>,
+}
+
+/// How far from the post its listener is held, and who speaks: nobody stands in its reach
+/// past 32, and a murmur is clear to either at ten, whatever the ground.
+const NEAR: i32 = 30;
+const OUT: i32 = 40;
+
+fn at_once(what: &[What]) -> SayList {
+    let entries: Vec<_> = what.iter().map(|what| (*what, When::AtOnce)).collect();
+    listing(&entries)
+}
+
+impl Air {
+    /// The units may say `what`, and the Stake nothing.
+    fn new(what: &[What]) -> Air {
+        Air::telling(Says {
+            stake: SayList::SILENT,
+            units: at_once(what),
+        })
+    }
+
+    fn telling(says: Says) -> Air {
+        Air::telling_in(world_of(600_000), says)
+    }
+
+    /// With the power for a crowd.
+    fn crowded(says: Says) -> Air {
+        Air::telling_in(world_with(rules_for_a_crowd(), 2, 600_000), says)
+    }
+
+    fn telling_in(world: World, says: Says) -> Air {
+        let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+        runner.begin_push().expect("the Push begins");
+        let [x, y] = middle(runner.world());
+        let post = posted(&mut runner, OURS, [x, y]);
+        let at = [x, y];
+        let mut air = Air {
+            runner,
+            events: Vec::new(),
+            post,
+            near: UnitId::new(0),
+            out: UnitId::new(0),
+            held: Vec::new(),
+        };
+        air.near = air.unit(OURS, post, UnitKind::Scout, at);
+        air.out = air.unit(OURS, post, UnitKind::Scout, at);
+        let world = air.runner.world_mut();
+        world
+            .put_on_the_air(post, PageLength::Sixteen)
+            .expect("it is on the air");
+        world.set_say_directly(post, says).expect("its lists");
+        air.held = vec![(air.near, at), (air.out, at)];
+        air.play(8);
+        air.held = vec![(air.near, [x + NEAR, y]), (air.out, [x + OUT, y])];
+        air.play(6);
+        air
+    }
+
+    fn world(&self) -> &World {
+        self.runner.world()
+    }
+
+    fn now(&self) -> u32 {
+        self.world().tick().raw()
+    }
+
+    /// A column `across` and `up` of the post.
+    fn off(&self, across: i32, up: i32) -> [i32; 2] {
+        let [x, y] = column(self.world(), self.post);
+        [x + across, y + up]
+    }
+
+    fn play(&mut self, ticks: u32) {
+        for _ in 0..ticks {
+            for (unit, at) in &self.held {
+                let at = stand(self.runner.world(), *at);
+                assert!(self.runner.world_mut().place_unit_directly(*unit, at));
+            }
+            self.runner.step().expect("the tick runs").expect("a tick");
+            self.events.extend_from_slice(self.runner.events());
+            self.runner.clear_events();
+        }
+    }
+
+    /// Play on to the next beat's first tick.
+    fn next_beat(&mut self) {
+        self.play(BEAT_TICKS - self.now() % BEAT_TICKS);
+    }
+
+    fn unit(&mut self, seat: SeatId, home: BeaconId, kind: UnitKind, at: [i32; 2]) -> UnitId {
+        let at = stand(self.runner.world(), at);
+        self.runner
+            .world_mut()
+            .field_unit(seat, home, kind, at)
+            .expect("a unit")
+    }
+
+    /// A unit of theirs, held `across` voxels past the post.
+    fn stranger(&mut self, kind: UnitKind, across: i32) -> u32 {
+        let core = core_of(self.world(), THEIRS);
+        let at = self.off(across, 0);
+        let unit = self.unit(THEIRS, core, kind, at);
+        self.held.push((unit, at));
+        AssetId::of_unit(unit).expect("an id").raw()
+    }
+
+    fn hit(&mut self, target: DamageTarget, amount: i64) {
+        let gun = AssetId::of_beacon(core_of(self.world(), THEIRS)).expect("an id");
+        self.runner
+            .world_mut()
+            .request_damage(DamageOrder {
+                target,
+                amount: Damage::new(amount).expect("a positive amount"),
+                by: THEIRS,
+                source: Some(gun),
+            })
+            .expect("the order is filed");
+    }
+
+    /// `count` more scouts of ours, given the post's page and then held in the field from
+    /// `across` on, four voxels apart.
+    fn crowd(&mut self, count: i32, across: i32) -> Vec<UnitId> {
+        let (post, at) = (self.post, self.off(0, 0));
+        let first = self.held.len();
+        let crowd: Vec<UnitId> = (0..count)
+            .map(|_| self.unit(OURS, post, UnitKind::Scout, at))
+            .collect();
+        self.held.extend(crowd.iter().map(|unit| (*unit, at)));
+        self.play(8);
+        for n in 0..count {
+            let place = self.off(across + 4 * (n % 6), 4 * n.div_euclid(6) - 8);
+            self.held[first + usize::try_from(n).unwrap()].1 = place;
+        }
+        self.play(6);
+        crowd
+    }
+
+    /// Their core on the air, its units saying what they are told to, and one scout of
+    /// theirs with its page, held `across` voxels past the post.
+    fn speaking_stranger(&mut self, across: i32) -> UnitId {
+        let core = core_of(self.world(), THEIRS);
+        let at = column(self.world(), core);
+        let speaker = self.unit(THEIRS, core, UnitKind::Scout, at);
+        let world = self.runner.world_mut();
+        for press in [Press::Vouch, Press::Commission] {
+            world.press_directly(core, press);
+        }
+        world
+            .put_on_the_air(core, PageLength::Sixteen)
+            .expect("keyed");
+        let says = Says {
+            stake: SayList::SILENT,
+            units: at_once(&[What::UnderAttack]),
+        };
+        world.set_say_directly(core, says).expect("its lists");
+        self.held.push((speaker, at));
+        self.play(8);
+        let last = self.held.len() - 1;
+        self.held[last].1 = self.off(across, 0);
+        self.play(7);
+        speaker
+    }
+
+    /// `target` is hit by a gun of `by`'s.
+    fn hit_by(&mut self, by: SeatId, target: DamageTarget) {
+        let gun = AssetId::of_beacon(core_of(self.world(), by)).expect("an id");
+        self.runner
+            .world_mut()
+            .request_damage(DamageOrder {
+                target,
+                amount: Damage::new(1).expect("a positive amount"),
+                by,
+                source: Some(gun),
+            })
+            .expect("the order is filed");
+    }
+
+    fn save(&self) -> Snapshot {
+        Snapshot::capture(self.world()).expect("between ticks")
+    }
+
+    /// The calls `seat` made this Push, by tick and who spoke.
+    fn calls(&self, seat: SeatId) -> Vec<(u32, u32)> {
+        let log = self.world().voices().log_of(seat.raw());
+        log.iter()
+            .map(|call| (call.tick, call.claimed.asset))
+            .collect()
+    }
+
+    /// What the post's group was told of `asset`, if anything.
+    fn told(&self, asset: u32) -> Option<Look> {
+        let looks = self.world().picture_looks(self.post);
+        looks.into_iter().find(|look| look.asset == asset)
+    }
+
+    /// The voices of `rows`.
+    fn voices(rows: &[Heard]) -> Vec<Heard> {
+        rows.iter()
+            .filter(|row| row.is_a_voice())
+            .copied()
+            .collect()
+    }
+
+    fn raw(unit: UnitId) -> u32 {
+        AssetId::of_unit(unit).expect("an id").raw()
+    }
+}
+
+/// How far along x from the post the ground of these tests runs.
+const STRIP: i32 = 90;
+
+/// The start of the levellest strip of ground along x about the middle of the map, far
+/// from both cores.
+fn middle(world: &World) -> [i32; 2] {
+    let [ours, theirs] = [OURS, THEIRS].map(|seat| column(world, core_of(world, seat)));
+    let [x, y] = [
+        i32::midpoint(ours[0], theirs[0]),
+        i32::midpoint(ours[1], theirs[1]),
+    ];
+    let rough = |[x, y]: [i32; 2]| {
+        let along = (0..STRIP).step_by(2);
+        let tops = along.flat_map(|along| [-6, 0, 6].map(|up| [x + along, y + up]));
+        let tops: Vec<i32> = tops.map(|at| stand(world, at)[2].floor_voxels()).collect();
+        tops.iter().max().unwrap() - tops.iter().min().unwrap()
+    };
+    let starts = (-60..=20).step_by(8);
+    let places = starts.flat_map(|across| (-60..=60).step_by(6).map(move |up| (across, up)));
+    let places = places.map(|(across, up)| [x + across, y + up]);
+    let place = places.min_by_key(|at| rough(*at)).expect("a place");
+    assert!(rough(place) <= 4, "the strip is level: {}", rough(place));
+    place
+}
+
+/// A commissioned Stake of `seat` at a column.
+fn posted(runner: &mut Runner, seat: SeatId, at: [i32; 2]) -> BeaconId {
+    let at = stand(runner.world(), at);
+    let world = runner.world_mut();
+    let post = world
+        .place_beacon_directly(seat, at, MandateKind::Survey, PRIORITY_NORMAL)
+        .expect("a Stake");
+    for press in [Press::Vouch, Press::Commission] {
+        assert!(world.press_directly(post, press));
+    }
+    post
+}
+
+/// A scout sees an enemy its Stake cannot, and the Stake is told of it without the scout
+/// coming in: at once, by what one of its machines hears.
+#[test]
+fn a_scout_tells_a_forward_stake_without_walking_in() {
+    let mut air = Air::new(&[What::EnemyNear]);
+    let enemy = air.stranger(UnitKind::Scout, 62);
+    air.play(2);
+    let calls = air.calls(OURS);
+    assert_eq!(calls.len(), 1, "at once: {calls:?}");
+    assert_eq!(calls[0].1, Air::raw(air.out));
+    air.play(11);
+    let look = air.told(enemy).expect("it was told");
+    assert!(look.is_by_radio());
+    assert_eq!(
+        air.world().unit_stands_at(air.out),
+        None,
+        "and never came in"
+    );
+}
+
+/// What came by radio is unconfirmed whoever said it, until somebody sees the thing or
+/// brings the look home.
+#[test]
+fn its_report_is_unconfirmed() {
+    let mut air = Air::new(&[What::EnemyNear]);
+    let enemy = air.stranger(UnitKind::Scout, 62);
+    air.play(11);
+    let word = Word::Unconfirmed {
+        trusted: None,
+        medium: Medium::Radio,
+    };
+    assert_eq!(air.told(enemy).expect("told").word, word);
+    // The scout comes in with the same look.
+    let at = air.off(0, 0);
+    air.held[1].1 = at;
+    air.play(8);
+    let look = air.told(enemy).expect("told");
+    assert!(!look.is_by_radio(), "{look:?}");
+    assert!(matches!(look.word, Word::Confirmed), "{look:?}");
+}
+
+/// A raider of ours that knows an enemy only by radio does not fire on it, though it
+/// stands in range.
+#[test]
+fn nothing_fires_on_a_report() {
+    let mut air = Air::new(&[What::EnemyNear]);
+    let enemy = air.stranger(UnitKind::Scout, 62);
+    let hp = |air: &Air| {
+        let (_, row) = air.held[2];
+        let _ = row;
+        let units = air.world().units();
+        units.hit_points()[units.row_of(air.held[2].0).unwrap().index()]
+    };
+    let whole = hp(&air);
+    air.play(60);
+    assert!(air.told(enemy).expect("told").is_by_radio());
+    assert_eq!(hp(&air), whole);
+}
+
+/// Nobody speaks until a list says so, whatever it sees.
+#[test]
+fn silence_is_the_default() {
+    let mut air = Air::telling(Says::SILENT);
+    let enemy = air.stranger(UnitKind::Scout, 62);
+    air.play(700);
+    assert_eq!(air.calls(OURS), []);
+    assert_eq!(air.told(enemy), None);
+    assert!(air.save().voices.board.is_empty());
+
+    // Nor by what is told only at home.
+    let units = listing(&[(What::EnemyNear, When::OnlyAtHome)]);
+    let mut air = Air::telling(Says {
+        stake: units,
+        units,
+    });
+    air.stranger(UnitKind::Scout, 62);
+    air.play(700);
+    assert_eq!(air.calls(OURS), []);
+}
+
+/// A Stake in touch with its core says nothing, and cut off it does.
+#[test]
+fn a_cabled_stake_says_nothing() {
+    let mut air = Air::telling(Says {
+        stake: at_once(&[What::UnderAttack]),
+        units: SayList::SILENT,
+    });
+    let core = core_of(air.world(), OURS);
+    let post = air.post;
+    assert!(air.runner.world_mut().lay_cable_directly(OURS, core, post));
+    air.play(1);
+    air.hit(DamageTarget::Beacon(post), 1);
+    air.play(20);
+    assert_eq!(air.calls(OURS), []);
+
+    let mut alone = Air::telling(Says {
+        stake: at_once(&[What::UnderAttack]),
+        units: SayList::SILENT,
+    });
+    let post = alone.post;
+    alone.hit(DamageTarget::Beacon(post), 1);
+    alone.play(2);
+    let asset = AssetId::of_beacon(post).unwrap().raw();
+    assert_eq!(alone.calls(OURS).len(), 1);
+    assert_eq!(alone.calls(OURS)[0].1, asset);
+}
+
+/// A call goes on the running beat where that is fresh, and where it is used waits for the
+/// next that is.
+#[test]
+fn a_word_goes_on_the_running_beat_if_it_is_fresh() {
+    let mut air = Air::new(&[What::UnderAttack]);
+    air.next_beat();
+    air.play(100);
+    let out = air.out;
+    air.hit(DamageTarget::Unit(out), 1);
+    air.play(1);
+    let said = air.now();
+    // Struck again on the same beat, it has more to say, and waits.
+    air.play(5);
+    air.hit(DamageTarget::Unit(out), 1);
+    air.play(BEAT_TICKS - 1 - air.now() % BEAT_TICKS);
+    assert_eq!(air.calls(OURS).len(), 1, "once a beat");
+    let first = air.calls(OURS)[0].0;
+    assert!(first == said || first == said + 1, "{first}, {said}");
+    air.play(2);
+    let calls = air.calls(OURS);
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(calls[1].0 % BEAT_TICKS, 0, "as the beat turns");
+}
+
+/// A beat used by the page comes round, and is waited past.
+#[test]
+fn a_used_beat_waits_for_the_next_fresh_one() {
+    let mut air = Air::new(&[What::UnderAttack]);
+    air.next_beat();
+    let out = air.out;
+    // Somebody it heard used this beat.
+    let row = air.world().units().row_of(out).unwrap().index();
+    let mut save = air.save();
+    let beat = Beat::at(Tick::new(air.now() + 1), rules().radio().beat).on(PageLength::Sixteen);
+    let mut marked = false;
+    for copy in &mut save.on_the_air.copies {
+        if usize::try_from(copy.0).unwrap() == row {
+            copy.4 |= 1 << beat.raw();
+            marked = true;
+        }
+    }
+    assert!(marked);
+    save.restore_into(air.runner.world_mut()).expect("it loads");
+    air.hit(DamageTarget::Unit(out), 1);
+    air.play(190);
+    assert_eq!(air.calls(OURS), []);
+    air.next_beat();
+    let turn = air.now();
+    air.hit(DamageTarget::Unit(out), 1);
+    air.play(3);
+    let calls = air.calls(OURS);
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].0 > turn);
+}
+
+/// With no beat left a set is mute, and keyed again it speaks.
+#[test]
+fn a_spent_page_is_mute() {
+    let mut air = Air::new(&[What::EnemyNear]);
+    air.play(1);
+    let mut save = air.save();
+    for copy in &mut save.on_the_air.copies {
+        copy.4 = 0xFFFF;
+    }
+    save.restore_into(air.runner.world_mut()).expect("it loads");
+    air.stranger(UnitKind::Scout, 62);
+    air.play(900);
+    assert_eq!(air.calls(OURS), []);
+    let post = air.post;
+    air.runner
+        .world_mut()
+        .put_on_the_air(post, PageLength::ThirtyTwo)
+        .expect("keyed");
+    let (field, home) = (air.held[1].1, air.off(0, 0));
+    air.held[1].1 = home;
+    air.play(8);
+    air.held[1].1 = field;
+    air.play(12);
+    assert_eq!(air.calls(OURS).len(), 1);
+}
+
+/// Every set of a seat has news on one tick: one speaks on each.
+#[test]
+fn one_call_a_seat_a_tick() {
+    let mut air = Air::new(&[What::UnderAttack]);
+    let (post, at) = (air.post, air.off(0, 0));
+    let more: Vec<UnitId> = (0..3)
+        .map(|_| air.unit(OURS, post, UnitKind::Scout, at))
+        .collect();
+    for unit in &more {
+        air.held.push((*unit, at));
+    }
+    air.play(8);
+    air.next_beat();
+    for (n, unit) in more.iter().enumerate() {
+        let n = i32::try_from(n).unwrap();
+        let place = air.off(OUT, 4 * n - 4);
+        air.held
+            .iter_mut()
+            .find(|(held, _)| held == unit)
+            .unwrap()
+            .1 = place;
+    }
+    air.play(6);
+    for unit in &more {
+        air.hit(DamageTarget::Unit(*unit), 1);
+    }
+    air.play(12);
+    let row = air.world().beacons().row_of(post).unwrap().index();
+    assert!(!air.world().beacons().dormant()[row], "the post is lit");
+    let ticks: Vec<u32> = air.calls(OURS).iter().map(|call| call.0).collect();
+    assert_eq!(ticks.len(), 3, "{ticks:?}");
+    assert!(
+        ticks.windows(2).all(|two| two[0] + 1 == two[1]),
+        "{ticks:?}"
+    );
+}
+
+/// A voice of our own side's that nobody knows for it is a stranger's: and one a machine
+/// of ours made is known once it comes in.
+#[test]
+fn an_own_voice_is_dropped_by_the_marks_of_its_square_and_tick() {
+    let mut air = Air::new(&[What::UnderAttack]);
+    air.next_beat();
+    // Thirty voxels from the listener, where it is faint.
+    let far = air.off(NEAR + 30, 0);
+    air.held[1].1 = far;
+    air.play(1);
+    let out = air.out;
+    air.hit(DamageTarget::Unit(out), 1);
+    air.play(14);
+    let rows = Air::voices(air.world().beacon_heard(air.post));
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].strength, Strength::Faint);
+    assert_eq!(rows[0].sounds_like, SoundKind::Voice, "no kind");
+    // The speaker never hears itself.
+    assert_eq!(Air::voices(air.world().unit_heard(out)), []);
+    // It comes in, and the Stake knows that one.
+    let home = air.off(0, 0);
+    air.held[1].1 = home;
+    air.play(10);
+    assert_eq!(Air::voices(air.world().beacon_heard(air.post)), []);
+}
+
+/// A stranger's voice: a patch and, heard clearly, a kind of set. No row goes anywhere
+/// gunfire's does, and a feed names one square where it is a place.
+#[test]
+fn a_strangers_voice_is_only_heard() {
+    let mut air = Air::new(&[]);
+    let core = core_of(air.world(), THEIRS);
+    let at = column(air.world(), core);
+    let speaker = air.unit(THEIRS, core, UnitKind::Scout, at);
+    let world = air.runner.world_mut();
+    for press in [Press::Vouch, Press::Commission] {
+        world.press_directly(core, press);
+    }
+    world
+        .put_on_the_air(core, PageLength::Sixteen)
+        .expect("keyed");
+    let says = Says {
+        stake: SayList::SILENT,
+        units: at_once(&[What::UnderAttack]),
+    };
+    world.set_say_directly(core, says).expect("its lists");
+    air.held.push((speaker, at));
+    air.play(8);
+    air.held[2].1 = air.off(OUT, 0);
+    air.play(1);
+    air.play(6);
+    let gun = AssetId::of_beacon(core_of(air.world(), OURS)).unwrap();
+    air.runner
+        .world_mut()
+        .request_damage(DamageOrder {
+            target: DamageTarget::Unit(speaker),
+            amount: Damage::new(1).unwrap(),
+            by: OURS,
+            source: Some(gun),
+        })
+        .unwrap();
+    air.play(14);
+    let rows = Air::voices(air.world().beacon_heard(air.post));
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].strength >= Strength::Clear);
+    assert_eq!(rows[0].sounds_like, SoundKind::Scout);
+    assert_eq!(air.calls(OURS), []);
+    let ours = |event: &&Event| event.seat == Some(OURS);
+    let told: Vec<EventKind> = air.events.iter().filter(ours).map(|it| it.kind).collect();
+    for kind in [EventKind::ReportTaken, EventKind::OwnCallKnown] {
+        assert!(!told.contains(&kind), "{told:?}");
+    }
+}
+
+/// What every tick of a busy air writes is a save that loads, and goes on the same.
+#[test]
+fn every_save_of_a_busy_air_loads() {
+    let mut air = Air::telling(Says {
+        stake: at_once(&[What::UnderAttack, What::EnemyNear]),
+        units: at_once(&[What::EnemyNear, What::UnderAttack, What::CommanderHunted]),
+    });
+    air.stranger(UnitKind::Scout, 62);
+    let mut loaded = world_of(600_000);
+    let mut boards = 0;
+    for tick in 0..640 {
+        if tick % 37 == 0 {
+            let (post, out) = (air.post, air.out);
+            air.hit(DamageTarget::Beacon(post), 1);
+            air.hit(DamageTarget::Unit(out), 1);
+        }
+        if tick % 90 == 0 {
+            let at = air.off(if tick % 180 == 0 { 0 } else { OUT }, 0);
+            air.held[1].1 = at;
+        }
+        air.play(1);
+        // Every tick with a voice on the board, and each fifth of the rest.
+        if air.world().voices().on_the_board() == 0 && tick % 5 != 0 {
+            continue;
+        }
+        let save = air.save();
+        boards += u32::from(!save.voices.board.is_empty());
+        assert_eq!(save.restore_into(&mut loaded), Ok(()), "at {}", save.tick);
+        assert_eq!(loaded.voices(), air.world().voices(), "at {}", save.tick);
+        assert_eq!(loaded.state_hash(), air.world().state_hash());
+    }
+    assert!(boards > 20, "{boards}");
+}
+
+/// Another Stake of ours, on the air and out of touch, `across` voxels from the post.
+fn another(air: &mut Air, across: i32, says: Says) -> BeaconId {
+    let at = air.off(across, 0);
+    let other = posted(&mut air.runner, OURS, at);
+    let world = air.runner.world_mut();
+    world
+        .put_on_the_air(other, PageLength::Sixteen)
+        .expect("keyed");
+    world.set_say_directly(other, says).expect("its lists");
+    other
+}
+
+fn by_the_stake(what: &[What]) -> Says {
+    Says {
+        stake: at_once(what),
+        units: SayList::SILENT,
+    }
+}
+
+/// A dark Stake's set is off, and so are its machines'.
+#[test]
+fn a_dark_stake_says_and_hears_nothing() {
+    for dark in [false, true] {
+        let mut air = Air::telling(Says {
+            stake: at_once(&[What::UnderAttack]),
+            units: at_once(&[What::UnderAttack]),
+        });
+        let speaker = air.speaking_stranger(OUT);
+        let (post, out) = (air.post, air.out);
+        air.hit(DamageTarget::Beacon(post), 1);
+        air.hit(DamageTarget::Unit(out), 1);
+        air.hit_by(OURS, DamageTarget::Unit(speaker));
+        for _ in 0..14 {
+            air.runner.world_mut().set_dormant(post, dark);
+            air.play(1);
+        }
+        let heard = Air::voices(air.world().beacon_heard(post)).len();
+        // The Stake's own call has used the beat its machine's is on: heard, and not read.
+        assert_eq!(heard, if dark { 0 } else { 2 });
+        assert_eq!(air.calls(OURS).len(), if dark { 0 } else { 2 });
+        assert_eq!(air.calls(THEIRS).len(), 1, "a stranger spoke");
+    }
+}
+
+/// A Stake that was dark as something was said is never asked of it, though the voice is
+/// still on the air as its lights come on.
+#[test]
+fn a_stake_dark_and_lit_again_hears_nothing_said_meanwhile() {
+    let mut air = Air::new(&[]);
+    let speaker = air.speaking_stranger(OUT);
+    // Nobody else of ours hears for it.
+    let home = air.off(0, 0);
+    air.held[0].1 = home;
+    air.held[1].1 = home;
+    air.play(10);
+    let post = air.post;
+    air.hit_by(OURS, DamageTarget::Unit(speaker));
+    let mut lit_while_it_waits = false;
+    for _ in 0..20 {
+        let called = !air.calls(THEIRS).is_empty();
+        if called && !lit_while_it_waits {
+            lit_while_it_waits = air.world().voices().on_the_board() > 0;
+            assert!(lit_while_it_waits, "the voice is on the board");
+        }
+        air.runner.world_mut().set_dormant(post, !called);
+        air.play(1);
+    }
+    assert!(lit_while_it_waits);
+    assert_eq!(Air::voices(air.world().beacon_heard(post)), []);
+}
+
+/// Two Stakes joined by cable and cut off from home speak as one: the lower id, by its own
+/// list, for both.
+#[test]
+fn one_stake_speaks_for_a_cut_off_group() {
+    let mut air = Air::telling(by_the_stake(&[What::UnderAttack]));
+    let other = another(&mut air, 12, by_the_stake(&[What::UnderAttack]));
+    let post = air.post;
+    assert!(air.runner.world_mut().lay_cable_directly(OURS, post, other));
+    air.play(12);
+    assert!(post < other);
+    air.hit(DamageTarget::Beacon(other), 1);
+    air.play(12);
+    let raw = |stake| AssetId::of_beacon(stake).unwrap().raw();
+    let who: Vec<u32> = air.calls(OURS).iter().map(|call| call.1).collect();
+    assert_eq!(who, [raw(post)], "hit on the other, told by the first");
+    // With the first dark, the next speaks.
+    air.next_beat();
+    air.runner.world_mut().set_dormant(post, true);
+    air.hit(DamageTarget::Beacon(other), 1);
+    for _ in 0..12 {
+        air.runner.world_mut().set_dormant(post, true);
+        air.play(1);
+    }
+    let who: Vec<u32> = air.calls(OURS).iter().map(|call| call.1).collect();
+    assert_eq!(who, [raw(post), raw(other)]);
+}
+
+/// Two of one Stake's machines call on one beat of its page: the first is read, and the
+/// second, whose beat is used by then, is only heard.
+#[test]
+fn two_on_one_beat_and_the_first_is_read() {
+    let mut air = Air::new(&[What::EnemyNear, What::UnderAttack]);
+    let more = air.crowd(1, OUT)[0];
+    air.next_beat();
+    let out = air.out;
+    air.hit(DamageTarget::Unit(out), 1);
+    air.hit(DamageTarget::Unit(more), 1);
+    air.play(14);
+    let calls = air.calls(OURS);
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    let rows = Air::voices(air.world().beacon_heard(air.post));
+    assert_eq!(rows.len(), 1, "one is read: {rows:?}");
+    assert_eq!(rows[0].first, calls[1].0, "and it is the first");
+}
+
+/// A Stake keyed again reads the page it gave out before.
+#[test]
+fn keying_a_stake_again_deafens_nobody() {
+    let mut air = Air::new(&[What::EnemyNear]);
+    air.next_beat();
+    let post = air.post;
+    air.runner
+        .world_mut()
+        .put_on_the_air(post, PageLength::ThirtyTwo)
+        .expect("keyed again");
+    let enemy = air.stranger(UnitKind::Scout, 62);
+    air.play(20);
+    assert_eq!(air.calls(OURS).len(), 1);
+    assert!(air.told(enemy).expect("told").is_by_radio());
+}
+
+/// A set that hears its page spoken on takes that beat for used: of a crowd standing
+/// together, those who have not spoken by then wait for the next.
+#[test]
+fn a_crowd_in_earshot_shares_a_beat() {
+    let mut air = Air::crowded(Says {
+        stake: SayList::SILENT,
+        units: at_once(&[What::UnderAttack]),
+    });
+    let crowd = air.crowd(30, OUT);
+    air.next_beat();
+    for unit in &crowd {
+        air.hit(DamageTarget::Unit(*unit), 1);
+    }
+    air.play(BEAT_TICKS - 1);
+    let calls = air.calls(OURS);
+    assert!((2..crowd.len()).contains(&calls.len()), "{calls:?}");
+    let round = u32::try_from(calls.len()).unwrap();
+    assert!(
+        calls.last().unwrap().0 < calls[0].0 + round + 10,
+        "{calls:?}"
+    );
+}
+
+/// Sets out of earshot of each other, all with news on one tick, have all said it within
+/// ten seconds, one a tick, and the other side's one set is not held up by them. Every
+/// tick's save loads on the way, its fullest board's among them.
+#[test]
+fn the_whole_burst_is_said_within_ten_seconds() {
+    const CROWD: i32 = 24;
+    let mut air = Air::crowded(Says {
+        stake: SayList::SILENT,
+        units: at_once(&[What::UnderAttack]),
+    });
+    let crowd = air.crowd(CROWD, OUT);
+    let first = air.held.len() - crowd.len();
+    let [x, y] = air.off(0, 0);
+    for n in 0..CROWD {
+        let place = [x - 60 + 26 * (n % 8), y + 40 + 30 * n.div_euclid(8)];
+        air.held[first + usize::try_from(n).unwrap()].1 = place;
+    }
+    let stranger = air.speaking_stranger(OUT + 8);
+    air.next_beat();
+    for unit in &crowd {
+        air.hit(DamageTarget::Unit(*unit), 1);
+    }
+    air.hit_by(OURS, DamageTarget::Unit(stranger));
+    let begun = air.now();
+    let mut loaded = world_with(rules_for_a_crowd(), 2, 600_000);
+    let mut fullest = 0;
+    for _ in 0..200 {
+        air.play(1);
+        let board = air.world().voices().on_the_board();
+        if board > fullest {
+            fullest = board;
+            assert_eq!(air.save().restore_into(&mut loaded), Ok(()));
+            assert_eq!(loaded.state_hash(), air.world().state_hash());
+        }
+    }
+    let ticks: Vec<u32> = air.calls(OURS).iter().map(|call| call.0).collect();
+    assert_eq!(ticks.len(), crowd.len());
+    assert!(
+        ticks.windows(2).all(|two| two[0] + 1 == two[1]),
+        "{ticks:?}"
+    );
+    assert!(ticks[0] <= begun + 2);
+    let theirs = air.calls(THEIRS);
+    assert_eq!(theirs.len(), 1);
+    assert!(theirs[0].0 <= begun + 2, "ours did not delay it");
+    assert!(fullest > 2);
+    // And the air page has every one of them.
+    let save = air.save();
+    assert!(save.voices.waiting.is_empty(), "all counted");
+    let ours: u32 = save
+        .voices
+        .counts
+        .iter()
+        .filter(|row| row.0 == 0)
+        .map(|row| row.2)
+        .sum();
+    assert_eq!(ours, u32::try_from(crowd.len()).unwrap());
+    assert!(
+        save.voices
+            .counts
+            .iter()
+            .all(|row| row.4 == 0 && row.5 == 0)
+    );
+}
+
+/// A crowd out of earshot of each other has something to say at the end of a beat, and
+/// again as the next begins: no voice makes way, and the fullest tick is a save that loads.
+#[test]
+fn two_bursts_that_meet_fit_the_board() {
+    const CROWD: i32 = 24;
+    let mut air = Air::crowded(Says {
+        stake: SayList::SILENT,
+        units: at_once(&[What::UnderAttack]),
+    });
+    let crowd = air.crowd(CROWD, OUT);
+    let first = air.held.len() - crowd.len();
+    let [x, y] = air.off(0, 0);
+    for n in 0..CROWD {
+        let place = [x - 60 + 26 * (n % 8), y + 40 + 30 * n.div_euclid(8)];
+        air.held[first + usize::try_from(n).unwrap()].1 = place;
+    }
+    air.next_beat();
+    let before = u32::try_from(CROWD).unwrap();
+    air.play(BEAT_TICKS - before - 6);
+    for unit in &crowd {
+        air.hit(DamageTarget::Unit(*unit), 1);
+    }
+    let mut loaded = world_with(rules_for_a_crowd(), 2, 600_000);
+    let mut fullest = 0;
+    for tick in 0..3 * before {
+        if tick == before + 4 {
+            for unit in &crowd {
+                air.hit(DamageTarget::Unit(*unit), 1);
+            }
+        }
+        air.play(1);
+        let board = air.world().voices().on_the_board();
+        if board > fullest {
+            fullest = board;
+            assert_eq!(air.save().restore_into(&mut loaded), Ok(()));
+            assert_eq!(loaded.state_hash(), air.world().state_hash());
+        }
+    }
+    assert_eq!(air.calls(OURS).len(), 2 * crowd.len());
+    assert_eq!(air.world().voices_unasked(), 0);
+    assert!(fullest > 2);
+}
+
+/// Of two scouts that stand alike by a speaker, the one fielded after it spoke hears
+/// nothing of it.
+#[test]
+fn a_new_unit_hears_nothing_said_before_it_stood() {
+    let mut air = Air::new(&[]);
+    let speaker = air.speaking_stranger(OUT + 30);
+    let (post, place) = (air.post, air.off(OUT + 20, 0));
+    let before = air.unit(OURS, post, UnitKind::Scout, place);
+    air.held.push((before, place));
+    air.next_beat();
+    air.hit_by(OURS, DamageTarget::Unit(speaker));
+    while air.calls(THEIRS).is_empty() {
+        air.play(1);
+    }
+    assert!(air.world().voices().on_the_board() > 0, "still waited for");
+    let after = air.unit(OURS, post, UnitKind::Scout, place);
+    air.held.push((after, place));
+    air.play(12);
+    let heard = |unit| Air::voices(air.world().unit_heard(unit)).len();
+    assert_eq!([heard(before), heard(after)], [1, 0]);
+}
+
+/// Home is told of its own call only once the machine that made it is in touch.
+#[test]
+fn an_own_voice_out_of_touch_has_no_label() {
+    let mut air = Air::new(&[What::UnderAttack]);
+    air.next_beat();
+    let out = air.out;
+    air.hit(DamageTarget::Unit(out), 1);
+    air.play(30);
+    let known = |air: &Air| {
+        let told = air
+            .events
+            .iter()
+            .filter(|event| event.seat == Some(OURS) && event.kind == EventKind::OwnCallKnown);
+        let log = air.world().voices().log_of(OURS.raw());
+        (
+            told.count(),
+            log.iter().filter(|call| call.told.is_some()).count(),
+        )
+    };
+    assert_eq!(air.calls(OURS).len(), 1);
+    assert_eq!(known(&air), (0, 0), "the post knows, and home does not");
+    let (core, post) = (core_of(air.world(), OURS), air.post);
+    assert!(air.runner.world_mut().lay_cable_directly(OURS, core, post));
+    air.play(3);
+    assert_eq!(known(&air), (0, 0), "who made it is still out");
+    let post = air.off(0, 0);
+    air.held[1].1 = post;
+    air.play(8);
+    assert_eq!(known(&air), (1, 1));
+}
+
+/// A listener cannot tell how loud a voice was, so its patch has no end: gunfire's stops at
+/// the disc gunfire is heard in.
+#[test]
+fn a_voice_has_no_disc() {
+    let mut air = Air::new(&[]);
+    let speaker = air.speaking_stranger(NEAR + 30);
+    air.hit_by(OURS, DamageTarget::Unit(speaker));
+    air.play(14);
+    let rows = Air::voices(air.world().beacon_heard(air.post));
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].strength, Strength::Faint);
+    let grid = air.world().rules().squares();
+    let [x, y] = air.off(0, 0);
+    let heard_to = 2 * i32::from(rules().radio().murmur.voxels()) + NEAR;
+    let patch = rows[0].patch;
+    let [from_x, from_y] = air.off(NEAR + 30, 0).map(|at| i16::try_from(at).unwrap());
+    let source = grid.square_at(from_x, from_y).expect("on the map");
+    assert!(patch.holds(source));
+    let farthest = Square::all()
+        .filter(|square| patch.holds(*square))
+        .map(|square| {
+            let (to_x, to_y) = grid.middle(square);
+            (to_x - x).abs().max((to_y - y).abs())
+        })
+        .max();
+    assert!(farthest > Some(heard_to), "{farthest:?}, {heard_to}");
+}
+
+/// The same call by either of two enemies leaves the listener the same rows and the same
+/// feed.
+#[test]
+fn who_spoke_changes_nothing() {
+    let heard = |speaks: usize| {
+        let mut runner = Runner::new(world_with(rules_for_a_crowd(), 3, 600_000)).unwrap();
+        runner.begin_push().unwrap();
+        let [x, y] = middle(runner.world());
+        let post = posted(&mut runner, OURS, [x, y]);
+        let world = runner.world_mut();
+        world.put_on_the_air(post, PageLength::Sixteen).unwrap();
+        let enemies = [SeatId::new(1), SeatId::new(2)];
+        let cores = enemies.map(|seat| core_of(runner.world(), seat));
+        let units = [0, 1].map(|n| {
+            let world = runner.world_mut();
+            for press in [Press::Vouch, Press::Commission] {
+                world.press_directly(cores[n], press);
+            }
+            world.put_on_the_air(cores[n], PageLength::Sixteen).unwrap();
+            world
+                .set_say_directly(
+                    cores[n],
+                    Says {
+                        stake: SayList::SILENT,
+                        units: at_once(&[What::UnderAttack]),
+                    },
+                )
+                .unwrap();
+            let at = column(world, cores[n]);
+            let at = stand(world, at);
+            world
+                .field_unit(enemies[n], cores[n], UnitKind::Scout, at)
+                .unwrap()
+        });
+        let mut events = Vec::new();
+        let mut play = |runner: &mut Runner, ticks: u32, place: Option<[i32; 2]>| {
+            for _ in 0..ticks {
+                for (n, unit) in units.iter().enumerate() {
+                    let at = match place {
+                        Some(place) if n == speaks => place,
+                        _ => column(runner.world(), cores[n]),
+                    };
+                    let at = stand(runner.world(), at);
+                    assert!(runner.world_mut().place_unit_directly(*unit, at));
+                }
+                runner.step().unwrap().unwrap();
+                let ours = runner
+                    .events()
+                    .iter()
+                    .filter(|event| event.seat == Some(OURS));
+                events.extend(ours.copied());
+                runner.clear_events();
+            }
+        };
+        play(&mut runner, 8, None);
+        play(&mut runner, 7, Some([x + OUT, y]));
+        let gun = AssetId::of_beacon(core_of(runner.world(), OURS)).unwrap();
+        runner
+            .world_mut()
+            .request_damage(DamageOrder {
+                target: DamageTarget::Unit(units[speaks]),
+                amount: Damage::new(1).unwrap(),
+                by: OURS,
+                source: Some(gun),
+            })
+            .unwrap();
+        play(&mut runner, 14, Some([x + OUT, y]));
+        assert_eq!(
+            runner.world().voices().log_of(enemies[speaks].raw()).len(),
+            1
+        );
+        let rows = Air::voices(runner.world().beacon_heard(post));
+        assert_eq!(rows.len(), 1);
+        (rows, events)
+    };
+    assert_eq!(heard(0), heard(1));
+}
+
+/// No rule can ask who truly spoke: the field is the board's own file's, which keeps and
+/// hashes it, and neither `Debug` shows it.
+#[test]
+fn the_true_sender_is_read_by_no_rule() {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/voices.rs");
+    let text = std::fs::read_to_string(file).expect("the board's file");
+    let fields: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("sender: Speaker,"))
+        .collect();
+    assert_eq!(
+        fields, ["    sender: Speaker,"; 2],
+        "private, of a voice and of the log"
+    );
+    let code = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"));
+    let reads: Vec<&str> = code
+        .filter(|line| line.contains(".sender"))
+        .map(str::trim)
+        .collect();
+    let hashed = "for who in [self.sender, self.claimed] {";
+    assert!(reads.contains(&hashed), "{reads:?}");
+    assert!(text.contains("finish_non_exhaustive"));
+}
+
+/// What came by radio is so wherever it goes: to a Stake joined by cable, and on both
+/// sides of a cut; and it is confirmed once one of them sees the thing.
+#[test]
+fn the_medium_outlives_every_merge_cut_and_join() {
+    let mut air = Air::new(&[What::EnemyNear]);
+    air.next_beat();
+    let enemy = air.stranger(UnitKind::Scout, 62);
+    air.play(16);
+    assert!(air.told(enemy).expect("told").is_by_radio());
+    // It is gone home, where nobody's own eyes find it again.
+    let theirs = column(air.world(), core_of(air.world(), THEIRS));
+    air.held.last_mut().unwrap().1 = theirs;
+    let post = air.post;
+    // On the far side, so no scout that saw it comes into its reach.
+    let other = another(&mut air, -12, Says::default());
+    let word = |air: &Air, stake: BeaconId| {
+        let looks = air.world().picture_looks(stake);
+        looks.into_iter().find(|look| look.asset == enemy)
+    };
+    assert_eq!(word(&air, other), None);
+    assert!(air.runner.world_mut().lay_cable_directly(OURS, post, other));
+    air.play(12);
+    let [here, there] = [post, other].map(|stake| word(&air, stake));
+    assert!(there.expect("joined").is_by_radio(), "{here:?} {there:?}");
+    let [a, b] = [column(air.world(), post), column(air.world(), other)];
+    let between = [i32::midpoint(a[0], b[0]), a[1]];
+    let top = stand(air.world(), between)[2].floor_voxels();
+    for z in top - 5..=top + 1 {
+        let at = [between[0], between[1], z];
+        let edit = VoxelEdit::Set {
+            at,
+            material: Material::AIR,
+            by: None,
+        };
+        air.runner
+            .world_mut()
+            .request_voxel_edit(edit)
+            .expect("dug");
+    }
+    air.play(12);
+    for stake in [post, other] {
+        assert!(word(&air, stake).expect("kept").is_by_radio());
+    }
+}
+
+/// A list of a save spoilt, and the refusal that names it.
+type Spoil = (&'static str, fn(&mut pharmakos_sim::voices::VoicesFile));
+
+static SPOILS: &[Spoil] = &[
+    ("voice_board", |it| it.board.swap(0, 1)),
+    ("voice_board", |it| {
+        it.board[0].tick = it.board[1].tick + 1_000;
+    }),
+    ("voice_board", |it| {
+        it.board[0].tick = it.board[1].tick - 300;
+    }),
+    ("voice_board", |it| it.board[0].tick = it.board[1].tick),
+    ("voice_board", |it| it.board[1].number = it.board[0].number),
+    ("voice_board", |it| it.board[1].number = u32::MAX),
+    ("voice_board", |it| it.board[0].claimed.1 += 1),
+    ("voice_board", |it| it.board[0].sender.0 = 1),
+    ("voice_board", |it| {
+        (it.board[0].sender, it.board[0].claimed) = ((7, 1), (7, 1));
+    }),
+    ("voice_board", |it| {
+        (it.board[1].sender, it.board[1].claimed) = (it.board[0].sender, it.board[0].claimed);
+    }),
+    ("voice_board", |it| it.board[0].kinds = (250, 250)),
+    ("voice_board", |it| {
+        it.board[0].kinds = (SoundKind::Voice.id(), SoundKind::Voice.id());
+    }),
+    ("voice_board", |it| it.board[0].page.1 = 0),
+    ("voice_board", |it| it.board[0].page.2 = 17),
+    ("voice_board", |it| it.board[0].place = [-1, 0, 0]),
+    ("voice_board", |it| it.board[0].loudness = 0),
+    ("voice_board", |it| it.board[0].items.clear()),
+    ("voice_board", |it| {
+        it.board[0].items = vec![it.board[0].items[0]; 6];
+    }),
+    ("voice_board", |it| it.board[0].items[0].0 = 9),
+    ("voice_board", |it| it.board[0].items[0].5 = u32::MAX),
+    ("voice_board", |it| it.board[0].known[1] = 1 << 63),
+    ("voice_board", |it| it.board[0].said = 1 << 5),
+    ("voice_listeners", |it| {
+        it.listeners.pop();
+    }),
+    ("voice_listeners", |it| it.listeners[0].0 = u32::MAX),
+    ("voice_listeners", |it| it.listeners[0].1 = Some(u32::MAX)),
+    ("voice_listeners", |it| {
+        it.listeners[0] = (it.board[1].tick, Some(it.board[0].number));
+    }),
+    ("voice_listeners", |it| it.board.clear()),
+    ("voice_stake_since", |it| it.stake_since.reverse()),
+    ("voice_stake_since", |it| it.stake_since[0].1 = u32::MAX),
+    ("voice_stake_since", |it| it.stake_since[1].0 = 50),
+    ("voice_unit_since", |it| it.unit_since.reverse()),
+    ("voice_unit_since", |it| it.unit_since[0].1 = u32::MAX),
+    ("voice_unit_since", |it| it.unit_since[1].0 = 500),
+    ("voice_parted", |it| it.parted.reverse()),
+    ("voice_parted", |it| it.parted[0].1 = 0),
+    ("voice_parted", |it| it.parted[0].1 = u32::MAX),
+    ("voice_parted", |it| it.parted[1].0 = 500),
+    ("voice_stake_gone", |it| it.stake_gone.reverse()),
+    ("voice_stake_gone", |it| it.stake_gone[0].3 = 2),
+    ("voice_stake_gone", |it| it.stake_gone[0].4 = u32::MAX),
+    ("voice_stake_gone", |it| it.stake_gone[0].2 = [-1, 0, 0]),
+    ("voice_stake_gone", |it| it.stake_gone[1].0 = 50),
+    ("voice_unit_gone", |it| it.unit_gone[0].0 = 500),
+    ("voice_unit_gone", |it| it.unit_gone[0].4 = 0),
+    ("voice_counts", |it| it.counts.push(it.counts[0])),
+    ("voice_counts", |it| it.counts[0].0 = 9),
+    ("voice_counts", |it| it.counts[0].3 = it.counts[0].2 + 1),
+    ("voice_counts", |it| it.counts[0].3 = 0),
+    ("voice_counts", |it| it.counts[0].4 = it.counts[0].2 + 1),
+    ("voice_counts", |it| it.counts[0].6 = u32::MAX),
+    ("voice_waiting", |it| it.waiting.push(it.waiting[0])),
+    ("voice_waiting", |it| it.waiting[0].1 = u32::MAX),
+    ("voice_waiting", |it| it.waiting[0].1 -= 300),
+    ("voice_waiting", |it| it.waiting[0].2 += 40),
+    ("voice_waiting", |it| it.waiting[0].3[0] = -1),
+    ("voice_waiting", |it| it.waiting[0].4 = 0),
+    ("voice_log", |it| it.log.swap(0, 1)),
+    ("voice_log", |it| it.log[0].1 = u32::MAX),
+    ("voice_log", |it| it.log[0].2.1 += 1),
+    ("voice_log", |it| it.log[0].4 = 250),
+    ("voice_log", |it| it.log[0].5 = [-1, 0, 0]),
+    ("voice_log", |it| it.log[0].6 = 0),
+    ("voice_log", |it| it.log[0].7 = Some((0, None))),
+    ("voice_log", |it| it.log = vec![it.log[0]; 200]),
+];
+
+/// Each thing a restore refuses of the voices, spoilt one at a time in a save of a busy
+/// air, and the word it is refused with.
+#[test]
+fn a_save_no_run_writes_is_refused() {
+    let mut air = Air::telling(Says {
+        stake: at_once(&[What::UnderAttack]),
+        units: at_once(&[What::UnderAttack]),
+    });
+    // A reader that waits keeps both calls on the board.
+    let (post, out) = (air.post, air.out);
+    air.next_beat();
+    air.hit(DamageTarget::Beacon(post), 1);
+    air.hit(DamageTarget::Unit(out), 1);
+    let mut save = air.save();
+    for _ in 0..12 {
+        air.play(1);
+        let now = air.save();
+        if now.voices.board.len() >= save.voices.board.len() {
+            save = now;
+        }
+    }
+    let (now, calls) = (save.tick, save.voices.log.len());
+    assert_eq!(
+        (save.voices.board.len(), calls),
+        (2, 2),
+        "both are waited for"
+    );
+    let mut loaded = world_of(600_000);
+    assert_eq!(save.restore_into(&mut loaded), Ok(()));
+    // What this air does not hold, as a run could have written it.
+    save.voices.parted = vec![(8, 1), (9, 1)];
+    let place = save.voices.board[0].place;
+    save.voices.stake_gone = vec![(0, 1, place, 1, 1), (1, 1, place, 1, 1)];
+    save.voices.unit_gone = vec![(8, 1, place, 1, 1)];
+    save.voices.stake_since = vec![(0, 1), (2, 1)];
+    save.voices.unit_since = vec![(8, 1), (9, 1)];
+    let stake = post.raw();
+    let board = save.voices.board[0].clone();
+    save.voices.waiting = vec![(0, board.tick, stake, [100, 100, 60], 48, 0)];
+    assert_eq!(
+        save.restore_into(&mut loaded),
+        Ok(()),
+        "a run could write it"
+    );
+    assert!(now > 300);
+    for (at, (word, spoil)) in SPOILS.iter().enumerate() {
+        let mut save = save.clone();
+        spoil(&mut save.voices);
+        let refused = save.restore_into(&mut loaded);
+        assert_eq!(refused, Err(SnapshotError::OutOfRange(word)), "{at}");
     }
 }

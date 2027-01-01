@@ -24,7 +24,7 @@ use pharmakos_sim::mandate::TargetBlocked;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Money};
 use pharmakos_sim::news::{News, NewsKind};
-use pharmakos_sim::picture::{Glimpse, Look, Word};
+use pharmakos_sim::picture::{Glimpse, Look, Medium, Word};
 use pharmakos_sim::reports::{FallenStake, LastReport};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
@@ -437,7 +437,13 @@ fn a_look_from_a_stake_in_doubt_is_unconfirmed() {
     held(&mut runner, (raider, near), A_DECISION, &mut Vec::new());
     assert!(runner.world().grade_in_force(post) >= Some(Grade::Vouched));
     let look = told(runner.world(), asset_of(raider)).expect("the seat is told");
-    assert_eq!(look.word, Word::Unconfirmed { trusted: None });
+    assert_eq!(
+        look.word,
+        Word::Unconfirmed {
+            trusted: None,
+            medium: Medium::Told,
+        }
+    );
 }
 
 /// Ruled (section 3.3): what a unit saw itself is confirmed, whatever the
@@ -491,7 +497,8 @@ fn a_doubtful_word_never_takes_away_a_trusted_look() {
                 at: near,
                 seen: sure.seen,
                 told: sure.told
-            })
+            }),
+            medium: Medium::Told,
         },
         "the trusted one stands beside it"
     );
@@ -552,7 +559,10 @@ fn strikes_only_what_it_sees(fields: impl Fn(&mut Runner, BeaconId, [i32; 2], bo
             assert_eq!(
                 left,
                 Some(Look {
-                    word: Word::Unconfirmed { trusted: None },
+                    word: Word::Unconfirmed {
+                        trusted: None,
+                        medium: Medium::Told,
+                    },
                     ..both
                 }),
                 "the doubtful look stands alone"
@@ -915,7 +925,13 @@ fn a_handed_look_keeps_its_word() {
         .into_iter()
         .find(|look| look.asset == asset)
         .expect("the post saw it");
-    assert_eq!(seen.word, Word::Unconfirmed { trusted: None });
+    assert_eq!(
+        seen.word,
+        Word::Unconfirmed {
+            trusted: None,
+            medium: Medium::Told,
+        }
+    );
     assert_eq!(told(runner.world(), asset), None, "and told nobody");
 
     // Gone from every eye before the scout comes, so all it has is the post's.
@@ -943,7 +959,13 @@ fn a_handed_look_keeps_its_word() {
     );
     to(&mut runner, home);
     let look = told(runner.world(), asset).expect("brought home");
-    assert_eq!(look.word, Word::Unconfirmed { trusted: None });
+    assert_eq!(
+        look.word,
+        Word::Unconfirmed {
+            trusted: None,
+            medium: Medium::Told,
+        }
+    );
     assert!(look.told > look.seen, "told later than seen");
 }
 
@@ -1722,7 +1744,7 @@ fn range(error: &SnapshotError) -> bool {
 }
 
 /// Words no run writes.
-const BROKEN_WORDS: [Broken; 9] = [
+const BROKEN_WORDS: [Broken; 10] = [
     (
         "a word of a sighting the save lacks",
         |s| {
@@ -1732,8 +1754,13 @@ const BROKEN_WORDS: [Broken; 9] = [
     ),
     (
         "a word whose flag is no flag",
-        |s| trusted_of(s).1 = 2,
+        |s| trusted_of(s).1 = 4,
         ragged,
+    ),
+    (
+        "a word by radio that keeps no trusted look and holds one",
+        |s| trusted_of(s).1 = 2,
+        range,
     ),
     (
         "a word that keeps no trusted look and holds one",
@@ -2437,7 +2464,7 @@ const BROKEN_NEWS: [Broken; 14] = [
             let file = &mut s.pictures.news_seats;
             let row = file.rows[0];
             file.rows = (0..10_000)
-                .map(|n| (row.0, n, row.2, row.3, row.4, row.5))
+                .map(|n| (row.0, n, row.2, row.3, row.4, row.5, row.6))
                 .collect();
             file.len[0] = 10_000;
         },

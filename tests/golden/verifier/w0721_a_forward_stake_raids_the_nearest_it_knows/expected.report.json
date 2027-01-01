@@ -21,10 +21,10 @@
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/0/set_mandate/attack/target/beacon/nearest",
       "message": "no whole cable joins `b_02` to the Stakes that report to your seat, so its raid picks the nearest enemy beacon from what that Stake and any cabled to it have seen or been told, which may not be what your seat knows; the force waits until they know of one.",
-      "beginner": "A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names."
+      "beginner": "A Stake with no cable home hears only what reaches it on foot or, on the air, by radio. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names."
     }
   ],
-  "report_hash": "LpdbCJVvA/M=",
+  "report_hash": "PyIyF+xEBuM=",
   "rules_hash": "SzgI1HNO6bI=",
   "plan_fingerprint": "vLaNVv7/Bqk=",
   "verifier_version": "0.1.0-s4.26",

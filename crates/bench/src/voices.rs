@@ -676,7 +676,10 @@ fn look(asset: u32, seen: u32) -> Look {
         at: [Fx::from_voxels(9); 3],
         seen,
         told: seen,
-        word: Word::Unconfirmed { trusted: None },
+        word: Word::Unconfirmed {
+            trusted: None,
+            medium: pharmakos_sim::picture::Medium::Radio,
+        },
     }
 }
 

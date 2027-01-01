@@ -2564,6 +2564,8 @@ fn strike_the_stake_seen_gone(world: &mut World, row: &AttackRow, picture: Holde
         };
         if world.unit_row_sees(unit, place) {
             world.strike_off(holder, row.target, Strike::whole(now));
+            // Its list may say so by radio (M8's `voice2a`).
+            world.a_target_is_gone(unit, row.target, row.aim_at);
         }
     }
 }

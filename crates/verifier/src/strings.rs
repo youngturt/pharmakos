@@ -1139,9 +1139,9 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   raid picks {target} from what that Stake and any cabled to it have seen or \
                   been told, which may not be what your seat knows; the force waits until they \
                   {known}.",
-        beginner: "A Stake with no cable home hears only what reaches it on foot. Lay a cable to \
-                   a Stake that reports to your seat, or name the target yourself: an order \
-                   brings what it names.",
+        beginner: "A Stake with no cable home hears only what reaches it on foot or, on the air, by \
+                   radio. Lay a cable to a Stake that reports to your seat, or name the target \
+                   yourself: an order brings what it names.",
     },
     Text {
         code: "W0722",
@@ -1177,6 +1177,15 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   last {max} ms and no farther back.",
         beginner: "Your side forgets gunfire some time after the last shot, so a longer window \
                    finds nothing more.",
+    },
+    // M8's `voice2a`: what may be said, where nobody can say it.
+    Text {
+        code: "W0726",
+        message: "nothing this row says AT_ONCE is sent: this Stake is not on the air, and \
+                  {why}.",
+        beginner: "A Stake joins the air when your commander presses KEY there, and that needs \
+                   the Stake commissioned and a Radio Mast of yours that hears it. Until then \
+                   its news goes home on foot or by cable.",
     },
     // --- I...: information ---------------------------------------------------
     Text {
@@ -1903,6 +1912,11 @@ pub const FIX_DROP_WINDOW: &str = "Leave the window out";
 pub const NOW_IN_SIGHT: &str = "\"visible now\"";
 /// `E0210`'s `{now}`: what `VISIBLE_NOW` asks of a sound (`heard_near`).
 pub const NOW_HEARD: &str = "\"heard just now\"";
+/// `W0726`'s `{why}` where no row presses `KEY` at the Stake.
+pub const NO_ROW_KEYS_IT: &str = "no row here presses KEY at it";
+/// `W0726`'s `{why}` where one does, and the press will fail.
+pub const NO_MAST_TO_KEY_IT: &str =
+    "your seat has no Radio Mast and builds none here, so the KEY press fails";
 /// `W0725`'s Fix.
 pub const FIX_HEARD_AS_LONG_AS_KEPT: &str = "Ask as far back as a sound is kept";
 /// [`FIX_VISIBLE_NOW`] for a sound (`heard_near`).

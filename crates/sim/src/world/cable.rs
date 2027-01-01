@@ -715,6 +715,7 @@ impl World {
                     detail: far_asset.raw(),
                     at: at.to_array(),
                     seen: self.tick.raw(),
+                    medium: crate::picture::Medium::Told,
                 });
             }
         }

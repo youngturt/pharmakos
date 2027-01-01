@@ -174,7 +174,13 @@ pub fn placing(event: &Event) -> Placing {
         | EventKind::HandReported
         | EventKind::CutFound
         | EventKind::LossReported
-        | EventKind::GunfireHeard => Placing::Live,
+        | EventKind::GunfireHeard
+        // Told as it is known: a hand keyed the Stake, a call was learnt of or taken, a
+        // voice was told of.
+        | EventKind::StakeOnTheAir
+        | EventKind::OwnCallKnown
+        | EventKind::ReportTaken
+        | EventKind::VoicePlaced => Placing::Live,
         EventKind::StakeEntered
         | EventKind::BookClean
         | EventKind::StakeSetApart

@@ -53,6 +53,12 @@ impl Loudness {
         Loudness(voxels)
     }
 
+    /// The voxels away it is heard at, faintly.
+    #[must_use]
+    pub const fn voxels(self) -> u16 {
+        self.0
+    }
+
     /// The loudness as the sum takes it.
     fn squared(self) -> u64 {
         u64::from(self.0).saturating_pow(2)

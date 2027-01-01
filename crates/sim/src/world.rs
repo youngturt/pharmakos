@@ -54,6 +54,7 @@ mod picture;
 mod reports;
 mod study;
 mod tamper;
+mod voices;
 mod warning;
 mod ways;
 
@@ -473,6 +474,7 @@ pub(crate) fn news_rooms_of(
 }
 
 pub(crate) use ears::ear_rooms_of;
+pub(crate) use voices::{Hands, voice_rooms_of};
 
 /// How a map of `rules` numbers its columns, clusters and cells for the seats'
 /// grounds: the clusters are the pathing graph's. `None` for a map with none.
@@ -690,6 +692,15 @@ pub struct World {
     /// machine's word of home is (M8's `voice1`; [`crate::on_the_air`]). Hashed once a
     /// key was pressed.
     on_the_air: crate::on_the_air::OnTheAir,
+    /// The voices on the air, and what is kept to hear, drop and count them (M8's
+    /// `voice2a`; [`crate::voices`]). Hashed a block at a time, each while it holds
+    /// anything ([`crate::voices::Voices::encode`]).
+    voices: crate::voices::Voices,
+    /// Voices that made way before everybody was asked ([`World::voices_unasked`]).
+    /// Diagnostic, never hashed, never snapshotted.
+    voices_unasked: u64,
+    /// Calls the air page had no row for ([`World::calls_unlisted`]). Diagnostic.
+    calls_unlisted: u64,
     /// How many rows the passes over them went through on the last tick
     /// ([`World::air_rows`]). Diagnostic; never hashed.
     air_rows: u32,
@@ -1561,6 +1572,8 @@ pub(crate) struct RestoredTables {
     pub(crate) kept: crate::kept::KeptTable,
     pub(crate) ears: crate::ears::EarTables,
     pub(crate) on_the_air: crate::on_the_air::OnTheAir,
+    /// The voices on the air, and what is kept of them.
+    pub(crate) voices: crate::voices::Voices,
     pub(crate) credit: CreditTable,
     pub(crate) shells: ShellTable,
     pub(crate) defend: crate::tables::DefendTable,
@@ -1839,6 +1852,12 @@ impl World {
                 unit_ceiling,
             )),
             on_the_air: crate::on_the_air::OnTheAir::new(beacon_limit, unit_ceiling),
+            voices: crate::voices::Voices::new(voices::voice_rooms_of(
+                &config.rules,
+                (config.seats, beacon_limit, unit_ceiling),
+            )),
+            voices_unasked: 0,
+            calls_unlisted: 0,
             air_rows: 0,
             credit: CreditTable::with_capacity(
                 unit_ceiling
@@ -2326,6 +2345,10 @@ impl World {
             self.unit_limit,
         ));
         self.on_the_air.reserve(self.beacon_limit, self.unit_limit);
+        self.voices.reserve(voices::voice_rooms_of(
+            &self.rules,
+            (self.seats.len(), self.beacon_limit, self.unit_limit),
+        ));
         self.last_reports.reserve_rows();
         self.fallen_stakes.reserve_rows();
         let seats = self.heard.rows().len();
@@ -6179,16 +6202,16 @@ impl World {
         // they come from are.
         self.marks.clear();
         // M7's `sense1b3`: the Lull told each seat all it lost, so nothing is
-        // left to bring of it.
-        self.pictures
-            .news
-            .forget(|news| news.kind == crate::news::NewsKind::Lost);
+        // left to bring of it; nor of what was said by radio of the Push before (M8's
+        // `voice2a`).
+        self.pictures.news.forget(|news| news.kind.is_of_its_push());
         // M7's `sense1b2`: the Lull told each seat all its own, so every last
         // report is as of now.
         self.open_reports(tick.raw());
         self.commanders_hear_the_briefing();
         // What was too far to be home from in the Push before may not be in this one.
         self.clear_searches();
+        self.voices.open_push();
     }
 
     /// Close the recap at `tick`. `false` when that ended the match.
@@ -6310,7 +6333,7 @@ impl World {
         }
         match phase {
             Phase::Broadphase => self.phase_broadphase(),
-            Phase::Programs => self.phase_programs(),
+            Phase::Programs => self.phase_programs()?,
             Phase::Movement => self.phase_movement(),
             Phase::Combat => self.phase_combat()?,
             Phase::KillCredit => self.phase_kill_credit(),
@@ -6681,9 +6704,9 @@ impl World {
     /// starts walking on the same tick rather than standing still for one. The
     /// programs phase writes destinations and asks for routes; it never moves
     /// anything itself.
-    fn phase_programs(&mut self) {
+    fn phase_programs(&mut self) -> Result<(), TickError> {
         if self.match_state.phase() != MatchPhase::Push {
-            return;
+            return Ok(());
         }
         // S2's `site`: a unit a fill closed over stands on the new ground.
         crate::site::reseat_buried(self);
@@ -6694,6 +6717,9 @@ impl World {
         // M7's `sense1d-pulse`: then each Sensor Spire whose tick this is
         // pulses.
         crate::sensor_spire::pulse(self);
+        // M8's `voice2a`: last, the sets that have news speak, one a seat.
+        self.speak()
+            .map_err(|crate::ears::NoisesSpent| TickError::NoisesSpent)
     }
 
     /// Advance every mover along the route it is following.
@@ -6742,12 +6768,15 @@ impl World {
     /// death cannot be written -- or tested -- against a world in which nothing
     /// can die.
     ///
-    /// Then the machines hear the guns that fired (M8's `ears1`): while every gun of
+    /// Then the machines hear the guns that fired (M8's `ears1`), and the voices on the air: while every gun of
     /// the tick still has its row, and from where each stands as it fires.
     fn phase_combat(&mut self) -> Result<(), TickError> {
         self.run_combat();
         self.hear_the_guns()
-            .map_err(|crate::ears::NoisesSpent| TickError::NoisesSpent)
+            .map_err(|crate::ears::NoisesSpent| TickError::NoisesSpent)?;
+        // M8's `voice2a`: and then the voices, as far as the tick's work goes.
+        self.hear_the_voices();
+        Ok(())
     }
 
     /// Per-seat kill-credit counters, at most three per asset, apportioned by
@@ -7541,6 +7570,7 @@ impl World {
         // runs: the joins hold until the next tick's end.
         self.cable_pass();
         self.share_last_touches();
+        self.tell_of_own_calls(None);
         crate::sensor_spire::keep_pulses(self);
         if closed {
             // In a Lull a seat knows what its commander has seen (M7's
@@ -7599,6 +7629,7 @@ impl World {
                     }
                     self.forget_unit_row(row.index());
                     self.on_the_air.forget_unit(row.index());
+                    self.voices.forget_unit(row.index(), self.tick.raw());
                     self.router.reset(row.raw());
                     self.ways.reset(row.raw());
                 }
@@ -7748,6 +7779,7 @@ impl World {
                 // picture is whole, and before the row can be freed.
                 self.stake_fell(index);
                 self.on_the_air.stake_fell(index);
+                self.voices.stake_fell(index);
                 // Its units that did not hear have theirs on their records.
                 if let Some(says) = self.beacons.says_mut().get_mut(index) {
                     *says = crate::say::Says::SILENT;
@@ -8777,6 +8809,9 @@ impl World {
         // M8's `voice1`: the keys, the sets and the last touches, all three writing
         // nothing while no key was ever pressed (item 136's block rule).
         self.on_the_air.encode(enc);
+        // M8's `voice2a`: the voices on the air and what is kept of them, each block
+        // writing nothing while it holds nothing.
+        self.voices.encode(enc);
         // M8's `voice2a`: what may be said, writing nothing while nothing may.
         self.encode_says(enc);
     }
@@ -9556,6 +9591,9 @@ impl World {
         self.news_dropped = 0;
         self.ears = restored.ears;
         self.on_the_air = restored.on_the_air;
+        self.voices = restored.voices;
+        self.voices_unasked = 0;
+        self.calls_unlisted = 0;
         self.air_rows = 0;
         self.ears_dropped = 0;
         self.fallen_stakes = restored.fallen_stakes;
@@ -10821,6 +10859,9 @@ mod tests {
         assert_eq!(world.request_damage(hit(0, 1)), Err(FileRefused::MidTick));
     }
 }
+
+#[cfg(test)]
+mod voices_tests;
 
 /// S2's plan, E1, E10 and E11: generational ids, live fielding, the ruin
 /// reserve, the placement counter, the sensor interface and the padded query.

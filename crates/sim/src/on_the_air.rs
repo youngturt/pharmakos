@@ -148,6 +148,14 @@ impl PageCopy {
         }
     }
 
+    /// It with `beat` used as well.
+    pub(crate) const fn with(self, beat: crate::voice::PageBeat) -> PageCopy {
+        PageCopy {
+            used: self.used.with(beat),
+            ..self
+        }
+    }
+
     fn is_of(self, other: PageCopy) -> bool {
         (self.stake, self.press) == (other.stake, other.press)
     }
@@ -182,6 +190,14 @@ pub struct Calls {
     pub last: Spoken,
     /// The one before it.
     pub before: Option<Spoken>,
+}
+
+impl Calls {
+    /// Whether one of them was made on `tick` in `square`.
+    pub(crate) fn holds(&self, tick: u32, square: Square) -> bool {
+        let made = |spoken: Spoken| (spoken.tick.raw(), spoken.square) == (tick, square);
+        made(self.last) || self.before.is_some_and(made)
+    }
 }
 
 /// Which beacon rows a Stake has word of, a bit each.
@@ -558,6 +574,30 @@ impl OnTheAir {
         }
     }
 
+    /// Why the Stake in `row` may not speak on `tick`, or `None` where it may.
+    pub(crate) fn stake_is_mute(&self, row: usize, tick: Tick, beat: BeatTicks) -> Option<Mute> {
+        let Some(page) = self.page(row) else {
+            return Some(Mute::OffTheAir);
+        };
+        mute(
+            (page.length, page.used),
+            self.calls_of_stake(row),
+            (tick, beat),
+        )
+    }
+
+    /// [`OnTheAir::stake_is_mute`] of the unit in `row`, by its copy of a page.
+    pub(crate) fn unit_is_mute(&self, row: usize, tick: Tick, beat: BeatTicks) -> Option<Mute> {
+        let Some(copy) = self.copy(row) else {
+            return Some(Mute::OffTheAir);
+        };
+        mute(
+            (copy.length, copy.used),
+            self.calls_of_unit(row),
+            (tick, beat),
+        )
+    }
+
     /// The Stake in `row` speaks on `tick` from `square`, on its own page.
     pub(crate) fn stake_speaks(
         &mut self,
@@ -638,6 +678,21 @@ fn encode_copy(enc: &mut Enc, copy: PageCopy) {
     enc.u64(copy.used.raw());
 }
 
+/// Why a set with this page and these calls behind it may not speak on `tick`.
+fn mute(
+    (length, used): (PageLength, Beats),
+    calls: Option<Calls>,
+    (tick, beat): (Tick, BeatTicks),
+) -> Option<Mute> {
+    let running = Beat::at(tick, beat);
+    if used == Beats::all(length) {
+        return Some(Mute::PageSpent);
+    }
+    // A set keyed anew has a fresh page, and may have spoken on this beat already.
+    let spoke = calls.is_some_and(|calls| Beat::at(calls.last.tick, beat) >= running);
+    (spoke || used.holds(running.on(length))).then_some(Mute::BeatUsed)
+}
+
 /// A set with this page and these calls behind it speaks: the running beat is used from
 /// here on.
 fn speak(
@@ -645,17 +700,10 @@ fn speak(
     calls: &mut Option<Calls>,
     (now, beat): (Spoken, BeatTicks),
 ) -> Result<(), Mute> {
-    let running = Beat::at(now.tick, beat);
-    let on_page = running.on(length);
-    if *used == Beats::all(length) {
-        return Err(Mute::PageSpent);
+    if let Some(why) = mute((length, *used), *calls, (now.tick, beat)) {
+        return Err(why);
     }
-    // A set keyed anew has a fresh page, and may have spoken on this beat already.
-    let spoke = calls.is_some_and(|calls| Beat::at(calls.last.tick, beat) >= running);
-    if spoke || used.holds(on_page) {
-        return Err(Mute::BeatUsed);
-    }
-    *used = used.with(on_page);
+    *used = used.with(Beat::at(now.tick, beat).on(length));
     *calls = Some(Calls {
         last: now,
         before: calls.map(|calls| calls.last),

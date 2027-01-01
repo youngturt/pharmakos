@@ -21,6 +21,7 @@
 //! | A handler an earlier one wins every time both are true | `W0702` | **S3**, here (task `vfy5`) |
 //! | A reference to an enemy beacon resting on a sighting older than the reach window, an Attack target aside | `W0703` | **S2** (task `vfy2`); retired by S3's `vfy6`, since an enemy handle outside an Attack target is refused (`E0421`) and an Attack target's freshness is `E0418`'s and, past the window for a Stake, `W0720`'s |
 //! | A `heard_near` whose window is longer than a sound is kept (`sensing.ear_memory_ms`), with a Fix that writes how long it is | `W0725` | M8's `ears4`, here |
+//! | What to say at once, at a Stake that is not on the air and that no row puts there | `W0726` | M8's `voice2a`, here |
 //! | Selector previews — "if this resolved now, it would pick…" | `I0002` | **S3** |
 //!
 //! A lint is **advice**, never a refusal: everything this stage can raise is a
@@ -92,8 +93,9 @@ use pharmakos_proto::gp::v1::cmdr_hp_pct::Cmp;
 use pharmakos_proto::gp::v1::feature_ref::{self, Coverage, Rank};
 use pharmakos_proto::gp::v1::int_compare::Op;
 use pharmakos_proto::gp::v1::{
-    BuildTarget, Condition, Handler, IntCompare, Location, MandateSettings, Playbook, Step, Voxel,
-    condition, freshness, location, mandate_settings, step,
+    BuildTarget, Condition, Handler, IntCompare, InterfaceStep, Location, MandateSettings,
+    Playbook, Step, Voxel, beacon_ref, condition, freshness, interface_row, location,
+    mandate_settings, press_row, say_row, step,
 };
 use pharmakos_proto::json::Json;
 
@@ -122,9 +124,13 @@ pub(crate) fn run(
         current: None,
         columns: Vec::new(),
         walls: Vec::new(),
+        said: Vec::new(),
+        keyed: Vec::new(),
+        raises_a_mast: false,
         out,
     };
     walk::walk(playbook, &mut lints);
+    lints.unsent();
     shadowed(playbook, out);
 }
 
@@ -549,7 +555,34 @@ struct Lints<'a> {
     /// removal: a removal at a wall's exact anchor takes out the wall, and
     /// not the point target on its column.
     walls: Vec<Voxel>,
+    /// The `set_say` rows that say something at once, each with the Stake it is set at,
+    /// for `W0726`.
+    said: Vec<(String, String)>,
+    /// The Stakes the file presses `KEY` at.
+    keyed: Vec<String>,
+    /// Whether the file has a Radio Mast built.
+    raises_a_mast: bool,
     out: &'a mut Builder,
+}
+
+impl Lints<'_> {
+    /// `W0726` (M8's `voice2a`): what a Stake is told to say at once, where it is not on
+    /// the air and will not be. Only a Stake the file names is judged: which one a
+    /// description reads is settled as the visit begins.
+    fn unsent(&mut self) {
+        let has_a_mast = self.scope.has_a_mast() || self.raises_a_mast;
+        for (at, stake) in core::mem::take(&mut self.said) {
+            if self.scope.is_on_the_air(&stake) {
+                continue;
+            }
+            let why = match (self.keyed.contains(&stake), has_a_mast) {
+                (true, true) => continue,
+                (true, false) => strings::NO_MAST_TO_KEY_IT,
+                (false, _) => strings::NO_ROW_KEYS_IT,
+            };
+            self.out.emit(Diag::new("W0726", at).arg("why", why));
+        }
+    }
 }
 
 /// One voxel-anchored point Build target -- any blueprint but a wall -- a
@@ -596,6 +629,40 @@ impl Visit for Lints<'_> {
         self.current = Some((list, index));
         self.columns.clear();
         self.walls.clear();
+    }
+
+    /// What `W0726` reads of a visit: who it lets say what, and whom it keys.
+    fn interface(&mut self, at: &str, interface: &InterfaceStep) {
+        let Some(beacon_ref::Ref::BeaconId(stake)) = interface
+            .beacon
+            .as_ref()
+            .and_then(|beacon| beacon.r#ref.as_ref())
+        else {
+            return;
+        };
+        let rows_at = pointer::child(at, "rows");
+        for (index, row) in interface.rows.iter().enumerate() {
+            match row.row.as_ref() {
+                Some(interface_row::Row::SetSay(say)) => {
+                    let at_once =
+                        |said: &say_row::Entry| said.when == i32::from(say_row::When::AtOnce);
+                    if say.stake.iter().chain(&say.units).any(at_once) {
+                        let here = pointer::child(&pointer::at(&rows_at, index), "set_say");
+                        self.said.push((here, stake.clone()));
+                    }
+                }
+                Some(interface_row::Row::Press(press))
+                    if press.kind == i32::from(press_row::Kind::Key) =>
+                {
+                    self.keyed.push(stake.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn build_target(&mut self, _at: &str, target: &BuildTarget) {
+        self.raises_a_mast |= target.blueprint_id == "radio_mast";
     }
 
     /// `W0714` (decisions-log items 246 and 247): a seat holds one point

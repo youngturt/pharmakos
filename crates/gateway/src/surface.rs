@@ -4431,6 +4431,7 @@ impl Surface {
     /// # Errors
     ///
     /// [`crate::error::Code::Internal`] when a private kind names no seat.
+    #[allow(clippy::too_many_lines, reason = "a table: one arm a kind of event")]
     pub fn audience_of(event: &pharmakos_sim::events::Event) -> Result<Audience, Error> {
         use pharmakos_sim::events::EventKind;
         match event.kind {
@@ -4621,8 +4622,13 @@ impl Surface {
             // which its own machines saw.
             | EventKind::HandReported
             | EventKind::CutFound
-            // M8's `ears1`: what a seat's own machines heard.
+            // M8's `ears1` and `voice2a`: what a seat's own machines heard, and how its
+            // own sets use the air.
             | EventKind::GunfireHeard
+            | EventKind::StakeOnTheAir
+            | EventKind::OwnCallKnown
+            | EventKind::ReportTaken
+            | EventKind::VoicePlaced
             | EventKind::LossReported => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
@@ -6544,7 +6550,8 @@ fn push_enemy_beacons(
 /// each of the seat's own cables between two of its living Stakes, in the
 /// order the sim walks its run, whether it was whole when last reported and
 /// the living Stakes whose Build list lays it
-/// ([`pharmakos_verifier::Scope::set_cable`]). Every one is a `report_hash`
+/// ([`pharmakos_verifier::Scope::set_cable`]); and, from M8's `voice2a`, which of its
+/// Stakes are on the air and whether a Mast of its stands. Every one is a `report_hash`
 /// input, the place on the roll and the cables through the snapshot's bytes.
 ///
 /// # Errors
@@ -6598,6 +6605,9 @@ fn push_own_licence_facts(
         if world.spire_on(beacon) {
             scope.set_spire(&name).map_err(refused)?;
         }
+        if world.on_the_air().page(index).is_some() {
+            scope.set_on_the_air(&name).map_err(refused)?;
+        }
         let unread = || {
             Error::internal(said!(
                 "the sim holds no holdfast for {}, a living beacon of the seat's",
@@ -6626,6 +6636,7 @@ fn push_own_licence_facts(
         scope.set_holdfast(&name, facts).map_err(refused)?;
     }
     scope.set_enters_at_once(world.match_state().first_round().enters_at_once());
+    scope.set_has_a_mast(world.has_a_mast(seat));
     Ok(())
 }
 
@@ -8177,7 +8188,9 @@ mod tests {
         // Plus M7's three of news brought home, `hand_reported`,
         // `cable_cut_found` and `loss_reported`: what a seat's own machines saw.
         //
-        // Plus M8's `gunfire_heard`: what they heard.
+        // Plus M8's `gunfire_heard`: what they heard. And `voice2a`'s
+        // four, `stake_on_the_air`, `own_call_known`, `report_taken` and `voice_placed`:
+        // how a seat's own sets use the air, and what they heard on it.
         assert_eq!(
             private,
             13 + 9
@@ -8202,6 +8215,7 @@ mod tests {
                 + 2
                 + 3
                 + 1
+                + 4
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),

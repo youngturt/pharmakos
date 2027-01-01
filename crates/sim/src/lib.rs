@@ -127,6 +127,7 @@ pub mod tamper;
 pub mod targeting;
 pub mod terrain;
 pub mod voice;
+pub mod voices;
 pub mod voxels;
 pub mod warning;
 pub mod world;

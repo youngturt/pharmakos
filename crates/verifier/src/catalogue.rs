@@ -1536,6 +1536,14 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),
     },
+    // M8's `voice2a`: a list of what to say at once, at a Stake that is not on the air and
+    // that no row puts there. It is written, and nothing is sent.
+    Entry {
+        code: "W0726",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
     // --- I...: information ---------------------------------------------------
     Entry {
         code: "I0001",

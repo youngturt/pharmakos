@@ -28,9 +28,16 @@
       "path": "/declarative/route/0/interface/rows/0/set_say/units/0/for_whom",
       "message": "`set_say` says something for a Mast or for anyone at all, which no set does in this build; MURMUR is the only loudness it may ask for.",
       "beginner": "Loud calls come later in the game, with Radio Masts that listen. Murmur instead: friends close by will hear it."
+    },
+    {
+      "code": "W0726",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/set_say",
+      "message": "nothing this row says AT_ONCE is sent: this Stake is not on the air, and no row here presses KEY at it.",
+      "beginner": "A Stake joins the air when your commander presses KEY there, and that needs the Stake commissioned and a Radio Mast of yours that hears it. Until then its news goes home on foot or by cable."
     }
   ],
-  "report_hash": "7LqfugzaF+A=",
+  "report_hash": "0V8LBFTqmWQ=",
   "rules_hash": "SzgI1HNO6bI=",
   "plan_fingerprint": "pl9Uy8/2mfw=",
   "verifier_version": "0.1.0-s4.26",

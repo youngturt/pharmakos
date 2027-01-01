@@ -28,9 +28,16 @@
           "applicability": "MACHINE_APPLICABLE"
         }
       ]
+    },
+    {
+      "code": "W0726",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/set_say",
+      "message": "nothing this row says AT_ONCE is sent: this Stake is not on the air, and no row here presses KEY at it.",
+      "beginner": "A Stake joins the air when your commander presses KEY there, and that needs the Stake commissioned and a Radio Mast of yours that hears it. Until then its news goes home on foot or by cable."
     }
   ],
-  "report_hash": "cB0z64XZ4RE=",
+  "report_hash": "g+CkGznvtdg=",
   "rules_hash": "SzgI1HNO6bI=",
   "plan_fingerprint": "Pz2YHTXmuY8=",
   "verifier_version": "0.1.0-s4.26",

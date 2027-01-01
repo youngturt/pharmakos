@@ -696,6 +696,25 @@ pub enum EventKind {
     /// ([`crate::air::Square::raw`]). It has no place and no subject: nobody knows
     /// where in the squares, what fired, or whose it was. Private to the seat.
     GunfireHeard,
+    /// A seat's Keybearer put a Stake on the air (M8's `voice2a`). `seat` is its owner,
+    /// `subject` the Stake, `at` where it stands and `value` how many beats its page has.
+    /// Private to the seat.
+    StakeOnTheAir,
+    /// A seat knows of a call one of its own sets made: the set came back in touch, or home
+    /// took the call by radio (M8's `voice2a`). `subject` is the set that says it spoke,
+    /// `at` where it spoke and `value` the tick. It never says whether a stranger heard.
+    /// Private to the seat.
+    OwnCallKnown,
+    /// A seat was told one thing by radio, unconfirmed (M8's `voice2a`): at once as home
+    /// took the call, or as somebody brought word of one taken elsewhere. `subject` is what
+    /// it is about, `at` where that was and `value` what is said of it
+    /// ([`crate::say::What::id`]). Private to the seat.
+    ReportTaken,
+    /// A seat was told of a voice on the air from roughly one place (M8's `voice2a`), as
+    /// [`EventKind::GunfireHeard`] tells of guns, and by the same rule: `value` is one
+    /// square of the few it may have come from. It has no place and no subject: nobody
+    /// knows where in the squares, or whose it was. Private to the seat.
+    VoicePlaced,
 }
 
 /// Where an `own_fire` value writes its machine ([`machine_bits`]).
@@ -888,7 +907,7 @@ pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 95] = [
+    pub const ALL: [EventKind; 99] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -984,10 +1003,15 @@ impl EventKind {
         EventKind::LossReported,
         EventKind::SensorSpirePulsed,
         EventKind::GunfireHeard,
+        EventKind::StakeOnTheAir,
+        EventKind::OwnCallKnown,
+        EventKind::ReportTaken,
+        EventKind::VoicePlaced,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "a table: one line a kind of event")]
     pub const fn id(self) -> u8 {
         match self {
             EventKind::MatchStarted => 1,
@@ -1087,11 +1111,16 @@ impl EventKind {
             EventKind::LossReported => 94,
             EventKind::SensorSpirePulsed => 95,
             EventKind::GunfireHeard => 96,
+            EventKind::StakeOnTheAir => 97,
+            EventKind::OwnCallKnown => 98,
+            EventKind::ReportTaken => 99,
+            EventKind::VoicePlaced => 100,
         }
     }
 
     /// The kind an id names, or `None` for an id this build does not define.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "a table: one line a kind of event")]
     pub const fn from_id(id: u8) -> Option<EventKind> {
         match id {
             1 => Some(EventKind::MatchStarted),
@@ -1189,6 +1218,10 @@ impl EventKind {
             94 => Some(EventKind::LossReported),
             95 => Some(EventKind::SensorSpirePulsed),
             96 => Some(EventKind::GunfireHeard),
+            97 => Some(EventKind::StakeOnTheAir),
+            98 => Some(EventKind::OwnCallKnown),
+            99 => Some(EventKind::ReportTaken),
+            100 => Some(EventKind::VoicePlaced),
             _ => None,
         }
     }
@@ -1197,6 +1230,7 @@ impl EventKind {
     /// with a letter (item 97; the gateway's `Kind::new` enforces the same
     /// shape on the way out).
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "a table: one line a kind of event")]
     pub const fn name(self) -> &'static str {
         match self {
             EventKind::MatchStarted => "match_started",
@@ -1294,6 +1328,10 @@ impl EventKind {
             EventKind::LossReported => "loss_reported",
             EventKind::SensorSpirePulsed => "sensor_spire_pulsed",
             EventKind::GunfireHeard => "gunfire_heard",
+            EventKind::StakeOnTheAir => "stake_on_the_air",
+            EventKind::OwnCallKnown => "own_call_known",
+            EventKind::ReportTaken => "report_taken",
+            EventKind::VoicePlaced => "voice_placed",
         }
     }
 

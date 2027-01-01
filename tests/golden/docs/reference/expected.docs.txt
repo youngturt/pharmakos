@@ -1360,7 +1360,7 @@ gp.v1.TamperRow.Act
 
 ## Diagnostics
 
-175 codes. A code is language-neutral, append-only and never
+176 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -2011,7 +2011,7 @@ W0720  WARNING  schedule, conflicts and staleness  raised at: semantics
 
 W0721  WARNING  schedule, conflicts and staleness  raised at: semantics
   no whole cable joins {stake} to the Stakes that report to your seat, so its raid picks {target} from what that Stake and any cabled to it have seen or been told, which may not be what your seat knows; the force waits until they {known}.
-  A Stake with no cable home hears only what reaches it on foot. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names.
+  A Stake with no cable home hears only what reaches it on foot or, on the air, by radio. Lay a cable to a Stake that reports to your seat, or name the target yourself: an order brings what it names.
 
 W0722  WARNING  schedule, conflicts and staleness  raised at: lint
   {mortar} may fire on a marked place it does not see, and its reach and blast take in {places}. Without kin on the network, a gun knows of no friend it does not see but your commander, so its shells may land on your raid.
@@ -2028,6 +2028,10 @@ W0724  WARNING  schedule, conflicts and staleness  raised at: semantics
 W0725  WARNING  schedule, conflicts and staleness  raised at: lint
   `known_within_ms` is {found} ms, and a sound is kept for {max} ms after it was last heard (`sensing.ear_memory_ms` in the rules table): this asks about the last {max} ms and no farther back.
   Your side forgets gunfire some time after the last shot, so a longer window finds nothing more.
+
+W0726  WARNING  schedule, conflicts and staleness  raised at: lint
+  nothing this row says AT_ONCE is sent: this Stake is not on the air, and {why}.
+  A Stake joins the air when your commander presses KEY there, and that needs the Stake commissioned and a Radio Mast of yours that hears it. Until then its news goes home on foot or by cable.
 
 I0001  INFO  information  raised at: estimate
   the route is at least {found} ms of walking, between the places it names.

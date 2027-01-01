@@ -65,6 +65,21 @@ const SQUARES: usize = 256;
 pub enum SoundKind {
     /// Guns firing. Every gun sounds the same.
     Gunfire,
+    /// A voice on the air, from a Stake's set (M8's `voice2a`).
+    Stake,
+    /// One that goes out through a Radio Mast.
+    Mast,
+    /// The Keybearer's set.
+    Keybearer,
+    /// A Survey scout's.
+    Scout,
+    /// A raider's.
+    Raider,
+    /// A drone's, whatever its work.
+    Drone,
+    /// A voice heard too faintly to say which kind of set made it. What a holder takes
+    /// it for, and never what made it.
+    Voice,
 }
 
 impl SoundKind {
@@ -73,7 +88,40 @@ impl SoundKind {
     pub const fn id(self) -> u8 {
         match self {
             SoundKind::Gunfire => 1,
+            SoundKind::Stake => 2,
+            SoundKind::Mast => 3,
+            SoundKind::Keybearer => 4,
+            SoundKind::Scout => 5,
+            SoundKind::Raider => 6,
+            SoundKind::Drone => 7,
+            SoundKind::Voice => 8,
         }
+    }
+
+    /// The kind of the set a unit of `kind` carries.
+    #[must_use]
+    pub const fn of_unit(kind: crate::tables::UnitKind) -> SoundKind {
+        use crate::tables::UnitKind;
+        match kind {
+            UnitKind::Commander => SoundKind::Keybearer,
+            UnitKind::Scout => SoundKind::Scout,
+            UnitKind::Raider => SoundKind::Raider,
+            UnitKind::BuildDrone | UnitKind::MiningDrone | UnitKind::RepairDrone => {
+                SoundKind::Drone
+            }
+        }
+    }
+
+    /// Whether it is a voice on the air.
+    #[must_use]
+    pub const fn is_a_voice(self) -> bool {
+        !matches!(self, SoundKind::Gunfire)
+    }
+
+    /// Whether it is a kind of set that makes one.
+    #[must_use]
+    pub const fn is_a_set(self) -> bool {
+        self.is_a_voice() && !matches!(self, SoundKind::Voice)
     }
 
     /// The kind `id` names, or `None` for an id this build does not define.
@@ -81,6 +129,13 @@ impl SoundKind {
     pub const fn from_id(id: u8) -> Option<SoundKind> {
         match id {
             1 => Some(SoundKind::Gunfire),
+            2 => Some(SoundKind::Stake),
+            3 => Some(SoundKind::Mast),
+            4 => Some(SoundKind::Keybearer),
+            5 => Some(SoundKind::Scout),
+            6 => Some(SoundKind::Raider),
+            7 => Some(SoundKind::Drone),
+            8 => Some(SoundKind::Voice),
             _ => None,
         }
     }
@@ -180,6 +235,23 @@ impl NoiseBoard {
         Ok(())
     }
 
+    /// The number the next noise or voice gets.
+    pub(crate) const fn next(&self) -> u32 {
+        self.next
+    }
+
+    /// The next hidden number, for a voice on the air: one counter for both, so no row that
+    /// was heard is of two things.
+    ///
+    /// # Errors
+    ///
+    /// [`NoisesSpent`] when there is none left to give.
+    pub(crate) fn number(&mut self) -> Result<u32, NoisesSpent> {
+        let number = self.next;
+        self.next = number.checked_add(1).ok_or(NoisesSpent)?;
+        Ok(number)
+    }
+
     /// Whether `seat` was told of noise `number` by an event, while it is on the
     /// board.
     pub(crate) fn was_said(&self, number: u32, seat: u8) -> bool {
@@ -215,7 +287,7 @@ impl NoiseBoard {
 }
 
 /// `seat`'s bit of [`Noise::said`].
-fn seat_bit(seat: u8) -> u64 {
+pub(crate) fn seat_bit(seat: u8) -> u64 {
     // E7: cannot miss: a match has at most 64 seats (`support::MAX_SEATS`)
     1_u64.checked_shl(u32::from(seat)).unwrap_or(0)
 }
@@ -289,7 +361,7 @@ const NO_NOISE: u32 = u32::MAX;
 
 impl Heard {
     /// This row and `other`, both of one noise, as one: the squares both hold, the
-    /// better strength, the earliest first, the latest last, the earliest telling,
+    /// better strength and what it sounded like then, the earliest first, the latest last, the earliest telling,
     /// and those of the squares left that either was looked at in; handed if either
     /// was. The same whichever way round.
     #[must_use]
@@ -299,6 +371,11 @@ impl Heard {
             patch,
             looked: self.looked.joined(other.looked).crossed(patch),
             strength: self.strength.max(other.strength),
+            sounds_like: if other.strength > self.strength {
+                other.sounds_like
+            } else {
+                self.sounds_like
+            },
             first: self.first.min(other.first),
             last: self.last.max(other.last),
             told: self.told.min(other.told),
@@ -306,6 +383,22 @@ impl Heard {
             announced: self.announced || other.announced,
             ..self
         }
+    }
+
+    /// Which rows it shares a room with: voices make way for voices, and gunfire for
+    /// gunfire, so a busy air pushes no gunfire out.
+    pub(crate) const fn family(&self) -> Family {
+        if self.made_by.is_a_voice() {
+            Family::Voices
+        } else {
+            Family::Guns
+        }
+    }
+
+    /// Whether it is a voice on the air, and not gunfire.
+    #[must_use]
+    pub const fn is_a_voice(&self) -> bool {
+        self.made_by.is_a_voice()
     }
 
     /// The squares no scout is done with yet, as far as the holder knows.
@@ -326,17 +419,28 @@ impl Heard {
     }
 }
 
-/// Fixed blocks of what was heard: block `b` holds up to a room of rows, sorted by
-/// [`Heard::noise`]. Hashed and saved whole.
+/// What share a room in a block ([`Heard::family`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Family {
+    /// Guns firing.
+    Guns,
+    /// Voices on the air.
+    Voices,
+}
+
+/// Fixed blocks of what was heard: block `b` holds up to a room of rows of gunfire and a
+/// room of voices, sorted together by [`Heard::noise`]. Hashed and saved whole.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct HeardBlocks {
-    /// Rows a block holds at most.
+    /// Rows of gunfire a block holds at most.
     room: u32,
+    /// Voices it holds at most.
+    voice_room: u32,
     /// Each block's key: the id of the holder it is kept for.
     key: Reserved<u32>,
     /// How many rows each block holds.
     len: Reserved<u32>,
-    /// `room` rows a block, the first `len` of each in use.
+    /// Both rooms a block, the first `len` of each in use.
     rows: Reserved<Heard>,
 }
 
@@ -374,17 +478,26 @@ impl HeardBlocks {
     /// The hash tag of the units' rows that were handed over, after
     /// [`EarTables::CLAIM_HASH_TAG`].
     pub const UNIT_HANDED_HASH_TAG: u8 = 74;
+    /// The hash tags of the voices, for the three kinds of block, after
+    /// [`crate::voices::Voices::WAITING_HASH_TAG`].
+    pub const UNIT_VOICE_HASH_TAG: u8 = 91;
+    /// See [`HeardBlocks::UNIT_VOICE_HASH_TAG`].
+    pub const GROUP_VOICE_HASH_TAG: u8 = 92;
+    /// See [`HeardBlocks::UNIT_VOICE_HASH_TAG`].
+    pub const SEAT_VOICE_HASH_TAG: u8 = 93;
 
-    /// Room for `blocks` blocks of `room` rows. Another room than the table's
-    /// re-lays every block, keeping none.
-    fn reserve(&mut self, blocks: u32, room: u32) {
+    /// Room for `blocks` blocks of `room` rows of gunfire and `voice_room` voices. Other
+    /// rooms than the table's re-lay every block, keeping none.
+    fn reserve(&mut self, blocks: u32, (room, voice_room): (u32, u32)) {
         let n = crate::math::index::row(blocks);
-        let rows = crate::math::index::row(blocks.saturating_mul(room));
-        if room != self.room {
+        let whole = room.saturating_add(voice_room);
+        let rows = crate::math::index::row(blocks.saturating_mul(whole));
+        if (room, voice_room) != (self.room, self.voice_room) {
             self.key.clear();
             self.len.clear();
             self.rows.clear();
             self.room = room;
+            self.voice_room = voice_room;
         }
         self.key.reserve_total(n);
         self.len.reserve_total(n);
@@ -394,10 +507,29 @@ impl HeardBlocks {
         self.rows.resize(rows, BLANK);
     }
 
-    /// Rows a block holds at most.
+    /// Rows of gunfire a block holds at most.
     #[must_use]
     pub const fn room(&self) -> u32 {
         self.room
+    }
+
+    /// Voices a block holds at most.
+    #[must_use]
+    pub const fn voice_room(&self) -> u32 {
+        self.voice_room
+    }
+
+    const fn room_of(&self, family: Family) -> u32 {
+        match family {
+            Family::Guns => self.room,
+            Family::Voices => self.voice_room,
+        }
+    }
+
+    /// Whether block `b` has no room for another of `family`.
+    fn is_full_of(&self, b: usize, family: Family) -> bool {
+        let held = self.rows(b).iter().filter(|row| row.family() == family);
+        held.count() >= crate::math::index::row(self.room_of(family))
     }
 
     /// How many blocks the table holds.
@@ -423,7 +555,7 @@ impl HeardBlocks {
 
     /// Where block `b`'s rows start in the row column.
     fn start(&self, b: usize) -> Option<usize> {
-        let room = crate::math::index::row(self.room);
+        let room = crate::math::index::row(self.room.saturating_add(self.voice_room));
         let start = b.checked_mul(room)?;
         (start.checked_add(room)? <= self.rows.len()).then_some(start)
     }
@@ -460,12 +592,11 @@ impl HeardBlocks {
     }
 
     /// Write `heard` into block `b`: into the row of its noise where there is one
-    /// ([`Heard::merged`]), and otherwise beside the rest, the lowest of a full block
+    /// ([`Heard::merged`]), and otherwise beside the rest, the lowest of a full room
     /// and `heard` making way: by what `stays` says of it, the higher staying longer,
     /// and then by [`Heard::rank`]. Answers whether one did.
     pub(crate) fn write(&mut self, b: usize, heard: Heard, stays: impl Fn(&Heard) -> u8) -> bool {
         let rows = self.rows(b);
-        let len = rows.len();
         let place = rows.binary_search_by_key(&heard.noise, |row| row.noise);
         if let Ok(at) = place {
             if let Some(row) = self.rows_mut(b).get_mut(at) {
@@ -473,11 +604,14 @@ impl HeardBlocks {
             }
             return false;
         }
-        let full = len >= crate::math::index::row(self.room);
+        let family = heard.family();
+        let full = self.is_full_of(b, family);
         if full {
-            let lowest = rows
+            let lowest = self
+                .rows(b)
                 .iter()
                 .enumerate()
+                .filter(|(_, row)| row.family() == family)
                 // item 62: the rank ends in the noise's number, unique within a block
                 .min_by_key(|(_, row)| (stays(row), row.rank()))
                 .map(|(at, row)| (at, (stays(row), row.rank())));
@@ -523,10 +657,21 @@ impl HeardBlocks {
         }
     }
 
-    /// Nothing while every block is empty, and otherwise the tag, how many hold
-    /// anything, and for each in block order its index, its key and its rows.
-    fn encode(&self, enc: &mut Enc, tag: u8) {
-        let held = || (0..self.blocks()).filter(|b| !self.rows(*b).is_empty());
+    /// Block `b`'s rows of `family`.
+    fn rows_of(&self, b: usize, family: Family) -> impl Iterator<Item = &Heard> + Clone {
+        let rows = self.rows(b).iter();
+        rows.filter(move |row| row.family() == family)
+    }
+
+    /// Nothing while no block holds a row of `family`, and otherwise the tag, how many do,
+    /// and for each in block order its index, its key and those rows. What was looked at
+    /// and what was handed over of gunfire have blocks of their own, from before there were
+    /// voices; a voice's is beside it.
+    fn encode(&self, enc: &mut Enc, tag: u8, family: Family) {
+        let held = || {
+            let blocks = 0..self.blocks();
+            blocks.filter(move |b| self.rows_of(*b, family).next().is_some())
+        };
         let blocks = held().count();
         if blocks == 0 {
             return;
@@ -537,8 +682,8 @@ impl HeardBlocks {
             enc.u32(count(b));
             // E7: cannot miss: the table holds block `b`
             enc.u32(self.key.get(b).copied().unwrap_or(NO_KEY));
-            let rows = self.rows(b);
-            enc.len(count(rows.len()));
+            let rows = self.rows_of(b, family);
+            enc.len(count(rows.clone().count()));
             for row in rows {
                 enc.u32(row.noise);
                 enc.u8(row.source.raw());
@@ -552,6 +697,12 @@ impl HeardBlocks {
                 enc.u32(row.last);
                 enc.u32(row.told);
                 enc.bool(row.announced);
+                if family == Family::Voices {
+                    for word in row.looked.words() {
+                        enc.u64(word);
+                    }
+                    enc.bool(row.handed);
+                }
             }
         }
     }
@@ -562,7 +713,8 @@ impl HeardBlocks {
     fn encode_looked(&self, enc: &mut Enc, tag: u8) {
         let looked = || {
             (0..self.blocks()).flat_map(|b| {
-                let rows = self.rows(b).iter().filter(|row| !row.looked.is_empty());
+                let rows = self.rows_of(b, Family::Guns);
+                let rows = rows.filter(|row| !row.looked.is_empty());
                 rows.map(move |row| (b, row))
             })
         };
@@ -586,7 +738,7 @@ impl HeardBlocks {
     fn encode_handed(&self, enc: &mut Enc, tag: u8) {
         let handed = || {
             (0..self.blocks()).flat_map(|b| {
-                let rows = self.rows(b).iter().filter(|row| row.handed);
+                let rows = self.rows_of(b, Family::Guns).filter(|row| row.handed);
                 rows.map(move |row| (b, row.noise))
             })
         };
@@ -702,10 +854,13 @@ impl Fired {
 
     /// Whether it accounts for `heard`: a gun of the holder's fired from its very
     /// square while it was heard, or within a round of it ([`When::meets`]). The
-    /// holder takes the noise for its own then, whoever else fired there.
+    /// holder takes the noise for its own then, whoever else fired there. No gun accounts
+    /// for a voice.
     pub(crate) fn accounts_for(&self, heard: &Heard) -> bool {
-        self.when(heard.source)
-            .is_some_and(|when| when.meets(heard, self.span))
+        heard.family() == Family::Guns
+            && self
+                .when(heard.source)
+                .is_some_and(|when| when.meets(heard, self.span))
     }
 }
 
@@ -884,8 +1039,34 @@ pub struct EarRooms {
     pub of_a_group: u32,
     /// Rows a seat keeps: `sensing.seat_ear_room`.
     pub of_a_seat: u32,
+    /// Voices a unit keeps: `radio.unit_voice_room`.
+    pub voices_of_a_unit: u32,
+    /// Voices a group keeps: `radio.group_voice_room`.
+    pub voices_of_a_group: u32,
+    /// Voices a seat keeps: `radio.seat_voice_room`.
+    pub voices_of_a_seat: u32,
     /// The ticks a holder remembers a shot of its own for.
     pub fired_memory: u32,
+}
+
+impl EarRooms {
+    /// Every row a unit keeps.
+    #[must_use]
+    pub const fn whole_unit(&self) -> u32 {
+        self.of_a_unit.saturating_add(self.voices_of_a_unit)
+    }
+
+    /// Every row a group keeps.
+    #[must_use]
+    pub const fn whole_group(&self) -> u32 {
+        self.of_a_group.saturating_add(self.voices_of_a_group)
+    }
+
+    /// Every row a seat keeps.
+    #[must_use]
+    pub const fn whole_seat(&self) -> u32 {
+        self.of_a_seat.saturating_add(self.voices_of_a_seat)
+    }
 }
 
 /// One noise of the round, as every ear listens for it.
@@ -1298,9 +1479,12 @@ impl EarTables {
     /// The rooms [`EarTables::new`] gives, kept for what is held.
     pub fn reserve(&mut self, rooms: EarRooms) {
         self.board.reserve();
-        self.groups.reserve(rooms.beacons, rooms.of_a_group);
-        self.units.reserve(rooms.units, rooms.of_a_unit);
-        self.seats.reserve(rooms.seats, rooms.of_a_seat);
+        self.groups
+            .reserve(rooms.beacons, (rooms.of_a_group, rooms.voices_of_a_group));
+        self.units
+            .reserve(rooms.units, (rooms.of_a_unit, rooms.voices_of_a_unit));
+        self.seats
+            .reserve(rooms.seats, (rooms.of_a_seat, rooms.voices_of_a_seat));
         self.fired_groups.reserve(rooms.beacons, rooms.fired_memory);
         self.fired_units.reserve(rooms.units, rooms.fired_memory);
         self.fired_seats.reserve(rooms.seats, rooms.fired_memory);
@@ -1322,7 +1506,10 @@ impl EarTables {
         self.granted
             .reserve_total(crate::math::index::row(QUESTIONS_A_DECISION));
         self.soundings.reserve_total(SQUARES);
-        let widest = rooms.of_a_seat.max(rooms.of_a_group).max(rooms.of_a_unit);
+        let widest = rooms
+            .whole_seat()
+            .max(rooms.whole_group())
+            .max(rooms.whole_unit());
         self.moved.reserve_total(crate::math::index::row(widest));
         // At most one source a Stake that a new group holds, and so a beacon row's
         // worth of whole blocks.
@@ -1539,13 +1726,23 @@ impl EarTables {
     /// nothing (decisions-log item 136's block rule).
     pub fn encode(&self, enc: &mut Enc) {
         self.board.encode(enc);
-        self.groups.encode(enc, HeardBlocks::GROUP_HASH_TAG);
-        self.units.encode(enc, HeardBlocks::UNIT_HASH_TAG);
-        self.seats.encode(enc, HeardBlocks::SEAT_HASH_TAG);
+        self.groups
+            .encode(enc, HeardBlocks::GROUP_HASH_TAG, Family::Guns);
+        self.units
+            .encode(enc, HeardBlocks::UNIT_HASH_TAG, Family::Guns);
+        self.seats
+            .encode(enc, HeardBlocks::SEAT_HASH_TAG, Family::Guns);
         self.fired_groups.encode(enc, FiredBlocks::GROUP_HASH_TAG);
         self.fired_units.encode(enc, FiredBlocks::UNIT_HASH_TAG);
         self.fired_seats.encode(enc, FiredBlocks::SEAT_HASH_TAG);
         self.encode_the_looking(enc);
+        for (blocks, tag) in [
+            (&self.units, HeardBlocks::UNIT_VOICE_HASH_TAG),
+            (&self.groups, HeardBlocks::GROUP_VOICE_HASH_TAG),
+            (&self.seats, HeardBlocks::SEAT_VOICE_HASH_TAG),
+        ] {
+            blocks.encode(enc, tag, Family::Voices);
+        }
     }
 
     /// The part of [`EarTables::encode`] that is there for the scouts that go to look:
@@ -1868,7 +2065,8 @@ impl EarsFile {
     ///
     /// [`EarsRefused`] for what no run writes: rows out of order or twice, more
     /// than a room, a block for no holder or an empty one, a kind or a strength
-    /// this build does not define, a number not yet given, ticks out of order or
+    /// this build does not define, a voice said to be of a kind too faint to tell or of
+    /// none though it was clear, a number not yet given, ticks out of order or
     /// not yet played, a patch that does not hold its noise's square, a square looked
     /// at outside its patch, a noise with two squares, a telling where none was due,
     /// a group's or a seat's row said to be handed to it,
@@ -1907,9 +2105,6 @@ impl EarsFile {
             let handed = what == "ears_units";
             check_blocks(file, blocks.blocks(), keys).ok_or_else(refused)?;
             for (b, key, rows) in file {
-                if rows.len() > crate::math::index::row(blocks.room) {
-                    return Err(refused());
-                }
                 let b = crate::math::index::row(*b);
                 blocks.reset(b, *key);
                 let mut after = None;
@@ -1924,6 +2119,9 @@ impl EarsFile {
                         .ok_or_else(refused)?;
                     after = Some(heard.noise);
                     sources.push((heard.noise, heard.source.raw()));
+                    if blocks.is_full_of(b, heard.family()) {
+                        return Err(refused());
+                    }
                     blocks.write(b, heard, |_| 0);
                 }
             }
@@ -2168,7 +2366,16 @@ impl EarsFile {
             handed,
             announced,
         };
-        let stands = noise < self.next
+        // Nobody lies about its set yet, so what is heard of it is what it is.
+        let kind = match heard.made_by {
+            SoundKind::Gunfire => heard.sounds_like == SoundKind::Gunfire,
+            made_by if heard.strength == Strength::Faint => {
+                made_by.is_a_set() && heard.sounds_like == SoundKind::Voice
+            }
+            made_by => made_by.is_a_set() && heard.sounds_like == made_by,
+        };
+        let stands = kind
+            && noise < self.next
             && heard.patch.holds(heard.source)
             && heard.looked.less(heard.patch).is_empty()
             && first <= last
@@ -2278,6 +2485,9 @@ mod tests {
             of_a_unit: 1,
             of_a_group: 1,
             of_a_seat: 1,
+            voices_of_a_unit: 1,
+            voices_of_a_group: 1,
+            voices_of_a_seat: 1,
             fired_memory: 1,
         };
         let mut tables = EarTables::new(rooms);
@@ -2323,6 +2533,9 @@ mod tests {
             of_a_unit: 1,
             of_a_group: 1,
             of_a_seat: 1,
+            voices_of_a_unit: 1,
+            voices_of_a_group: 1,
+            voices_of_a_seat: 1,
             fired_memory: 1,
         };
         let mut tables = EarTables::new(rooms);
@@ -2382,7 +2595,7 @@ mod tests {
         let rows = [(5, 50), (1, 10), (4, 40), (2, 20), (3, 30)].map(|(n, t)| heard(n, t));
         for turn in 0..rows.len() {
             let mut blocks = HeardBlocks::default();
-            blocks.reserve(2, 3);
+            blocks.reserve(2, (3, 3));
             blocks.reset(1, 7);
             let mut dropped = 0;
             for row in rows.iter().cycle().skip(turn).take(rows.len()) {
@@ -2399,7 +2612,7 @@ mod tests {
     #[test]
     fn a_row_that_stays_makes_the_next_oldest_make_way() {
         let mut blocks = HeardBlocks::default();
-        blocks.reserve(1, 3);
+        blocks.reserve(1, (3, 3));
         blocks.reset(0, 7);
         for (noise, last) in [(1, 10), (2, 20), (3, 30), (4, 40)] {
             blocks.write(0, heard(noise, last), |row| u8::from(row.noise == 1));

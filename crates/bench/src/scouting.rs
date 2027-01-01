@@ -29,7 +29,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use pharmakos_sim::air::{Patch, Square};
-use pharmakos_sim::ears::HeardRow;
+use pharmakos_sim::ears::{HeardRow, SoundKind};
 use pharmakos_sim::encoding::Enc;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::runner::{MatchSettings, Runner};
@@ -66,6 +66,8 @@ pub struct Load {
     pub sentries: usize,
     /// What there is to do.
     pub ground: Ground,
+    /// Whether each seat's room for voices is full too.
+    pub voices: bool,
 }
 
 /// What there is to do for the scouts of a [`Load`].
@@ -91,6 +93,8 @@ pub struct Scouting {
     pub guns: usize,
     /// [`Load::ground`].
     pub ground: Ground,
+    /// [`Load::voices`].
+    pub voices: bool,
     /// The decision ticks timed.
     pub decisions: usize,
     /// The scouts that set out for somewhere, one count for each time.
@@ -271,6 +275,7 @@ pub fn decisions(
         scouts,
         guns,
         ground: load.ground,
+        voices: load.voices,
         decisions: costs.len(),
         legs,
         dearest_ns: cost(0)?,
@@ -423,7 +428,7 @@ fn arranged(root: &Path, seed: u64, load: Load) -> Result<Arranged, Error> {
     }
     let mut save = Snapshot::capture(runner.world())
         .map_err(|error| refused("saving a match of scouts", &error))?;
-    fill_the_ears(&mut save, runner.world(), (seed, &stakes), load.ground)?;
+    fill_the_ears(&mut save, runner.world(), (seed, &stakes), load)?;
     let world = a_world(root, seed)?;
     runner = Runner::new(world).map_err(|error| refused("opening a match of scouts", &error))?;
     runner
@@ -567,9 +572,17 @@ fn fill_the_ears(
     save: &mut Snapshot,
     world: &World,
     (seed, stakes): (u64, &[[i32; 2]]),
-    ground: Ground,
+    load: Load,
 ) -> Result<(), Error> {
-    let room = world.rules().sensing().seat_ear_room.get();
+    let ground = load.ground;
+    let guns = world.rules().sensing().seat_ear_room.get();
+    let voices = if load.voices {
+        world.rules().radio().seat_room.get()
+    } else {
+        0
+    };
+    let room = guns.checked_add(voices);
+    let room = room.ok_or(Error::Overflow("the noises"))?;
     let grid = world.rules().squares();
     let mut draws = Draws::new(seed, NOISE_DRAWS);
     let far = |square: Square| {
@@ -605,6 +618,9 @@ fn fill_the_ears(
                 // LOOKED: all of it.
                 row.10 = row.4;
             }
+            if noise >= guns {
+                (row.2, row.3) = (SoundKind::Scout.id(), SoundKind::Voice.id());
+            }
             rows.push(row);
         }
         save.ears.seats.push((raw, raw, rows));
@@ -637,7 +653,7 @@ pub(crate) fn row_of(noise: u32, source: Square, patch: Patch, last: u32) -> Hea
 #[must_use]
 pub fn scouting_line(of: &Scouting) -> String {
     format!(
-        "{} scouts, {} guns known, {}: looking adds {} to one of {} decision ticks, {} to the \
+        "{} scouts, {} guns known, {}{}: looking adds {} to one of {} decision ticks, {} to the \
          tenth and {} to the mean one, {} at the most of it the hash; {} pops, {} beside \
          the longest walk, and {} rows at the most, {} pops in all; the whole programs phase takes {} at the most, {} legs begun",
         of.scouts,
@@ -647,6 +663,7 @@ pub fn scouting_line(of: &Scouting) -> String {
             Ground::Moving => "and more that move",
             Ground::Spent => "nothing left to go to",
         },
+        if of.voices { ", voices too" } else { "" },
         micros(of.dearest_ns),
         of.decisions,
         micros(of.tenth_ns),

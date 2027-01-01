@@ -18,7 +18,7 @@ use crate::math::fixed::Fx;
 use crate::news::{
     Fallen, Gathered, HAND_MARKED, NO_ACTOR, News, NewsBlocks, NewsKind, NewsTables, NewsWrote,
 };
-use crate::picture::{Holder, NO_KEY};
+use crate::picture::{Holder, Medium, NO_KEY};
 use crate::rules::RulesTable;
 use crate::sight::Target;
 use crate::tables::{BeaconId, NO_CABLE, SeatId, StructureKind, UnitKind};
@@ -39,6 +39,9 @@ pub(super) enum How {
     Marked,
     /// It is a copy of what the seat's picture holds, which its seat was told.
     Copied,
+    /// A voice on the air said it. What its seat is told of a report is the hearing's to
+    /// say ([`crate::voices`]).
+    Radio,
 }
 
 /// The cable a cut is news of, its seat and its two ends, while the table
@@ -186,15 +189,18 @@ impl World {
     /// in doubt, unless the Stake was scanned since; and the seat is told what
     /// it did not know. News of a Stake that has fallen, or of a cut mended
     /// since, is nothing. News of the fall of a raider reaches the Stake of
-    /// `holder` that made it ([`World::hear_of_the_loss`]).
-    pub(super) fn learn(&mut self, holder: Holder, news: News, how: How) {
+    /// `holder` that made it ([`World::hear_of_the_loss`]). What became of it, or `None`
+    /// for what is nothing.
+    pub(super) fn learn(&mut self, holder: Holder, news: News, how: How) -> Option<NewsWrote> {
         let stands = match news.kind {
             NewsKind::HandSeen => self.stake_of(&news).is_some(),
             NewsKind::CableCut => self.is_still_cut(&news),
-            NewsKind::Lost => true,
+            NewsKind::Lost | NewsKind::UnderAttack | NewsKind::TargetGone | NewsKind::Hunted => {
+                true
+            }
         };
         if !stands {
-            return;
+            return None;
         }
         let marks = news.kind == NewsKind::HandSeen && self.marks_for(holder, &news, how);
         let kept = News {
@@ -203,7 +209,11 @@ impl World {
                     news.detail | HAND_MARKED
                 }
                 NewsKind::HandSeen => news.detail & !HAND_MARKED,
-                NewsKind::CableCut | NewsKind::Lost => news.detail,
+                NewsKind::CableCut
+                | NewsKind::Lost
+                | NewsKind::UnderAttack
+                | NewsKind::TargetGone
+                | NewsKind::Hunted => news.detail,
             },
             ..news
         };
@@ -215,7 +225,12 @@ impl World {
                 self.hear_of_the_loss(holder, news.subject);
                 self.tell_news(EventKind::LossReported, holder, news, how, wrote);
             }
+            // Only ever said by radio, and told its seat as the report it was.
+            NewsKind::UnderAttack | NewsKind::TargetGone | NewsKind::Hunted => {
+                self.tell_of_what_was_brought(holder, &news, how, wrote);
+            }
         }
+        Some(wrote)
     }
 
     /// The Attack Stake that goes by `holder`'s picture and takes itself to have the
@@ -249,7 +264,7 @@ impl World {
                 How::Seen => clear || self.held_news(holder, news).is_some_and(marked),
                 How::Marked => true,
                 How::Brought(_) => clear && news.seen > scanned,
-                How::Copied => false,
+                How::Copied | How::Radio => false,
             }
     }
 
@@ -269,7 +284,7 @@ impl World {
         let stake = match how {
             How::Seen => None,
             How::Brought(stake) => stake,
-            How::Marked | How::Copied => return,
+            How::Marked | How::Copied | How::Radio => return,
         };
         if !wrote.is_new() {
             return;
@@ -285,6 +300,34 @@ impl World {
                 .value(NewsLine::of_ticks(news.detail, carried).value())
                 .told_at(stake),
         );
+    }
+
+    /// `holder`'s seat is told of `news`, which one of its machines took by radio out of
+    /// touch, as somebody brings it. What home takes itself is told by the hearing.
+    fn tell_of_what_was_brought(
+        &mut self,
+        holder: Holder,
+        news: &News,
+        how: How,
+        wrote: NewsWrote,
+    ) {
+        let Some(what) = crate::say::What::only_said(news.kind) else {
+            return;
+        };
+        let (Holder::Seat(seat), How::Brought(stake)) = (holder, how) else {
+            return;
+        };
+        if wrote.is_new() {
+            self.emit(
+                self.tick,
+                Emission::of(EventKind::ReportTaken)
+                    .seat(seat)
+                    .subject(AssetId::new(news.subject))
+                    .at(Position::from_array(news.at))
+                    .value(i64::from(what.id()))
+                    .told_at(stake),
+            );
+        }
     }
 
     /// The Stake a hand was seen at, its seat and its row, while it stands.
@@ -312,7 +355,7 @@ impl World {
         {
             let stake_told_at = match how {
                 How::Brought(told_at) => told_at,
-                How::Seen | How::Marked | How::Copied => None,
+                How::Seen | How::Marked | How::Copied | How::Radio => None,
             };
             // E7: rule: news is told on the tick it was seen or later, so its telling is never before it
             let carried = self.tick.raw().saturating_sub(news.seen);
@@ -368,6 +411,7 @@ impl World {
             detail: machine.map_or(0, |machine| u32::from(machine.id())),
             at,
             seen: self.tick.raw(),
+            medium: Medium::Told,
         };
         let mut walk: usize = 0;
         while let Some((sensor, next)) = self.sensor_at_metered(walk, meter) {
@@ -409,6 +453,7 @@ impl World {
             detail: u32::from(kind),
             at,
             seen: self.tick.raw(),
+            medium: Medium::Told,
         };
         if let Some(group @ Holder::Group(_)) = group
             && !in_touch
@@ -469,7 +514,11 @@ impl World {
         };
         news.rewrite(|row| match row.kind {
             NewsKind::CableCut => still(row),
-            NewsKind::HandSeen | NewsKind::Lost => Some(*row),
+            NewsKind::HandSeen
+            | NewsKind::Lost
+            | NewsKind::UnderAttack
+            | NewsKind::TargetGone
+            | NewsKind::Hunted => Some(*row),
         });
         self.pictures.news = news;
     }
@@ -505,6 +554,7 @@ impl World {
                     detail: far.raw(),
                     at: self.standing_point([x, y, 0]),
                     seen: self.tick.raw(),
+                    medium: Medium::Told,
                 };
                 self.see_cut(seat, news, [x, y]);
             }
@@ -596,6 +646,7 @@ impl World {
             detail: AssetId::of_beacon(cable.ends[1]).ok()?.raw(),
             at: [Fx::ZERO; 3],
             seen: 0,
+            medium: Medium::Told,
         };
         self.held_news(holder, &news)
             .map(|held| crate::targeting::column_of(held.at))
@@ -655,6 +706,7 @@ impl World {
             detail: far.raw(),
             at: self.standing_point([x, y, 0]),
             seen: self.tick.raw(),
+            medium: Medium::Told,
         };
         self.learn(holder, news, How::Seen);
         end
@@ -713,7 +765,11 @@ impl World {
         for news in &moved {
             let detail = match news.kind {
                 NewsKind::HandSeen => news.detail & !HAND_MARKED,
-                NewsKind::CableCut | NewsKind::Lost => news.detail,
+                NewsKind::CableCut
+                | NewsKind::Lost
+                | NewsKind::UnderAttack
+                | NewsKind::TargetGone
+                | NewsKind::Hunted => news.detail,
             };
             self.write_news(Holder::Unit(row), News { detail, ..*news }, true);
         }

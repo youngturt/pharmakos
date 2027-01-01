@@ -613,6 +613,10 @@ pub struct Scope {
     licences: Vec<Licence>,
     sphere_radii: Vec<(String, NonZeroU32)>,
     spires: Vec<String>,
+    /// The seat's own Stakes that are on the air, ascending (M8's `voice2a`).
+    on_the_air: Vec<String>,
+    /// Whether a finished Radio Mast of the seat's stands.
+    has_a_mast: bool,
     holdfast: Vec<(String, StakeHoldfast)>,
     enters_at_once: bool,
     cables: Vec<KnownCable>,
@@ -670,6 +674,8 @@ impl Scope {
             licences: Vec::new(),
             sphere_radii: Vec::new(),
             spires: Vec::new(),
+            on_the_air: Vec::new(),
+            has_a_mast: false,
             holdfast: Vec::new(),
             enters_at_once: false,
             cables: Vec::new(),
@@ -1294,6 +1300,42 @@ impl Scope {
             .is_ok()
     }
 
+    /// Record that the seat's own Stake `beacon_id` is on the air. A second call for one
+    /// Stake changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_sphere_radius`].
+    pub fn set_on_the_air(&mut self, beacon_id: &str) -> Result<(), ScopeError> {
+        self.own(beacon_id)?;
+        if let Err(index) = self
+            .on_the_air
+            .binary_search_by(|held| held.as_str().cmp(beacon_id))
+        {
+            self.on_the_air.insert(index, beacon_id.to_owned());
+        }
+        Ok(())
+    }
+
+    /// Whether the seat's Stake `beacon_id` is on the air.
+    #[must_use]
+    pub fn is_on_the_air(&self, beacon_id: &str) -> bool {
+        self.on_the_air
+            .binary_search_by(|held| held.as_str().cmp(beacon_id))
+            .is_ok()
+    }
+
+    /// Record whether a finished Radio Mast of the seat's stands.
+    pub const fn set_has_a_mast(&mut self, has: bool) {
+        self.has_a_mast = has;
+    }
+
+    /// Whether one does.
+    #[must_use]
+    pub const fn has_a_mast(&self) -> bool {
+        self.has_a_mast
+    }
+
     /// Every beacon a Spire stands at, in ascending id order.
     #[must_use]
     pub fn spires(&self) -> &[String] {
@@ -1587,7 +1629,7 @@ impl Scope {
                 });
             }
         }
-        for beacon_id in &self.spires {
+        for beacon_id in self.spires.iter().chain(&self.on_the_air) {
             self.own(beacon_id)?;
         }
         for (beacon_id, _) in &self.holdfast {
@@ -1729,6 +1771,14 @@ impl Scope {
         for beacon_id in &self.spires {
             encode_str(enc, "a Spire's beacon id", beacon_id)?;
         }
+        enc.len(length(
+            "the view's Stakes on the air",
+            self.on_the_air.len(),
+        )?);
+        for beacon_id in &self.on_the_air {
+            encode_str(enc, "a Stake on the air's id", beacon_id)?;
+        }
+        enc.bool(self.has_a_mast);
         self.encode_holdfast(enc)
     }
 

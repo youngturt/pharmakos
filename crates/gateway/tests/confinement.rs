@@ -2580,6 +2580,7 @@ fn no_allow_defeats_a_determinism_lint() {
         allows(&surface),
         vec![
             String::from("clippy::struct_field_names"),
+            String::from("clippy::too_many_lines"),
             String::from("clippy::unused_self"),
         ],
         "if this list is empty the test above passes vacuously"

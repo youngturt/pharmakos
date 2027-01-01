@@ -163,6 +163,18 @@ impl Share {
         }
     }
 
+    /// A share of `left`, so that a test can spend it on a small scene.
+    #[cfg(test)]
+    pub(crate) const fn holding(left: u32) -> Share {
+        Share { left }
+    }
+
+    /// What is left.
+    #[cfg(test)]
+    pub(crate) const fn left(self) -> u32 {
+        self.left
+    }
+
     /// One part in `parts` of what is left.
     #[must_use]
     pub const fn part(self, parts: NonZeroU32) -> Share {
@@ -274,6 +286,15 @@ pub struct Waiting {
     pub square: Square,
     /// Its exact place.
     pub place: [Fx; 3],
+}
+
+/// The square a seat's sets are gone round from on a beat, drawn from `rng`, the seat's own
+/// stream of it.
+#[must_use]
+pub fn starting_square(mut rng: crate::math::random::StreamRng) -> Square {
+    // All 256 values are squares, so the low byte of a draw is a fair one.
+    let [low, ..] = rng.next_u64().to_le_bytes();
+    Square::from_raw(low)
 }
 
 /// Whether a set goes before those that are not held over: it was waiting when the
