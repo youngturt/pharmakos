@@ -102,6 +102,8 @@ impl World {
     /// tick's. A unit found fallen is told if it fell in touch, and its row
     /// goes; out of touch, its row stays, lost. A Stake found fallen out of
     /// touch keeps its last report ([`World::fallen_stakes`]).
+    ///
+    /// The last touches are kept with them ([`World::keep_last_touches`]).
     pub(super) fn keep_reports(&mut self) {
         let now = self.tick.raw();
         let mut reports = core::mem::take(&mut self.last_reports);
@@ -146,6 +148,7 @@ impl World {
                 *at = now;
             }
         }
+        self.keep_last_touches();
     }
 
     /// A Push opens on `tick`: the Lull before it told every seat all its own
