@@ -710,6 +710,39 @@ impl Air {
             .expect("the order is filed");
     }
 
+    /// The cable across the strip `across` voxels from the post is dug away as the next tick
+    /// runs: each voxel of it and what it was.
+    fn cut_the_cable(&mut self, across: i32) -> Vec<([i32; 3], Material)> {
+        let [x, y] = self.off(across, 0);
+        let places = (x - 1..=x + 1)
+            .flat_map(|x| (y - 9..=y + 9).flat_map(move |y| (0..64).map(move |z| [x, y, z])));
+        let cable: Vec<_> = places
+            .filter_map(|at| Some((at, self.world().voxels().get(at)?)))
+            .filter(|(_, held)| held.cable_of().is_some())
+            .collect();
+        assert!(!cable.is_empty(), "the cable runs there");
+        for (at, _) in &cable {
+            self.set_voxel(*at, Material::AIR);
+        }
+        cable
+    }
+
+    fn set_voxel(&mut self, at: [i32; 3], material: Material) {
+        let edit = VoxelEdit::Set {
+            at,
+            material,
+            by: None,
+        };
+        let world = self.runner.world_mut();
+        world.request_voxel_edit(edit).expect("filed");
+    }
+
+    /// How many events of `kind` we were told since the last clearing.
+    fn told_of(&self, kind: EventKind) -> usize {
+        let ours = |event: &&Event| event.seat == Some(OURS) && event.kind == kind;
+        self.events.iter().filter(ours).count()
+    }
+
     fn save(&self) -> Snapshot {
         Snapshot::capture(self.world()).expect("between ticks")
     }
@@ -922,24 +955,7 @@ fn a_cut_cable_is_told_by_radio() {
     (air.held[0].1, air.held[1].1) = (air.off(24, 0), air.off(47, 0));
     air.next_beat();
     air.events.clear();
-    let [x, y] = air.off(54, 0);
-    let cable: Vec<[i32; 3]> = (x - 1..=x + 1)
-        .flat_map(|x| (y - 9..=y + 9).flat_map(move |y| (0..64).map(move |z| [x, y, z])))
-        .filter(|at| {
-            let held = air.world().voxels().get(*at);
-            held.is_some_and(|held| held.cable_of().is_some())
-        })
-        .collect();
-    assert!(!cable.is_empty(), "the cable runs there");
-    for at in cable {
-        let edit = VoxelEdit::Set {
-            at,
-            material: Material::AIR,
-            by: None,
-        };
-        let world = air.runner.world_mut();
-        world.request_voxel_edit(edit).expect("filed");
-    }
+    air.cut_the_cable(54);
     air.play(40);
     let calls = air.calls(OURS);
     let seen = air.world().unit_news(air.out);
@@ -955,6 +971,229 @@ fn a_cut_cable_is_told_by_radio() {
     assert_eq!(told(EventKind::ReportTaken), 1);
     assert_eq!(told(EventKind::OwnCallKnown), 1);
     assert_eq!(told(EventKind::CutFound), 0);
+}
+
+/// Home reads a call of a Stake of its own whose page it never had word of, and has word of
+/// it from then on: what is said on that beat of it again is heard and not read.
+#[test]
+fn home_reads_a_call_on_a_page_it_had_no_word_of() {
+    let mut air = Air::telling(Says::SILENT);
+    let home = air.off(0, 0);
+    // The one at 30 stands at home still, and hears for it.
+    air.held[1].1 = home;
+    let (core, post) = (core_of(air.world(), OURS), air.post);
+    assert!(air.runner.world_mut().lay_cable_directly(OURS, core, post));
+    let says = Says {
+        stake: at_once(&[What::UnderAttack]),
+        units: at_once(&[What::UnderAttack]),
+    };
+    let other = another(&mut air, 20, says);
+    // In the reach of its own alone, and then past it.
+    let at = air.off(40, 0);
+    let scout = air.unit(OURS, other, UnitKind::Scout, at);
+    air.held.push((scout, at));
+    air.play(12);
+    air.held.last_mut().unwrap().1 = air.off(53, 0);
+    air.next_beat();
+    air.play(10);
+    let word = |air: &Air| {
+        let row = air.world().beacons().row_of(air.post).unwrap().index();
+        air.world().on_the_air().word(row, other)
+    };
+    assert_eq!(word(&air), None, "home was told of no page");
+    air.hit(DamageTarget::Beacon(other), 1);
+    air.play(14);
+    assert_eq!(air.calls(OURS).len(), 1);
+    assert_eq!(air.told_of(EventKind::ReportTaken), 1);
+    let beat = Beat::at(air.world().tick(), rules().radio().beat).on(PageLength::Sixteen);
+    assert!(word(&air).expect("it knows the page now").used.holds(beat));
+    // The same page and the same beat, by another set.
+    air.hit(DamageTarget::Unit(scout), 1);
+    air.play(14);
+    assert_eq!(air.calls(OURS).len(), 2);
+    assert_eq!(air.told_of(EventKind::ReportTaken), 1);
+    // And it can be saved and loaded.
+    assert_eq!(air.save().restore_into(&mut world_of(600_000)), Ok(()));
+}
+
+/// A unit in the field reads a call on the page of another Stake of its side's as well, and
+/// keeps its own.
+#[test]
+fn a_unit_reads_another_stakes_call_in_the_field() {
+    let mut air = Air::telling(Says::SILENT);
+    let units = Says {
+        stake: SayList::SILENT,
+        units: at_once(&[What::UnderAttack]),
+    };
+    let other = another(&mut air, 88, units);
+    let at = air.off(88, 0);
+    let speaker = air.unit(OURS, other, UnitKind::Scout, at);
+    air.held.push((speaker, at));
+    air.play(8);
+    // Past the reach of either Stake, and near the other's unit.
+    air.held.last_mut().unwrap().1 = air.off(54, 0);
+    let out = air.out;
+    let copy = |air: &Air| {
+        let row = air.world().units().row_of(out).unwrap().index();
+        air.world().on_the_air().copy(row)
+    };
+    let before = copy(&air);
+    assert_eq!(before.expect("a page").stake, air.post);
+    air.next_beat();
+    air.hit(DamageTarget::Unit(speaker), 1);
+    air.play(14);
+    assert_eq!(air.calls(OURS).len(), 1);
+    let news = air.world().unit_news(out);
+    assert!(news.iter().any(|news| news.kind == NewsKind::UnderAttack));
+    assert_eq!(copy(&air), before);
+}
+
+/// The cut that parts a Stake from home is seen on the tick it was last in touch, and is
+/// told, once.
+#[test]
+fn the_cut_that_parts_a_stake_is_told() {
+    let mut air = Air::telling(Says::SILENT);
+    let other = another(&mut air, 62, by_the_stake(&[What::CableCut]));
+    let (post, core) = (air.post, core_of(air.world(), OURS));
+    for (one, far) in [(core, post), (post, other)] {
+        assert!(air.runner.world_mut().lay_cable_directly(OURS, one, far));
+    }
+    air.next_beat();
+    air.play(3);
+    assert_eq!(air.calls(OURS), [], "in touch");
+    air.cut_the_cable(52);
+    air.play(700);
+    let who: Vec<u32> = air.calls(OURS).iter().map(|call| call.1).collect();
+    assert_eq!(who, [AssetId::of_beacon(other).unwrap().raw()]);
+}
+
+/// A hit that lands on the tick of a call, or any tick after it, is in none yet: it waits
+/// for the next beat, however long that is, and is told with the tick it landed on.
+#[test]
+fn a_hit_after_a_call_is_told_on_the_next_beat() {
+    for after in [0, 1, 40] {
+        let mut air = Air::new(&[What::UnderAttack]);
+        air.next_beat();
+        let out = air.out;
+        air.hit(DamageTarget::Unit(out), 1);
+        air.play(1);
+        assert_eq!(air.calls(OURS), []);
+        if after == 0 {
+            air.hit(DamageTarget::Unit(out), 1);
+        }
+        air.play(1);
+        assert_eq!(air.calls(OURS).len(), 1);
+        if after > 0 {
+            air.play(after - 1);
+            air.hit(DamageTarget::Unit(out), 1);
+            air.play(1);
+        }
+        let landed = air.now();
+        air.play(BEAT_TICKS - air.now() % BEAT_TICKS - 1);
+        assert_eq!(air.calls(OURS).len(), 1, "the beat is used");
+        air.play(30);
+        let calls = air.calls(OURS);
+        assert_eq!(calls.len(), 2, "{after}");
+        assert!(calls[1].0 > landed + 200);
+        let news = air.world().beacon_news(air.post);
+        let hit = news.iter().find(|news| news.kind == NewsKind::UnderAttack);
+        assert_eq!(hit.expect("told").seen, landed, "{after}");
+        air.next_beat();
+        air.play(40);
+        assert_eq!(air.calls(OURS), calls, "and never again");
+    }
+}
+
+/// An enemy seen on the very tick a unit leaves its Stake, and never again, is told.
+#[test]
+fn what_is_seen_as_it_leaves_is_told() {
+    let mut told = 0;
+    for phase in 0..10 {
+        let mut air = Air::new(&[What::EnemyNear]);
+        let home = air.off(0, 0);
+        air.held[1].1 = home;
+        air.next_beat();
+        air.play(8 + phase);
+        // It stands out there, and an enemy by it, for one decision tick and no more.
+        air.held[1].1 = air.off(OUT, 0);
+        let [x, y] = air.off(62, 0);
+        let core = core_of(air.world(), THEIRS);
+        let enemy = air.unit(THEIRS, core, UnitKind::Scout, [x, y]);
+        air.held.push((enemy, [x, y]));
+        air.play(1);
+        let out = air.world().unit_stands_at(air.out).is_none();
+        let asset = AssetId::of_unit(enemy).unwrap().raw();
+        let saw = air.world().unit_knows(air.out, asset).is_some();
+        let far = column(air.world(), core);
+        air.held.last_mut().unwrap().1 = far;
+        air.play(40);
+        let calls = air.calls(OURS).len();
+        assert_eq!(calls, usize::from(out && saw), "{phase}");
+        told += calls;
+    }
+    assert!(told > 0, "one phase of them is a decision tick");
+}
+
+/// A cut that a machine took by radio and carries home is a report there, and no cut that
+/// one of ours found.
+#[test]
+fn a_cut_heard_by_radio_comes_home_as_a_report() {
+    let mut air = Air::telling(Says {
+        stake: SayList::SILENT,
+        units: at_once(&[What::CableCut]),
+    });
+    let other = another(&mut air, 90, Says::SILENT);
+    let post = air.post;
+    assert!(air.runner.world_mut().lay_cable_directly(OURS, post, other));
+    (air.held[0].1, air.held[1].1) = (air.off(24, 0), air.off(47, 0));
+    air.next_beat();
+    air.cut_the_cable(54);
+    air.play(30);
+    assert_eq!(air.calls(OURS).len(), 1);
+    let near = air.near;
+    let cut = air.world().unit_news(near);
+    let cut = cut.iter().find(|news| news.kind == NewsKind::CableCut);
+    assert_eq!(cut.expect("it heard").medium, Medium::Radio);
+    air.events.clear();
+    air.held[0].1 = column(air.world(), core_of(air.world(), OURS));
+    air.play(24);
+    assert_eq!(air.told_of(EventKind::CutFound), 0);
+    assert_eq!(air.told_of(EventKind::ReportTaken), 1);
+}
+
+/// Home is told of no report that tells it nothing: a cut mended while the call of it was
+/// on the air.
+#[test]
+fn a_report_of_a_cut_mended_since_is_none() {
+    let mut mended_first = 0;
+    for phase in 0..10 {
+        let mut air = Air::telling(Says {
+            stake: SayList::SILENT,
+            units: at_once(&[What::CableCut]),
+        });
+        let other = another(&mut air, 90, Says::SILENT);
+        let (post, core) = (air.post, core_of(air.world(), OURS));
+        for (one, far) in [(core, post), (post, other)] {
+            assert!(air.runner.world_mut().lay_cable_directly(OURS, one, far));
+        }
+        (air.held[0].1, air.held[1].1) = (air.off(24, 0), air.off(47, 0));
+        air.next_beat();
+        air.play(phase);
+        air.events.clear();
+        let cable = air.cut_the_cable(54);
+        air.till_a_call();
+        for (at, held) in cable {
+            air.set_voxel(at, held);
+        }
+        // What is heard on the tick the ground is filled is heard before that.
+        air.play(1);
+        let heard = air.told_of(EventKind::ReportTaken);
+        air.play(40);
+        assert_eq!(air.told_of(EventKind::OwnCallKnown), 1, "it was read");
+        assert_eq!(air.told_of(EventKind::ReportTaken), heard, "{phase}");
+        mended_first += usize::from(heard == 0);
+    }
+    assert!(mended_first > 0);
 }
 
 /// A scout that sees our commander within an armed enemy's reach says so, and not where the
@@ -1110,11 +1349,10 @@ fn a_used_beat_waits_for_the_next_fresh_one() {
     assert_eq!(air.calls(OURS), []);
     air.next_beat();
     let turn = air.now();
-    air.hit(DamageTarget::Unit(out), 1);
     air.play(3);
     let calls = air.calls(OURS);
-    assert_eq!(calls.len(), 1);
-    assert!(calls[0].0 > turn);
+    assert_eq!(calls.len(), 1, "the hit waited");
+    assert!((turn..turn + 3).contains(&calls[0].0));
 }
 
 /// With no beat left a set is mute, and keyed again it speaks.

@@ -220,6 +220,10 @@ impl World {
         let wrote = self.write_news(holder, kept, how == How::Copied);
         match news.kind {
             NewsKind::HandSeen => self.learn_hand(holder, news, how, wrote),
+            // By radio it is a report, whoever brings it.
+            NewsKind::CableCut if news.medium == Medium::Radio => {
+                self.tell_of_what_was_brought(holder, &news, how, wrote);
+            }
             NewsKind::CableCut => self.tell_news(EventKind::CutFound, holder, news, how, wrote),
             NewsKind::Lost => {
                 self.hear_of_the_loss(holder, news.subject);
@@ -311,7 +315,7 @@ impl World {
         how: How,
         wrote: NewsWrote,
     ) {
-        let Some(what) = crate::say::What::only_said(news.kind) else {
+        let Some(what) = crate::say::What::by_radio(news.kind) else {
             return;
         };
         let (Holder::Seat(seat), How::Brought(stake)) = (holder, how) else {

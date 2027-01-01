@@ -23,7 +23,7 @@ use crate::math::index::count;
 use crate::math::quantity::Tick;
 use crate::math::random::{Stream, StreamRng};
 use crate::news::{NO_ACTOR, NewsKind};
-use crate::on_the_air::Spoken;
+use crate::on_the_air::{Beats, PageCopy, Spoken};
 use crate::picture::{Holder, Look, Medium};
 use crate::reserved::Reserved;
 use crate::say::{SayList, What, When};
@@ -51,10 +51,39 @@ struct Teller {
     seat: SeatId,
     /// Whom it knows what it knows with.
     holder: Holder,
-    /// What came to it up to this tick is old: it spoke since, was in touch with home, or
-    /// left a Stake that knew it.
-    told: u32,
+    /// When it, or a Stake of the group it speaks for, last spoke.
+    spoke: Option<u32>,
+    /// When it was last in touch with home.
+    touch: u32,
+    /// When it last left a Stake, which knew what it did: 0 for a Stake.
+    parted: u32,
     list: SayList,
+}
+
+/// What is old to a teller goes by where in a tick the thing was written. A tick goes:
+/// drones look along their cables, units leave and come to Stakes, looks are taken, **the
+/// sets speak**, hits land, **the touch of whoever is in touch is kept**, the groups are
+/// formed anew, and cuts are seen.
+impl Teller {
+    /// Whether something written on `seen` before the sets spoke, a look taken or a target
+    /// seen gone, is untold.
+    fn is_new_before_speaking(&self, seen: u32) -> bool {
+        self.spoke.is_none_or(|spoke| seen > spoke) && seen > self.touch && seen >= self.parted
+    }
+
+    /// Whether a hit that landed on `seen`, after the sets spoke, is: one that lands on the
+    /// tick of a call was not in it.
+    fn is_new_hit(&self, seen: u32) -> bool {
+        self.spoke.is_none_or(|spoke| seen >= spoke) && seen > self.touch && seen >= self.parted
+    }
+
+    /// Whether a cut seen on `seen` is, as of `now`. The cut that parts a Stake from home is
+    /// seen on the tick of its last touch and after it. A drone finds one before the sets
+    /// speak, so none is said on its own tick: it would be said twice.
+    fn is_new_cut(&self, seen: u32, now: u32) -> bool {
+        let since = self.spoke.max(Some(self.touch)).max(Some(self.parted));
+        Some(seen) >= since && seen < now
+    }
 }
 
 fn rows(held: u32) -> core::ops::Range<usize> {
@@ -187,7 +216,9 @@ impl World {
             set: SetRow::Stake(row),
             seat,
             holder,
-            told: spoke.map_or(touch, |spoke| spoke.max(touch)).raw(),
+            spoke: spoke.map(Tick::raw),
+            touch: touch.raw(),
+            parted: 0,
             list: self.beacons.says().get(row)?.stake,
         })
     }
@@ -203,16 +234,13 @@ impl World {
             return None;
         }
         let spoke = self.on_the_air.calls_of_unit(row);
-        let touch = self.on_the_air.touch_of_unit(row)?;
-        let parted = self.voices.parted.get(row).copied()?;
-        let told = spoke
-            .map_or(touch, |calls| calls.last.tick.max(touch))
-            .raw();
         Some(Teller {
             set: SetRow::Unit(row),
             seat,
             holder,
-            told: told.max(parted),
+            spoke: spoke.map(|calls| calls.last.tick.raw()),
+            touch: self.on_the_air.touch_of_unit(row)?.raw(),
+            parted: self.voices.parted.get(row).copied()?,
             list: self.say_of_unit(row)?,
         })
     }
@@ -482,7 +510,7 @@ impl World {
                 let news = self.news_of(teller.holder).iter();
                 news.filter(|news| {
                     news.kind == NewsKind::CableCut
-                        && news.seen > teller.told
+                        && teller.is_new_cut(news.seen, self.tick.raw())
                         && news.medium == Medium::Told
                 })
                 .any(|news| each(Item::of_news(what, news)))
@@ -492,23 +520,21 @@ impl World {
         }
     }
 
-    /// Whether `look` is of an enemy, taken by the holder's own machines since `teller`
-    /// last told: one brought is told later than it was seen.
+    /// Whether `look` is of an enemy, taken by the holder's own machines, and untold: one
+    /// brought is told later than it was seen.
     fn is_its_own_new_look(teller: &Teller, look: &Look) -> bool {
-        look.seen > teller.told
+        teller.is_new_before_speaking(look.seen)
             && look.told == look.seen
             && !look.is_by_radio()
             && crate::defend::enemy(teller.seat, look.owner)
     }
 
-    /// The hits on `teller`, or on any Stake of the group it speaks for.
+    /// The untold hits on `teller`, or on any Stake of the group it speaks for, each by its
+    /// last: however long ago, since a set waits for its beat.
     fn each_hit(&self, teller: &Teller, each: &mut dyn FnMut(Item) -> bool) -> bool {
-        let now = self.tick.raw();
-        let window = self.rules.combat().under_attack_window_ms;
         let hit = |arms: Option<&crate::tables::Arms>| {
             let at = arms?.attacked_at;
-            let since = crate::math::quantity::Ms::from_ticks(now.saturating_sub(at));
-            (at != NEVER_ATTACKED && at > teller.told && since <= window).then_some(at)
+            (at != NEVER_ATTACKED && teller.is_new_hit(at)).then_some(at)
         };
         let item = |subject: AssetId, at: [Fx; 3], seen: u32| Item {
             what: What::UnderAttack,
@@ -557,7 +583,8 @@ impl World {
         };
         let of = |gone: Option<&Option<Gone>>| {
             let gone = gone.and_then(Option::as_ref);
-            gone.filter(|gone| gone.told > teller.told).map(item)
+            gone.filter(|gone| teller.is_new_before_speaking(gone.told))
+                .map(item)
         };
         match teller.set {
             SetRow::Unit(row) => of(self.voices.unit_gone.get(row)).is_some_and(each),
@@ -954,6 +981,10 @@ impl World {
     /// Where `voice` is heard well enough, says it is of the reader's side and was made on
     /// a beat the reader takes for unused, it is read: everything it tells is told to
     /// `holder`, unconfirmed, and `true`.
+    ///
+    /// A reader with no word of the page, or of another press of it, takes every beat for
+    /// unused (`sensing.md`, section 3.7). A Stake then knows that page from the voice, with
+    /// this beat used; a unit in the field keeps its own Stake's page and no other.
     fn takes_the_report(
         &mut self,
         (seat, who, holder): (SeatId, SetRow, Holder),
@@ -978,26 +1009,32 @@ impl World {
             }
             (None, SetRow::Stake(_)) => None,
         };
-        let Some(word) = word else {
-            return false;
-        };
+        let word = word.filter(|word| word.press == press);
         let beat = Beat::at(Tick::new(voice.tick), self.rules.radio().beat).on(length);
-        if word.press == press {
-            if word.used.holds(beat) {
-                return false;
-            }
-            let learnt = word.with(beat);
-            match (reader, who) {
-                (Some(_), _) => {
-                    for row in rows(self.beacons.len()) {
-                        if self.holder_of_beacon_row(row) == Some(holder) {
-                            self.on_the_air.learn(row, learnt);
-                        }
+        if word.is_some_and(|word| word.used.holds(beat)) {
+            return false;
+        }
+        match (reader, who) {
+            (Some(_), _) => {
+                let learnt = PageCopy {
+                    stake,
+                    press,
+                    length,
+                    used: Beats::NONE,
+                }
+                .with(beat);
+                for row in rows(self.beacons.len()) {
+                    if self.holder_of_beacon_row(row) == Some(holder) {
+                        self.on_the_air.learn(row, learnt);
                     }
                 }
-                (None, SetRow::Unit(row)) => self.on_the_air.set_copy(row, Some(learnt)),
-                (None, SetRow::Stake(_)) => {}
             }
+            (None, SetRow::Unit(row)) => {
+                if let Some(word) = word {
+                    self.on_the_air.set_copy(row, Some(word.with(beat)));
+                }
+            }
+            (None, SetRow::Stake(_)) => {}
         }
         let now = self.tick.raw();
         for item in voice.items.iter() {
@@ -1005,10 +1042,11 @@ impl World {
             if let Some(look) = item.look(now) {
                 self.tell(holder, look);
             }
-            if let Some(news) = item.news() {
-                self.learn(holder, news, super::news::How::Radio);
-            }
-            if holder == Holder::Seat(seat) {
+            // A cut mended since it was said is no news.
+            let stands = item
+                .news()
+                .is_none_or(|news| self.learn(holder, news, super::news::How::Radio).is_some());
+            if stands && holder == Holder::Seat(seat) {
                 self.tell_of_a_report(seat, item);
             }
         }

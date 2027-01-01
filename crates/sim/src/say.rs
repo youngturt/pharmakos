@@ -64,14 +64,15 @@ impl What {
         What::ALL.into_iter().find(|what| what.id() == id)
     }
 
-    /// What a set says by news of `kind`, where nothing but a voice ever tells it.
-    pub(crate) const fn only_said(kind: crate::news::NewsKind) -> Option<What> {
+    /// What a set says by news of `kind`, where it says such news.
+    pub(crate) const fn by_radio(kind: crate::news::NewsKind) -> Option<What> {
         use crate::news::NewsKind;
         match kind {
             NewsKind::UnderAttack => Some(What::UnderAttack),
             NewsKind::TargetGone => Some(What::TargetGone),
             NewsKind::Hunted => Some(What::CommanderHunted),
-            NewsKind::HandSeen | NewsKind::CableCut | NewsKind::Lost => None,
+            NewsKind::CableCut => Some(What::CableCut),
+            NewsKind::HandSeen | NewsKind::Lost => None,
         }
     }
 
