@@ -28,7 +28,7 @@
 //! | [`Kind::Commit`] | [`Shape::BuildTargets`] at the committed budget at each seat's own core, on the spread layout (below) | those that committed a row and started no step |
 //! | [`Kind::Toward`] | [`Shape::Toward`] at [`TOWARD_STEPS`]: stepping stones, on the spread layout | those that started a step and placed no beacon |
 //! | [`Kind::Deploy`] | the same match | those that placed a beacon and started no step |
-//! | [`Kind::Heard`] | [`Shape::HeardHolds`] at the committed budget, on the gate's whole layout, whose guns fire: `heard_near` leaves, each reading every row the commander's picture heard | every one |
+//! | [`Kind::Heard`] | [`Shape::HeardHolds`] at the committed budget, each seat's ears full ([`fill_the_ears`]): `heard_near` leaves, each asking after every row the commander's picture heard, and false only by the last square of each | every one |
 //!
 //! The **spread layout** is the gate's layout's beacons under the G3′
 //! variant, with none of their units (so nothing on it moves, fights or
@@ -88,9 +88,12 @@
 use std::path::Path;
 use std::time::Instant;
 
+use pharmakos_gateway::host::Host;
+use pharmakos_sim::air::{Patch, Square};
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::runner::Layout;
 use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::tables::UnitKind;
 use pharmakos_sim::world::{PHASE_ORDER, Phase, World};
 
@@ -100,7 +103,8 @@ use crate::g3::layout::{self, MOST_BEACONS_PER_SEAT, Quarters};
 use crate::g3::segment::{self, TickMarks};
 use crate::heap::HeapCounter;
 use crate::hosted::{self, Opened, Opening};
-use crate::shapes::Shape;
+use crate::scouting::row_of;
+use crate::shapes::{HEARD_RADIUS_VOXELS, Shape};
 
 /// How long each kind's match is played: two minutes, 480 decision ticks at
 /// the committed 250 ms cadence, long enough for a commander to walk to its
@@ -309,8 +313,9 @@ pub(crate) enum Ground {
     /// The gate layout's beacons with none of their units, each seat's cut to
     /// leave room for its stepping stones.
     Spread,
-    /// The gate layout whole, units and all, so that guns fire.
-    Whole,
+    /// Nothing, and every seat has heard as many noises as it has room for
+    /// ([`fill_the_ears`]).
+    Loud,
 }
 
 /// What one match is: who seals what, at which size, under which table, on
@@ -374,8 +379,7 @@ impl Spec {
             },
             Kind::Threat => at_budget(Shape::ThreatHolds),
             Kind::Heard => Spec {
-                table: Table::Variant,
-                ground: Ground::Whole,
+                ground: Ground::Loud,
                 ..at_budget(Shape::HeardHolds)
             },
             Kind::Commit => Spec {
@@ -472,8 +476,7 @@ impl Tables {
 /// The ground's layout on `world`, or `None` for bare ground.
 pub(crate) fn layout_of(world: &World, ground: Ground) -> Result<Option<Layout>, Error> {
     let full = match ground {
-        Ground::Bare => return Ok(None),
-        Ground::Whole => return layout::layout_at(world, Quarters::FULL).map(Some),
+        Ground::Bare | Ground::Loud => return Ok(None),
         Ground::Mine | Ground::Spread => layout::layout_at(world, Quarters::FULL)?,
     };
     let beacons: Vec<_> = match ground {
@@ -482,7 +485,7 @@ pub(crate) fn layout_of(world: &World, ground: Ground) -> Result<Option<Layout>,
             .into_iter()
             .filter(|beacon| beacon.mandate == MandateKind::Mine)
             .collect(),
-        Ground::Spread | Ground::Bare | Ground::Whole => {
+        Ground::Spread | Ground::Bare | Ground::Loud => {
             // A seat's share holds its core and its laid-out beacons; the
             // stones need room of their own.
             let keep = MOST_BEACONS_PER_SEAT
@@ -516,6 +519,53 @@ pub(crate) fn layout_of(world: &World, ground: Ground) -> Result<Option<Layout>,
         )));
     }
     Ok(Some(Layout { beacons }))
+}
+
+/// How far inside or outside a leaf's radius round its seat's core a square of a
+/// [`Ground::Loud`] patch lies at the least: further than a commander stands off its core.
+const CLEAR_VOXELS: i32 = 16;
+
+/// Every seat of `host`, which has just been opened, has heard as many noises as it has
+/// room for, each from every square well within [`HEARD_RADIUS_VOXELS`] of its core and
+/// from one well outside. That one has the highest number, so a reading that goes square
+/// by square asks after all the others of a row first. The seats heard the same noises:
+/// a save of a match's first tick can have given out no more numbers than that.
+///
+/// They are written into a save, as [`crate::scouting`]'s are, and the host takes it up:
+/// no gun is fired for them, so nobody falls. A sound is kept for longer
+/// (`sensing.ear_memory_ms`) than [`KIND_SEGMENT_MS`], so every decision finds them all.
+fn fill_the_ears(host: &mut Host, rules: &RulesTable) -> Result<(), Error> {
+    let of_a_save = |error: &dyn std::fmt::Display| Error::Layout(format!("full ears: {error}"));
+    let mut save = Snapshot::capture(host.world()).map_err(|error| of_a_save(&error))?;
+    let grid = rules.squares();
+    let mut patches: Vec<(u32, Patch)> = Vec::new();
+    for seat in hosted::seat_ids(BENCH_SEATS)? {
+        let [cx, cy, _] = hosted::seat_core(host.world(), seat, rules)?.at;
+        let off = |square: &Square| {
+            let (x, y) = grid.middle(*square);
+            (x - cx).pow(2) + (y - cy).pow(2)
+        };
+        let [near, far] = [-CLEAR_VOXELS, CLEAR_VOXELS].map(|by| (HEARD_RADIUS_VOXELS + by).pow(2));
+        let last = Square::all().filter(|square| off(square) > far).last();
+        let last = last.ok_or_else(|| Error::Layout("a core near everything".to_owned()))?;
+        let patch = Square::all()
+            .filter(|square| square.raw() < last.raw() && off(square) <= near)
+            .fold(Patch::only(last), |all, one| all.joined(Patch::only(one)));
+        patches.push((u32::from(seat.raw()), patch));
+    }
+    let all = |both: Patch, (_, one): &(u32, Patch)| both.crossed(*one);
+    let of_all = patches.iter().fold(Patch::from_words([u64::MAX; 4]), all);
+    let source = of_all.middle();
+    let source = source.ok_or_else(|| Error::Layout("no square every seat hears".to_owned()))?;
+    save.ears.next = rules.sensing().seat_ear_room.get();
+    for (seat, patch) in patches {
+        let rows = (0..save.ears.next).map(|noise| row_of(noise, source, patch, save.tick));
+        let rows = rows.collect();
+        save.ears.seats.push((seat, seat, rows));
+    }
+    let bytes = save.to_bytes().map_err(|error| of_a_save(&error))?;
+    host.resume(&bytes)
+        .map_err(|error| Error::gateway("taking up full ears", &error))
 }
 
 /// The `Decision` phase's time in one timed tick.
@@ -622,7 +672,10 @@ fn run_once(
         rules,
         playbook: &playbook,
     };
-    let host = hosted::open_host(&opening)?;
+    let mut host = hosted::open_host(&opening)?;
+    if spec.ground == Ground::Loud {
+        fill_the_ears(&mut host, rules)?;
+    }
     // A shape whose interface step visits the core and whose anchors stand
     // round it is laid at each seat's own core: the same name, `b_00`, in
     // each seat's view, and a different place on the map.

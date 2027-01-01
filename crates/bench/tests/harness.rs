@@ -750,6 +750,22 @@ fn the_decision_kinds_read_their_own_ticks() {
         "a stepping stone's resolve is counted: {toward:?}"
     );
     // Its leaves read what was heard: more than the bare conditions of the same size.
+    // It plays as long as the alarm does, and every decision finds the ears as full.
+    let whole = KindPlan {
+        segment_ms: kinds::KIND_SEGMENT_MS,
+        ..plan
+    };
+    for seed in [BENCH_SEED, pharmakos_sim::DETERMINISM_MATCH_SEED] {
+        let heard = kinds::measure_kind(Kind::Heard, seed, whole, &tables).expect("heard");
+        assert_eq!((heard.ticks, heard.match_ticks), (480, 2_400), "{heard:?}");
+        let rows = i128::from(tables.committed.sensing().seat_ear_room.get());
+        // 63 handlers of 21 leaves a seat, and a leaf reads every row.
+        let leaves = 3 * 63 * 21;
+        assert!(heard.per_tick.0 > leaves * (rows + 64), "{heard:?}");
+        // And it asks after each of the map's squares once at most, however many rows
+        // hold it; the last two are the leaf and its share of the groups over it.
+        assert!(heard.per_tick.1 < leaves * (rows + 256 + 2), "{heard:?}");
+    }
     let heard = kinds::measure_kind(Kind::Heard, BENCH_SEED, plan, &tables).expect("heard");
     assert!(heard.units > condition.units, "{heard:?} {condition:?}");
     // What ran, read back: one run of two hundred ticks.

@@ -204,8 +204,8 @@ pub enum Shape {
     /// [`Shape::ALL`].
     ThreatHolds,
     /// The hearing condition's (M8's `ears4`): the same with `heard_near` leaves, each
-    /// reading every row of what the commander's picture heard. Played where guns
-    /// fire. Not in [`Shape::ALL`].
+    /// reading every row of what the commander's picture heard. Played with every
+    /// seat's ears full. Not in [`Shape::ALL`].
     HeardHolds,
     /// `place_beacon` steps each `covering` the nearest vent the seat does not
     /// cover: each resolve ranks the vents by the walk the router serves from
@@ -537,13 +537,16 @@ enum LeafKind {
     Selector,
     /// `beacon_hp_pct` of the `safest` own beacon, below 0 per cent.
     Safest,
-    /// `heard_near` one voxel of the commander, which stands on the middle of no
-    /// square: every row is read, and the first square of each asked after.
+    /// `heard_near` [`HEARD_RADIUS_VOXELS`] of the commander, where the last square of
+    /// every row lies outside: every row is read, and the whole of its patch counts.
     Heard,
 }
 
-/// A [`LeafKind::Heard`] leaf's window, less its own number: every sound still kept.
-const HEARD_WINDOW_MS: i32 = 60_000;
+/// A [`LeafKind::Heard`] leaf's radius: most of the map lies within it, and never all.
+pub(crate) const HEARD_RADIUS_VOXELS: i32 = 240;
+
+/// A [`LeafKind::Heard`] leaf's window, less its own number: longer than a kind's match.
+const HEARD_WINDOW_MS: i32 = 150_000;
 
 /// A leaf of [`Group::FullAny`]: never true, and distinct from every other.
 fn never(kind: LeafKind, leaves: &mut Leaves) -> Result<Condition, String> {
@@ -585,7 +588,7 @@ fn never(kind: LeafKind, leaves: &mut Leaves) -> Result<Condition, String> {
             near: Some(NearPlace {
                 place: Some(near_place::Place::MyCommander(MyCommander {})),
             }),
-            radius_voxels: 1,
+            radius_voxels: HEARD_RADIUS_VOXELS.unsigned_abs(),
             freshness: Some(Freshness {
                 kind: i32::from(freshness::Kind::KnownWithin),
                 known_within_ms: leaves
