@@ -572,7 +572,7 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
     loudness, ticks said and told, and home's bearing where it took the call.
   - Events, private to a seat: a Stake put on the air; an own call the seat knows of; a report taken; a voice
     placed, by `ear_tight_squares`, as event 96 is for guns.
-  - **The Ledger's words:** `W0725`, nothing is sent: this Stake is off the air and no row here keys it, or the
+  - **The Ledger's words:** `W0726`, nothing is sent: this Stake is off the air and no row here keys it, or the
     seat has no Mast and queues none. And `W0721`'s beginner text says that a Stake with no cable home hears
     only what reaches it on foot **or, on the air, by radio**. Both are FULL's.
 - **Does not build:** `CALL`, `SHOUT` and `FROM_COVER`, refused by name; a Mast's ear; a used beat that is
@@ -832,19 +832,19 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
     caller also hands over that map (`Made`), once a match. It is a pure function of the seed, the seats and the
     rules, all of them in `report_hash`'s inputs already, so the hash still covers all that a report reads and
     `Scope`'s bytes do not grow by a map.
-  - **With no ground,** `W0726` and `W0727` are not raised, and nothing is worked out over a flat map in its
+  - **With no ground,** `W0727` and `W0728` are not raised, and nothing is worked out over a flat map in its
     place. Bytes that are no snapshot already draw `W0707`. A caller with no match, `gamectl verify` among them,
     hands over no map and says in its own output that radio reach was not checked. The gateway always has one.
   - **The rings:** `METHOD_ESTIMATE_CALL` (73), open in a Lull only, with its phase gate before it parses. A
     place, a reach and an aerial go in. Out come the radii, ahead and to the sides; each known listener inside,
     with its strength; and whether home would hear it clear. It estimates one call and runs nothing.
-  - **Three warnings, FULL's alone**, as `W0725` is:
+  - **Three warnings, FULL's alone**, as `W0726` is:
 
 | Code | Says |
 |---|---|
-| `W0726` | a call home from here falls short, by the Mast and the ground you know |
-| `W0727` | enemy listeners you know of are inside this call's ring, named, with the strength each would hear |
-| `W0728` | this page has fewer fresh beats left than the Push has beats, and is mute when they are gone |
+| `W0727` | a call home from here falls short, by the Mast and the ground you know |
+| `W0728` | enemy listeners you know of are inside this call's ring, named, with the strength each would hear |
+| `W0729` | this page has fewer fresh beats left than the Push has beats, and is mute when they are gone |
 
   - "Lapsed" waits for M9, which gives it its rule (`m8-plan.md` section 3.1).
 - **Cost:** 21 own Stakes at two seats, at most 162 known listeners: some 3,400 lines a FULL verify, 1 ms or so
@@ -925,7 +925,7 @@ Next is `voice3`, because a machine that walks to be unheard is a new reason to 
 | A call to a Mast that has since fallen | Nothing during the Push | That it was wasted | The call is absent, like any the seat does not know of. In the Lull the seat may work it out from its own things |
 | "Carried over a Mast you know of" | The count, by the Masts as the seat knows them when the call is counted, and how many calls were not counted | That a Mast not yet found, or a dish not yet seen, was there | Counted once, from what the seat knows at that moment, and never worked again |
 | Fresh beats | What the seat knows its own sets have said | What a stranger has learnt | During a Push, a set out of touch shows its last report's count |
-| A ring, and `W0727` | Enemy Stakes and Masts the seat has seen, as last seen | That there are others; which way an unseen dish faces; whether a Stake is truly on the air | Unseen aerials all count as facing you, and every seen Stake as listening. The answers are byte-identical |
+| A ring, and `W0728` | Enemy Stakes and Masts the seat has seen, as last seen | That there are others; which way an unseen dish faces; whether a Stake is truly on the air | Unseen aerials all count as facing you, and every seen Stake as listening. The answers are byte-identical |
 | *From cover* | Where the seat's own unit stands, once it is told | That a listener its seat does not know of is near | The test reads the holder's looks alone |
 | A press that failed | `NoMast`, one word for fallen, turned or walled off | Which of the three | The Keybearer is there, so that it cannot join is fair news |
 | A Mast's voice, heard by a stranger | That a Mast spoke. Only a broadcast goes out through one, so a listener can work out that a Keybearer spoke through it | Which seat's, or where the Keybearer stands | The kind of set is the Mast's, and so is the place |
