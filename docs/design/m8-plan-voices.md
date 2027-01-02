@@ -562,8 +562,8 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
     field keeps only the page it left with.
   - **One listener's rows, and the looks and news its calls bring, are written one by one** (**decided**, by what
     was measured). `voice0`'s bench read 1.7 ms more that way than in one pass over each room. Built, all of step
-    B stays under its bar without that pass (1.13 ms of the dearest
-    tick and 0.27 of the mean at the most, below), so a second way to write a room is not kept beside the first.
+    B stays under its bar without that pass (1.08 ms of the dearest
+    tick and 0.26 of the mean at the most, below), so a second way to write a room is not kept beside the first.
   - **Voices heard**: `SoundKind` gains the kinds of set (a Stake, a Mast, a Keybearer, a scout, a raider, a
     drone) and "a voice, kind not known" for a faint one. They have blocks of their own, of `ears1`'s type and
     rooms, so a busy air never pushes gunfire out (**decided**). `ears2`'s scouts and `ears4`'s guards read
@@ -665,16 +665,22 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
     `voices_allocate_nothing`; the bar.
 - **Measured** (`tests/air.rs`, `the_real_voice_figures`, by hand): three seats with 96 raiders and 12 Stakes each, all
   keyed, all hit on one tick, on generated ground. The same match with the lists empty is taken away, so the board,
-  the hearing, the reports, the counts and the hash are all in it. Each the median of three runs, each the fastest of nine:
+  the hearing, the reports, the counts and the hash are all in it. Each is the median of seven runs,
+  each the fastest of nine, and beside it the silent match less itself, which is the clock's alone:
 
-| Machines held | Calls | Dearest tick | Mean |
-|---|---|---|---|
-| 3 voxels apart | 130 | 0.88 ms | 0.19 ms |
-| 9 apart | 149 | 1.13 ms | 0.27 ms |
-| 26 apart | 318 | 0.69 ms | 0.10 ms |
+| Machines held | Calls | Dearest tick | Mean | Silent less itself, dearest | Before the reviews' fixes: dearest, mean |
+|---|---|---|---|---|---|
+| 3 voxels apart | 130 | 1.08 ms | 0.26 ms | 0.81 ms | 0.85, 0.16 ms |
+| 9 apart | 149 | 0.72 ms | 0.21 ms | 0.28 ms | 0.69, 0.17 ms |
+| 26 apart | 318 | 0.58 ms | 0.16 ms | 0.37 ms | 0.67, 0.17 ms |
 
-  The runs spread: the dearest tick read 0.27 to 2.2 ms and the mean 0.05 to 0.43, one run of the nine over the bar. Before
-  the two reviews' fixes the same scenes read 0.51 to 0.55 ms and 0.15 to 0.16, with 134, 159 and 318 calls.
+  The two codes took turns, with another program's work on part of the machine. The dearest tick is mostly the clock's:
+  a tick here takes some 40 ms with nobody speaking, and a silent match less itself reads up to 2.0 ms in the six pairs
+  of runs nothing heavy crossed. Three apart, two of the seven runs read over the bar, 2.5 and 2.7 ms, one of them with 0.55 ms in the mean, and there the
+  silent match less itself read 1.8 and 2.0. The seventh pair was crossed by other work and read 2 to 15 ms, its silent
+  match 2 to 16. The fixes do cost something: a reader with no word of a page now reads the call, so 7,920 calls are
+  read and not 875 at 3 apart, and 1,464 and not 470 at 9. That is some 0.2 ms of the combat phase on the dearest
+  ticks at 3 apart, less at 9, and 0.04 to 0.1 of the mean. It is what the rule asks for, and stays.
 
   The bar is 2 ms and 0.5. No Mast listens before `voice2b`, and no wall stands beside the lines here. With scouts in
   the raiders' place, and put back in their places every tick, the two matches differ by up to 1.4, 4.0 and 12.3 ms on
