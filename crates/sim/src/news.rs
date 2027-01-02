@@ -158,7 +158,7 @@ impl News {
 /// What [`NewsBlocks::write`] did with a piece of news.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NewsWrote {
-    /// The holder knew nothing of it.
+    /// The holder knew nothing of it, or had only a report of it by radio.
     New,
     /// The holder knew nothing of it, and forgot its oldest news for it.
     NewOverOldest,
@@ -167,7 +167,7 @@ pub enum NewsWrote {
         /// The tick of the word it replaced.
         over: u32,
     },
-    /// The holder knew it, seen as late or later.
+    /// The holder knew it, seen as late or later, or this is a report of what it saw.
     Known,
     /// The block is full of newer news, so this one, the oldest, made way.
     Oldest,
@@ -515,10 +515,11 @@ impl NewsBlocks {
             .and_then(|at| rows.get(at).copied())
     }
 
-    /// Write `news` into block `b`: the word seen last is kept, of two of one tick the
-    /// one that came by no radio, and in a full
-    /// block the oldest of its rows and `news` makes way, ties to the lowest
-    /// [`News::key`]. So the order news is written in changes nothing.
+    /// Write `news` into block `b`. A word that came by no radio stands over one that did,
+    /// whatever their ticks, and is new to who had only the report; of two alike in that the
+    /// word seen last is kept. In a full block the oldest of its rows and `news` makes way,
+    /// ties to the lowest [`News::key`]. So the order news is written in changes nothing,
+    /// but in a full block where a report gives way to an older word seen.
     pub fn write(&mut self, b: usize, news: News) -> NewsWrote {
         let (Some(start), Some(len)) = (self.start(b), self.len.get(b).copied()) else {
             return NewsWrote::Refused;
@@ -532,11 +533,11 @@ impl NewsBlocks {
             let Some(row) = self.rows.get_mut(start.saturating_add(at)) else {
                 return NewsWrote::Refused;
             };
-            if row.seen == news.seen && news.medium < row.medium {
+            if news.medium < row.medium {
                 *row = news;
-                return NewsWrote::Known;
+                return NewsWrote::New;
             }
-            if row.seen >= news.seen {
+            if news.medium > row.medium || row.seen >= news.seen {
                 return NewsWrote::Known;
             }
             let over = row.seen;
@@ -792,6 +793,27 @@ mod tests {
         assert_eq!(blocks.write(0, lost(1, 9)), NewsWrote::Fresher { over: 5 });
         assert_eq!(blocks.rows(0), [lost(1, 9)]);
         assert_eq!(blocks.write(1, lost(1, 9)), NewsWrote::Refused);
+    }
+
+    /// What was seen stands over a report of it whichever was seen later, and is news to
+    /// whoever had only the report.
+    #[test]
+    fn a_word_seen_stands_over_a_report_whatever_their_ticks() {
+        let report = |seen| News {
+            medium: Medium::Radio,
+            ..lost(1, seen)
+        };
+        for seen in [4, 5, 6] {
+            let mut blocks = NewsBlocks::new(1, 2);
+            blocks.claim(0, 7);
+            assert_eq!(blocks.write(0, report(5)), NewsWrote::New);
+            assert_eq!(blocks.write(0, lost(1, seen)), NewsWrote::New, "{seen}");
+            assert_eq!(blocks.rows(0), [lost(1, seen)]);
+            for later in [seen, 9] {
+                assert_eq!(blocks.write(0, report(later)), NewsWrote::Known);
+                assert_eq!(blocks.rows(0), [lost(1, seen)]);
+            }
+        }
     }
 
     #[test]

@@ -7318,9 +7318,10 @@ fn carried_ms(event: &pharmakos_sim::events::Event) -> Result<u32, Error> {
         EventKind::EnemyBeaconFound | EventKind::SightingRefreshed => {
             SightingLine::of_value(event.value).map(|line| line.carried_ms)
         }
-        EventKind::HandReported | EventKind::CutFound | EventKind::LossReported => {
-            NewsLine::of_value(event.value).map(|line| line.carried_ms)
-        }
+        EventKind::HandReported
+        | EventKind::CutFound
+        | EventKind::LossReported
+        | EventKind::ReportTaken => NewsLine::of_value(event.value).map(|line| line.carried_ms),
         EventKind::MarkedAgainst => pharmakos_sim::tamper::Mark::carried_ms(event.value),
         _ => return Ok(0),
     };
@@ -7338,7 +7339,8 @@ fn carried_ms(event: &pharmakos_sim::events::Event) -> Result<u32, Error> {
 /// (`docs/design/sensing.md`, section 7): a find or a refresh a Survey scout
 /// carried home, or one of a cut-off group's that the seat's commander told as
 /// the Push closed ([`pharmakos_sim::events::SightingLine`]); news told, and a
-/// mark made of a hand another machine saw (M7's `sense1b3`). A seat's
+/// mark made of a hand another machine saw (M7's `sense1b3`); and a report by radio (M8's
+/// `voice2a`). A seat's
 /// refreshes of one tick are one line, whose seen time is the first of theirs.
 /// `None` where the two are one time, and for every other kind.
 ///
@@ -10698,6 +10700,19 @@ mod tests {
             super::line_text(&refresh, &refreshed, &mut said, unseen, false, times),
             None,
             "the first refresh stands for the rest"
+        );
+        // A hit that waited for its set's next beat is not told as one of now.
+        let line = pharmakos_sim::events::NewsLine {
+            detail: 2,
+            carried_ms: 90_000,
+        };
+        let report = event(EventKind::ReportTaken, line.value());
+        let times = super::report_times(&report, &[], Ms::new(310_000)).expect("a report");
+        let text = super::line_text(&report, &[], &mut said, unseen, false, times);
+        assert!(
+            text.as_deref()
+                .is_some_and(|text| text.ends_with("was hit. Reported at 5:10, seen at 3:40.")),
+            "{text:?}"
         );
         let shot = event(EventKind::KillingShot, 0);
         assert_eq!(

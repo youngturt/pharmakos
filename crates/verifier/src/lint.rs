@@ -127,7 +127,6 @@ pub(crate) fn run(
         said: Vec::new(),
         keyed: Vec::new(),
         commissioned: Vec::new(),
-        commissions_by_description: false,
         raises_a_mast: false,
         out,
     };
@@ -560,12 +559,11 @@ struct Lints<'a> {
     /// The `set_say` rows that say something at once, each with the Stake it is set at,
     /// for `W0726`.
     said: Vec<(String, String)>,
-    /// The rows that press `KEY`, each with the Stake it is pressed at.
-    keyed: Vec<(String, String)>,
-    /// The Stakes the file presses `COMMISSION` at.
-    commissioned: Vec<String>,
-    /// Whether it presses one at a Stake it names by description, which may be any.
-    commissions_by_description: bool,
+    /// The rows that press `KEY`.
+    keyed: Vec<Keyed>,
+    /// The rows that press `COMMISSION`, each with the Stake it is pressed at, or `None`
+    /// for one named by description, which may be any.
+    commissioned: Vec<(Option<String>, Place)>,
     /// Whether the file has a Radio Mast built.
     raises_a_mast: bool,
     out: &'a mut Builder,
@@ -583,36 +581,69 @@ impl Lints<'_> {
             if self.scope.is_on_the_air(&stake) {
                 continue;
             }
-            let is_keyed = keyed.iter().any(|(_, of)| *of == stake);
-            let why = match (is_keyed, has_a_mast) {
-                (false, _) => strings::NO_ROW_KEYS_IT,
-                (true, _) if self.stays_uncommissioned(&stake) => strings::NOT_COMMISSIONED,
-                (true, true) => continue,
-                (true, false) => strings::NO_MAST_TO_KEY_IT,
+            // One press that works puts it on the air, whatever became of the others.
+            let here = keyed.iter().filter(|key| key.stake == stake);
+            let presses: Vec<_> = here.map(|key| self.comes_too_soon(key)).collect();
+            let why = match (presses.first().copied(), has_a_mast) {
+                (None, _) => strings::NO_ROW_KEYS_IT,
+                (Some(Some(why)), _) if presses.iter().all(Option::is_some) => why,
+                (Some(_), true) => continue,
+                (Some(_), false) => strings::NO_MAST_TO_KEY_IT,
             };
             let what = strings::SAYS_NOTHING_AT_ONCE;
             self.out
                 .emit(Diag::new("W0726", at).arg("what", what).arg("why", why));
         }
-        for (at, stake) in keyed {
-            if self.stays_uncommissioned(&stake) {
+        for key in keyed {
+            if let Some(why) = self.comes_too_soon(&key) {
                 let what = strings::KEY_PRESS_FAILS;
-                let why = strings::NOT_COMMISSIONED;
                 self.out
-                    .emit(Diag::new("W0726", at).arg("what", what).arg("why", why));
+                    .emit(Diag::new("W0726", key.at).arg("what", what).arg("why", why));
             }
         }
     }
 
-    /// Whether the snapshot shows `stake` off the roll and no row could put it there. Of a
-    /// Stake the snapshot does not hold, nothing is known.
-    fn stays_uncommissioned(&self, stake: &str) -> bool {
-        let ours = self.scope.beacon(stake);
-        ours.is_some_and(|known| known.side == crate::scope::Ownership::Own)
-            && self.scope.holdfast(stake).roll == crate::scope::Roll::Off
-            && !self.commissions_by_description
-            && !self.commissioned.iter().any(|held| held == stake)
+    /// Why the Stake `key` is pressed at is not commissioned by then, or `None` where it is
+    /// or may be: the snapshot shows it off the roll, and no row could put it there first.
+    /// Rows of another list may come before it. Of a Stake the snapshot does not hold,
+    /// nothing is known.
+    fn comes_too_soon(&self, key: &Keyed) -> Option<&'static str> {
+        let known = self.scope.beacon(&key.stake)?;
+        if known.side != crate::scope::Ownership::Own
+            || self.scope.holdfast(&key.stake).roll != crate::scope::Roll::Off
+        {
+            return None;
+        }
+        let mut why = strings::NOT_COMMISSIONED;
+        for (stake, (step, row)) in &self.commissioned {
+            if stake.as_ref().is_some_and(|stake| *stake != key.stake) {
+                continue;
+            }
+            let after = match (step, key.place.0) {
+                (Some((list, entry)), Some((of, at))) => {
+                    *list == of && (*entry, *row) > (at, key.place.1)
+                }
+                _ => false,
+            };
+            if !after {
+                return None;
+            }
+            why = strings::COMMISSIONED_TOO_LATE;
+        }
+        Some(why)
     }
+}
+
+/// A row's place in the file: its step's list and place there, and its own in the visit.
+type Place = (Option<(List, usize)>, usize);
+
+/// A row that presses `KEY`.
+struct Keyed {
+    /// Its pointer.
+    at: String,
+    /// The Stake it is pressed at.
+    stake: String,
+    place: Place,
 }
 
 /// One voxel-anchored point Build target -- any blueprint but a wall -- a
@@ -663,23 +694,25 @@ impl Visit for Lints<'_> {
 
     /// What `W0726` reads of a visit: who it lets say what, and whom it keys.
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
-        let commissions = interface.rows.iter().any(|row| match row.row.as_ref() {
-            Some(interface_row::Row::Press(press)) => {
-                press.kind == i32::from(press_row::Kind::Commission)
-            }
-            _ => false,
-        });
-        let Some(beacon_ref::Ref::BeaconId(stake)) = interface
+        let named = match interface
             .beacon
             .as_ref()
             .and_then(|beacon| beacon.r#ref.as_ref())
-        else {
-            self.commissions_by_description |= commissions;
+        {
+            Some(beacon_ref::Ref::BeaconId(stake)) => Some(stake),
+            _ => None,
+        };
+        for (index, row) in interface.rows.iter().enumerate() {
+            if let Some(interface_row::Row::Press(press)) = row.row.as_ref()
+                && press.kind == i32::from(press_row::Kind::Commission)
+            {
+                let place = (self.current, index);
+                self.commissioned.push((named.cloned(), place));
+            }
+        }
+        let Some(stake) = named else {
             return;
         };
-        if commissions {
-            self.commissioned.push(stake.clone());
-        }
         let rows_at = pointer::child(at, "rows");
         for (index, row) in interface.rows.iter().enumerate() {
             match row.row.as_ref() {
@@ -695,7 +728,11 @@ impl Visit for Lints<'_> {
                     if press.kind == i32::from(press_row::Kind::Key) =>
                 {
                     let here = pointer::child(&pointer::at(&rows_at, index), "press");
-                    self.keyed.push((here, stake.clone()));
+                    self.keyed.push(Keyed {
+                        at: here,
+                        stake: stake.clone(),
+                        place: (self.current, index),
+                    });
                 }
                 _ => {}
             }

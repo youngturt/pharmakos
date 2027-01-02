@@ -322,16 +322,27 @@ impl World {
             return;
         };
         if wrote.is_new() {
-            self.emit(
-                self.tick,
-                Emission::of(EventKind::ReportTaken)
-                    .seat(seat)
-                    .subject(AssetId::new(news.subject))
-                    .at(Position::from_array(news.at))
-                    .value(i64::from(what.id()))
-                    .told_at(stake),
-            );
+            let line = self.report_line(seat, what, news.subject, (news.at, news.seen));
+            self.emit(self.tick, line.told_at(stake));
         }
+    }
+
+    /// The line that tells `seat` of a report that `what` is so of `subject`, at the place
+    /// and seen on the tick given.
+    pub(super) fn report_line(
+        &self,
+        seat: SeatId,
+        what: crate::say::What,
+        subject: u32,
+        (at, seen): ([Fx; 3], u32),
+    ) -> Emission {
+        // E7: rule: a thing is told on the tick it was seen or later, so its telling is never before it
+        let carried = self.tick.raw().saturating_sub(seen);
+        Emission::of(EventKind::ReportTaken)
+            .seat(seat)
+            .subject(AssetId::new(subject))
+            .at(Position::from_array(at))
+            .value(NewsLine::of_ticks(u32::from(what.id()), carried).value())
     }
 
     /// The Stake a hand was seen at, its seat and its row, while it stands.
@@ -577,7 +588,11 @@ impl World {
                 continue;
             };
             let picture = Holder::Seat(seat);
-            let new_to = |to: Holder| self.held_news(to, &news).is_none();
+            // A report by radio is not yet known.
+            let new_to = |to: Holder| {
+                let held = self.held_news(to, &news);
+                held.is_none_or(|held| held.medium == Medium::Radio)
+            };
             let tells = crate::sight::tells(&sensor, Some(holder), seat) && new_to(picture);
             if (new_to(holder) || tells) && sensor.sees_ground(self.land().heights, x, y) {
                 self.learn(holder, news, How::Seen);

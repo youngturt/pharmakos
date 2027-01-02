@@ -1848,14 +1848,18 @@ fn one_of_ours(event: &Event, seat: &str) -> String {
 
 /// One thing home was told by radio, by its [`pharmakos_sim::say::What`].
 fn report_taken_line(event: &Event, seat: &str) -> String {
+    use pharmakos_sim::events::NewsLine;
     use pharmakos_sim::say::What;
-    let told = match u8::try_from(event.value).map(What::from_id) {
-        Ok(Some(What::EnemyNear)) => String::from("an enemy is near"),
-        Ok(Some(What::UnderAttack)) => format!("{} was hit", one_of_ours(event, seat)),
-        Ok(Some(What::CableCut)) => format!("a cable of {seat} is cut"),
-        Ok(Some(What::TargetGone)) => String::from("an enemy Stake it was sent to is gone"),
-        Ok(Some(What::CommanderHunted)) => format!("the commander of {seat} is hunted"),
-        Ok(None) | Err(_) => String::from("something this build does not name"),
+    let what = NewsLine::of_value(event.value)
+        .and_then(|line| u8::try_from(line.detail).ok())
+        .and_then(What::from_id);
+    let told = match what {
+        Some(What::EnemyNear) => String::from("an enemy is near"),
+        Some(What::UnderAttack) => format!("{} was hit", one_of_ours(event, seat)),
+        Some(What::CableCut) => format!("a cable of {seat} is cut"),
+        Some(What::TargetGone) => String::from("an enemy Stake it was sent to is gone"),
+        Some(What::CommanderHunted) => format!("the commander of {seat} is hunted"),
+        None => String::from("something this build does not name"),
     };
     format!("A set of {seat} reported by radio, unconfirmed: {told}.")
 }
@@ -3375,10 +3379,18 @@ mod tests {
             (5, unit, "the commander of seat 1 is hunted"),
             (9, unit, "something this build does not name"),
         ] {
-            assert_eq!(
-                line(EventKind::ReportTaken, what, of),
-                format!("A set of seat 1 reported by radio, unconfirmed: {told}.")
-            );
+            // However long ago it was seen, the most the field holds included: when is the
+            // feed's clock to say.
+            for carried_ms in [0, 61_500, u32::MAX] {
+                let value = pharmakos_sim::events::NewsLine {
+                    detail: what,
+                    carried_ms,
+                };
+                assert_eq!(
+                    line(EventKind::ReportTaken, value.value(), of),
+                    format!("A set of seat 1 reported by radio, unconfirmed: {told}.")
+                );
+            }
         }
     }
 

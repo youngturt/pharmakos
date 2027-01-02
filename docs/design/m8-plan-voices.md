@@ -571,13 +571,15 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
   - **The medium**: `Medium::{Told, Radio}`, one bit in each look and piece of news, zero while nothing came by
     radio. Step C adds the link. A look by radio is unconfirmed whoever said
     it, and becomes confirmed when the thing is seen or a unit brings the same look home. A cut heard by radio is
-    told as a report and not as a cut found, and stays one when a unit carries it home.
+    told as a report and not as a cut found, and stays one when a unit carries it home. Once a machine of the
+    seat's sees that cut, or brings word that one did, it is a cut found, told once, whichever was seen first; and
+    no report replaces what was seen. A report's line says when what it tells was seen, as a find's does.
   - **What an unconfirmed word still sets off**, which `M9` must settle before a report can be false: a cut known
     by radio alone can send a build crew (`known_cut` does not ask how the cut is known), and a playbook's
     conditions count a look by radio as they count any other unconfirmed look. Nothing fires on either.
-  - **Three small limits**: a cut a drone finds on the very tick its Stake is parted from home is told once more;
-    a Stake joined by cable to one parted later takes that one's last touch, so older news it had not said counts
-    as told; and a cut known by radio that a machine then sees for itself stays a report.
+  - **Two small limits**: a cut a drone finds on the very tick its Stake is parted from home is told once more;
+    and a Stake joined by cable to one parted later takes that one's last touch, so older news it had not said counts
+    as told.
   - **The air page's counts**, hashed, for each Stake with its units: calls made, beats used, and calls that
     carried, at least faintly, to an enemy Mast its seat knew of, as it knew it **when the call was counted**. That
     is in the same tick, or later while the budget is spent. A Mast found or lost in between counts as it is then
@@ -590,8 +592,9 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
   - Events, private to a seat: a Stake put on the air; an own call the seat knows of; a report taken; a voice
     placed, by `ear_tight_squares`, as event 96 is for guns.
   - **The Ledger's words:** `W0726`, nothing is sent: this Stake is off the air, and no row here keys it, or one
-    does and the press fails, since the seat has no Mast and queues none or nobody commissions the Stake. A `KEY`
-    at a Stake the snapshot shows off the roll, and that no row commissions, is warned of by itself. A Stake
+    does and the press fails, since the seat has no Mast and queues none or nobody commissions the Stake before the press. A `KEY`
+    at a Stake the snapshot shows off the roll, and that no row commissions first, is warned of by itself; a row
+    of another list, a handler's say, may come first and is taken to. A Stake
     already on the air murmurs with no Mast, and is not warned of. And `W0721`'s beginner text says that a Stake with no cable home hears
     only what reaches it on foot **or, on the air, by radio**. Both are FULL's.
 - **Does not build:** `CALL`, `SHOUT` and `FROM_COVER`, refused by name; a Mast's ear; a used beat that is
@@ -623,6 +626,8 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
     `the_cut_that_parts_a_stake_is_told`; `a_hit_after_a_call_is_told_on_the_next_beat`;
     `what_is_seen_as_it_leaves_is_told`; `a_cut_heard_by_radio_comes_home_as_a_report`;
     `a_report_of_a_cut_mended_since_is_none`; `a_cut_told_by_radio_is_not_passed_on`;
+    `a_cut_heard_of_and_then_seen_is_seen_from_then_on`; `a_cut_reported_home_is_found_as_it_is_brought`;
+    `a_report_says_how_old_it_is`;
     `a_target_seen_gone_is_handed_to_the_stake`; `a_stake_that_falls_says_nothing_more`;
   - `silence_is_the_default`; `a_cabled_stake_says_nothing`; `a_dark_stake_says_and_hears_nothing`;
     `one_stake_speaks_for_a_cut_off_group`;

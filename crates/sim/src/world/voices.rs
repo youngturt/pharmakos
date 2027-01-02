@@ -1175,14 +1175,8 @@ impl World {
 
     /// `seat` is told that a report brought `item`.
     fn tell_of_a_report(&mut self, seat: SeatId, item: &Item) {
-        self.emit(
-            self.tick,
-            Emission::of(EventKind::ReportTaken)
-                .seat(seat)
-                .subject(AssetId::new(item.subject))
-                .at(Position::from_array(item.at))
-                .value(i64::from(item.what.id())),
-        );
+        let line = self.report_line(seat, item.what, item.subject, (item.at, item.seen));
+        self.emit(self.tick, line);
     }
 
     /// Count the enemy Masts each of `seat`'s waiting calls carries to, as far as the seat

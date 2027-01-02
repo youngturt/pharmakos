@@ -707,8 +707,10 @@ pub enum EventKind {
     OwnCallKnown,
     /// A seat was told one thing by radio, unconfirmed (M8's `voice2a`): at once as home
     /// took the call, or as somebody brought word of one taken elsewhere. `subject` is what
-    /// it is about, `at` where that was and `value` what is said of it
-    /// ([`crate::say::What::id`]). Private to the seat.
+    /// it is about, `at` where that was and `value` a [`NewsLine`] whose detail is what is
+    /// said of it ([`crate::say::What::id`]): its other field is how long ago that was seen,
+    /// and a time past its 31 bits of milliseconds, longer than any match, is written as the
+    /// most it holds. Private to the seat.
     ReportTaken,
     /// A seat was told of a voice on the air from roughly one place (M8's `voice2a`), as
     /// [`EventKind::GunfireHeard`] tells of guns, and by the same rule: `value` is one
@@ -1505,7 +1507,8 @@ pub(crate) fn carried_bits(ticks: u32) -> i64 {
 }
 
 /// What a line of news told holds ([`EventKind::HandReported`],
-/// [`EventKind::CutFound`], [`EventKind::LossReported`]; M7's `sense1b3`).
+/// [`EventKind::CutFound`], [`EventKind::LossReported`]; M7's `sense1b3`; and M8's
+/// [`EventKind::ReportTaken`]).
 ///
 /// The layout is a [`SightingLine`]'s: the kind's own detail in bits 0-31, and
 /// the time from the news's seeing to its telling in bits 32-62, in game

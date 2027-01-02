@@ -2121,6 +2121,43 @@ fn what_is_said_off_the_air_is_never_sent() {
     let commission = r#"{"press":{"kind":"COMMISSION"}}"#;
     let all = format!("{commission},{key},{now}");
     assert!(!warns(&all, &off_the_roll), "commissioned here");
+    // Commissioned after the press is too late for it, and not for a second one.
+    let late = format!("{key},{commission}");
+    assert!(warns(&late, &off_the_roll), "the same visit");
+    assert!(
+        warns(&format!("{now},{late}"), &off_the_roll),
+        "and what is said"
+    );
+    let count = |rows: &str| {
+        let codes = codes_of(&one_visit("b_01", rows), &off_the_roll, &snapshot);
+        codes.iter().filter(|code| *code == "W0726").count()
+    };
+    assert_eq!(count(&format!("{late},{key}")), 1, "the first press alone");
+    assert_eq!(count(&format!("{now},{late},{key}")), 1, "and it is said");
+    // So is it in a later visit, and one in a handler may come at any time.
+    let visit = |label: &str, row: &str| {
+        format!(
+            r#"{{"label":"{label}","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{row}]}}}}"#
+        )
+    };
+    let (first, second) = (visit("s1", key), visit("s2", commission));
+    let warned = |route: &str, handlers: &str| {
+        let text = format!(
+            r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{route}],"handlers":[{handlers}]}}}}"#
+        );
+        codes_of(&text, &off_the_roll, &snapshot).contains(&"W0726".to_owned())
+    };
+    assert!(warned(&format!("{first},{second}"), ""), "a later visit");
+    assert!(!warned(&format!("{second},{first}"), ""), "an earlier one");
+    let handler = |body: &str| {
+        format!(
+            r#"{{"id":"h1","when":{{"enemy_units_near":{{"near":{{"beacon_anchor":{{"beacon_id":"b_01"}}}},"radius_voxels":30,"count":{{"op":"GE","value":1}}}}}},"body":[{body}],"resume":"CONTINUE","max_fires":1}}"#
+        )
+    };
+    assert!(!warned(&first, &handler(&second)), "a handler's");
+    let wait = r#"{"label":"wait","hold":{"ms":1000}}"#;
+    let both = format!("{first},{second}");
+    assert!(warned(wait, &handler(&both)), "both in one handler");
 }
 
 /// `W0714` by the column (decisions-log item 247), as the sim finds a

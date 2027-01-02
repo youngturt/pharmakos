@@ -1922,6 +1922,9 @@ pub const KEY_PRESS_FAILS: &str = "this KEY press fails: this Stake is not commi
 /// `W0726`'s `{why}` where a row presses `KEY` at a Stake off the roll.
 pub const NOT_COMMISSIONED: &str =
     "no row here presses COMMISSION at it, which a KEY press needs first";
+/// `W0726`'s `{why}` where one does, later than the `KEY`.
+pub const COMMISSIONED_TOO_LATE: &str =
+    "COMMISSION is pressed at it only after this, and a KEY press needs it first";
 /// `W0726`'s `{why}` where one does, and the press will fail.
 pub const NO_MAST_TO_KEY_IT: &str =
     "your seat has no Radio Mast and builds none here, so the KEY press fails";

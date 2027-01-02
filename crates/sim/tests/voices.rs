@@ -1181,6 +1181,125 @@ fn a_hit_heard_in_the_field_is_told_as_it_comes_home() {
     assert_eq!(air.told_of(EventKind::ReportTaken), 1);
 }
 
+/// Two machines out of touch that come to see the same cut: each says so once, for what it
+/// saw, and neither again for what the other said.
+#[test]
+fn a_cut_heard_of_and_then_seen_is_seen_from_then_on() {
+    let mut air = Air::telling(Says {
+        stake: SayList::SILENT,
+        units: at_once(&[What::CableCut]),
+    });
+    let other = another(&mut air, 90, Says::SILENT);
+    let (post, near, out) = (air.post, air.near, air.out);
+    assert!(air.runner.world_mut().lay_cable_directly(OURS, post, other));
+    (air.held[0].1, air.held[1].1) = (air.off(33, 0), air.off(56, 0));
+    air.next_beat();
+    air.cut_the_cable(63);
+    air.play(30);
+    let held = |air: &Air, unit| {
+        let news = air.world().unit_news(unit);
+        let cut = news.iter().find(|news| news.kind == NewsKind::CableCut);
+        cut.expect("it knows").medium
+    };
+    assert_eq!(
+        [held(&air, near), held(&air, out)],
+        [Medium::Radio, Medium::Told]
+    );
+    // Nearer, it sees for itself.
+    air.held[0].1 = air.off(56, 2);
+    for _ in 0..5 {
+        air.next_beat();
+    }
+    assert_eq!([held(&air, near), held(&air, out)], [Medium::Told; 2]);
+    let who: Vec<u32> = air.calls(OURS).iter().map(|call| call.1).collect();
+    assert_eq!(who, [Air::raw(out), Air::raw(near)]);
+    // At home it is a cut found, once, whoever brings it.
+    air.events.clear();
+    let home = column(air.world(), core_of(air.world(), OURS));
+    for unit in 0..2 {
+        air.held[unit].1 = home;
+        air.play(24);
+        assert_eq!(air.told_of(EventKind::CutFound), 1);
+        assert_eq!(air.told_of(EventKind::ReportTaken), 0);
+    }
+}
+
+/// Home told of a cut by radio is told of it once more as somebody brings that it was seen,
+/// though that was seen first, and keeps what was seen.
+#[test]
+fn a_cut_reported_home_is_found_as_it_is_brought() {
+    let mut air = Air::telling(Says {
+        stake: SayList::SILENT,
+        units: at_once(&[What::CableCut]),
+    });
+    let other = another(&mut air, 90, Says::SILENT);
+    let (post, core) = (air.post, core_of(air.world(), OURS));
+    for (one, far) in [(core, post), (post, other)] {
+        assert!(air.runner.world_mut().lay_cable_directly(OURS, one, far));
+    }
+    (air.held[0].1, air.held[1].1) = (air.off(24, 0), air.off(47, 0));
+    air.next_beat();
+    air.events.clear();
+    air.cut_the_cable(54);
+    air.play(30);
+    let told = [EventKind::ReportTaken, EventKind::CutFound];
+    assert_eq!(told.map(|kind| air.told_of(kind)), [1, 0]);
+    air.held[1].1 = air.off(24, 0);
+    air.play(24);
+    assert_eq!(told.map(|kind| air.told_of(kind)), [1, 1]);
+    let news = air.world().beacon_news(post);
+    let cut = news.iter().find(|news| news.kind == NewsKind::CableCut);
+    assert_eq!(cut.expect("it knows").medium, Medium::Told);
+}
+
+/// A report says how long ago what it tells was seen, one taken by home and one brought
+/// there, so a hit that waited for its beat is not told as one of now.
+#[test]
+fn a_report_says_how_old_it_is() {
+    use pharmakos_sim::events::NewsLine;
+    for brought in [false, true] {
+        let mut air = Air::telling(Says {
+            stake: SayList::SILENT,
+            units: at_once(&[What::UnderAttack]),
+        });
+        if brought {
+            (air.held[0].1, air.held[1].1) = (air.off(40, 0), air.off(60, 0));
+        } else {
+            let (core, post) = (core_of(air.world(), OURS), air.post);
+            assert!(air.runner.world_mut().lay_cable_directly(OURS, core, post));
+        }
+        air.next_beat();
+        let out = air.out;
+        air.hit(DamageTarget::Unit(out), 1);
+        air.play(14);
+        // A second hit waits for the next beat.
+        air.events.clear();
+        air.hit(DamageTarget::Unit(out), 1);
+        let hit = air.world().tick().raw();
+        air.next_beat();
+        air.play(14);
+        if brought {
+            air.held[0].1 = column(air.world(), core_of(air.world(), OURS));
+            air.play(24);
+        }
+        let told: Vec<_> = (air.events.iter())
+            .filter(|event| event.seat == Some(OURS) && event.kind == EventKind::ReportTaken)
+            .collect();
+        let [told] = told[..] else {
+            panic!("one report: {told:?}");
+        };
+        let line = NewsLine::of_value(told.value).expect("a line's value");
+        assert_eq!(line.detail, u32::from(What::UnderAttack.id()));
+        let since = told.tick.raw() - hit;
+        let ms = |ticks: u32| ticks * 50;
+        assert!(since > 100, "it waited");
+        assert!(
+            (ms(since - 2)..=ms(since + 2)).contains(&line.carried_ms),
+            "{line:?} {since}"
+        );
+    }
+}
+
 /// Home is told of no report that tells it nothing: a cut mended while the call of it was
 /// on the air.
 #[test]

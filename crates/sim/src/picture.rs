@@ -1697,26 +1697,35 @@ mod tests {
 
     #[test]
     fn a_trusted_look_and_a_doubtful_one_are_each_kept_by_the_fresher() {
-        let kept = Look {
-            word: Word::Unconfirmed {
-                trusted: Some(look(3, 10).glimpse()),
-                medium: Medium::Told,
-            },
-            ..doubtful(3, 20)
-        };
-        for row in every_order([look(3, 5), look(3, 10), doubtful(3, 20)]) {
-            assert_eq!(
-                row,
-                Some(kept),
-                "the newer doubtful look, the last trusted one"
-            );
-        }
-        for row in every_order([doubtful(3, 5), doubtful(3, 10), look(3, 10)]) {
-            assert_eq!(
-                row,
-                Some(look(3, 10)),
-                "a doubtful look no newer than a trusted one is not kept"
-            );
+        for medium in [Medium::Told, Medium::Radio] {
+            let doubtful = |asset, seen| Look {
+                word: Word::Unconfirmed {
+                    trusted: None,
+                    medium,
+                },
+                ..doubtful(asset, seen)
+            };
+            let kept = Look {
+                word: Word::Unconfirmed {
+                    trusted: Some(look(3, 10).glimpse()),
+                    medium,
+                },
+                ..doubtful(3, 20)
+            };
+            for row in every_order([look(3, 5), look(3, 10), doubtful(3, 20)]) {
+                assert_eq!(
+                    row,
+                    Some(kept),
+                    "the newer doubtful look, the last trusted one"
+                );
+            }
+            for row in every_order([doubtful(3, 5), doubtful(3, 10), look(3, 10)]) {
+                assert_eq!(
+                    row,
+                    Some(look(3, 10)),
+                    "a doubtful look no newer than a trusted one is not kept"
+                );
+            }
         }
     }
 
