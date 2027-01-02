@@ -2154,8 +2154,9 @@ fn what_is_said_off_the_air_is_never_sent() {
             r#"{{"id":"h1","when":{{"enemy_units_near":{{"near":{{"beacon_anchor":{{"beacon_id":"b_01"}}}},"radius_voxels":30,"count":{{"op":"GE","value":1}}}}}},"body":[{body}],"resume":"CONTINUE","max_fires":1}}"#
         )
     };
-    assert!(!warned(&first, &handler(&second)), "a handler's");
     let wait = r#"{"label":"wait","hold":{"ms":1000}}"#;
+    let after_a_wait = handler(&format!("{wait},{second}"));
+    assert!(!warned(&first, &after_a_wait), "a handler's");
     let both = format!("{first},{second}");
     assert!(warned(wait, &handler(&both)), "both in one handler");
 }

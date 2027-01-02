@@ -810,36 +810,50 @@ mod real {
 
     /// What the real passes cost at a match's limits: a tick with voices less the same tick of
     /// the same match told to say nothing, the hash in both, each tick the fastest of its
-    /// runs. Run by hand, as `the_air_figures` is, by its own name.
+    /// runs, and beside it the silent match less itself. Run by hand, as `the_air_figures` is, by its own name.
     #[test]
     #[ignore = "sizing figures for M8, run by hand (--release --ignored --exact)"]
     fn the_real_voice_figures() {
         for apart in [3, 9, 26] {
-            let fastest = |says: bool| {
+            let begun = [false, false, true].map(|says| {
                 let begun = real_crowd(says, apart);
                 let save = begun.runner.capture().expect("a save");
-                let (mut best, mut calls) = (vec![[u128::MAX; PHASE_ORDER.len()]; REAL_TICKS], 0);
-                for _ in 0..9 {
+                (begun, save)
+            });
+            let mut held = [(); 3].map(|()| vec![[u128::MAX; PHASE_ORDER.len()]; REAL_TICKS]);
+            let mut calls = [0; 3];
+            // The three matches take turns, so that what the machine does besides falls on
+            // all of them alike.
+            for _ in 0..9 {
+                for ((begun, save), (best, calls)) in
+                    begun.iter().zip(held.iter_mut().zip(&mut calls))
+                {
                     let mut runner = real_match();
-                    runner.restore(&save).expect("it loads");
+                    runner.restore(save).expect("it loads");
                     let mut crowd = RealCrowd {
                         runner,
                         units: begun.units.clone(),
                         guns: begun.guns.clone(),
                     };
                     let (times, made) = crowd.played();
-                    calls = made;
+                    *calls = made;
                     for (held, time) in best.iter_mut().zip(times) {
                         for (held, time) in held.iter_mut().zip(time) {
                             *held = time.min(*held);
                         }
                     }
                 }
-                (best, calls)
-            };
-            let ((silent, none), (said, calls)) = (fastest(false), fastest(true));
-            assert_eq!(none, 0);
+            }
+            let ([silent, again, said], [none, none_again, calls]) = (held, calls);
+            assert_eq!((none, none_again), (0, 0));
             assert!(calls > 50, "{calls} calls");
+            // The silent match against itself: what the clock alone makes of no difference.
+            let clock = silent.iter().zip(&again).map(|(one, other)| {
+                let one: u128 = one.iter().sum();
+                other.iter().sum::<u128>().saturating_sub(one)
+            });
+            let clock = clock.max().expect("a tick").div_euclid(1_000);
+            println!("{apart} apart, silent against silent: {clock} us at the dearest tick");
             let more: Vec<u128> = said
                 .iter()
                 .zip(&silent)
