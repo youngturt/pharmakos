@@ -163,6 +163,10 @@ const SENSE2A_CODES: [&str; 3] = ["W0721", "W0722", "W0723"];
 /// `e_04` or seat 1's commander, which [`scope_seen`] holds only by rumour.
 const RUMOUR0_CODE: &str = "W0724";
 
+/// M8's `voice2a` codes, in code order: the ten thousand runs reach every one on a damaged
+/// run's `set_say` rows and key presses.
+const VOICE2A_CODES: [&str; 4] = ["E0033", "E0034", "E0533", "E0534"];
+
 /// The size the padded runs reach past: twice the committed budget, the most
 /// a later stage can choose (S3's plan, E24: never above 256), so the ten
 /// thousand cover any budget `tune3` sets.
@@ -894,7 +898,9 @@ impl Shape {
     /// damaged in the ways the verifier refuses, and either run the structure
     /// recycle ([`Shape::recycle_structure_row`]).
     fn row(&mut self) -> Json {
-        match self.below(7) {
+        match self.below(8) {
+            7 if self.rarely(3) => self.key_row(),
+            7 => self.say_row(),
             6 => self.recycle_structure_row(),
             5 if !self.clean => self.install_row(),
             0 if self.clean => Json::Object(vec![(
@@ -962,6 +968,65 @@ impl Shape {
             fields.push(("structure".to_owned(), voxel));
         }
         Json::Object(vec![("recycle_structure".to_owned(), Json::Object(fields))])
+    }
+
+    /// A `set_say` row: up to five entries in each list, each kind once on a clean run.
+    fn say_row(&mut self) -> Json {
+        let mut fields = Vec::new();
+        for list in ["stake", "units"] {
+            let mut entries = Vec::new();
+            for what in [
+                "ENEMY_NEAR",
+                "UNDER_ATTACK",
+                "CABLE_CUT",
+                "TARGET_GONE",
+                "COMMANDER_HUNTED",
+            ] {
+                if self.rarely(2) {
+                    continue;
+                }
+                let what = if self.damage(6) { "ENEMY_NEAR" } else { what };
+                let for_whom = if self.damage(6) {
+                    pick(self, &["CALL", "SHOUT"])
+                } else {
+                    "MURMUR"
+                };
+                let when = if self.damage(6) {
+                    "FROM_COVER"
+                } else {
+                    pick(self, &["AT_ONCE", "ONLY_AT_HOME"])
+                };
+                let mut entry = Vec::new();
+                for (field, value) in [("what", what), ("for_whom", for_whom), ("when", when)] {
+                    if !self.damage(12) {
+                        entry.push((field.to_owned(), Json::String(value.to_owned())));
+                    }
+                }
+                entries.push(Json::Object(entry));
+            }
+            fields.push((list.to_owned(), Json::Array(entries)));
+        }
+        Json::Object(vec![("set_say".to_owned(), Json::Object(fields))])
+    }
+
+    /// A key press: one the rules list a page for on a clean run, and otherwise with any
+    /// number of beats, or a page beside another press.
+    fn key_row(&mut self) -> Json {
+        if self.clean {
+            let beats = pick(self, &["16", "32", "64"]);
+            let press = vec![
+                ("kind".to_owned(), Json::String("KEY".to_owned())),
+                ("page_beats".to_owned(), Json::Number(beats.to_owned())),
+            ];
+            return Json::Object(vec![("press".to_owned(), Json::Object(press))]);
+        }
+        let kind = if self.rarely(3) { "VOUCH" } else { "KEY" };
+        let beats = self.number(0, 70);
+        let press = vec![
+            ("kind".to_owned(), Json::String(kind.to_owned())),
+            ("page_beats".to_owned(), beats),
+        ];
+        Json::Object(vec![("press".to_owned(), Json::Object(press))])
     }
 
     /// An `install_rote` row as a hand editor leaves one: a rote of nought to
@@ -2660,6 +2725,7 @@ fn ten_thousand_playbooks_come_back_as_reports() {
     let mut s3: Vec<String> = Vec::new();
     let mut vfy6: Vec<String> = Vec::new();
     let mut sense2a: Vec<String> = Vec::new();
+    let mut voice2a: Vec<String> = Vec::new();
     let mut rumoured = false;
     let mut applied: u32 = 0;
     let mut past: u32 = 0;
@@ -2711,6 +2777,8 @@ fn ten_thousand_playbooks_come_back_as_reports() {
                 &mut vfy6
             } else if SENSE2A_CODES.contains(&code.as_str()) {
                 &mut sense2a
+            } else if VOICE2A_CODES.contains(&code.as_str()) {
+                &mut voice2a
             } else {
                 continue;
             };
@@ -2757,6 +2825,9 @@ fn ten_thousand_playbooks_come_back_as_reports() {
     // And M7's `sense2a` three.
     sense2a.sort();
     assert_eq!(sense2a, SENSE2A_CODES, "the sense2a codes the run reached");
+    // And M8's `voice2a` four.
+    voice2a.sort();
+    assert_eq!(voice2a, VOICE2A_CODES, "the voice2a codes the run reached");
     // And M8's `rumour0` one.
     assert!(rumoured, "no generated raid named a target only rumoured");
     // Sizes at and past any budget a later stage can choose.

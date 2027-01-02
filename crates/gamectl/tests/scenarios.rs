@@ -1405,8 +1405,9 @@ fn the_s3_scenarios_pin_their_beats() {
             .collect();
         assert_eq!(
             awards,
-            vec![9_600],
-            "{}: one award, at round 2's settlement",
+            vec![9_600; 2],
+            "{}: two awards at round 2's settlement: the Spire's, and the Mast's for a \
+             third Stake",
             beats.name
         );
         let codes: Vec<Vec<String>> = played.notes.iter().map(|note| error_codes(note)).collect();

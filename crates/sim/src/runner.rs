@@ -1131,6 +1131,9 @@ impl Runner {
         let phase = self.phase();
         let segment_ended = phase != MatchPhase::Push;
         if segment_ended {
+            // M8's `voice2a`: the calls no tick had work left for are counted now, for
+            // the recap, which takes no tick.
+            self.world.finish_the_air_page();
             // Outside the tick, deliberately: a capture allocates, and a tick
             // must not. It happens once a segment.
             self.frozen = FrozenSnapshot::of(&self.world)?;

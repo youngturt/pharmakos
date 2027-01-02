@@ -114,6 +114,14 @@ pub const ROW_SET_SETTINGS: &str = "change its mandate settings";
 pub const ROW_SET_PRIORITY: &str = "set its Quartermaster priority to";
 /// `set_kin_tag` (M5's `study1k`), before the setting's chip.
 pub const ROW_SET_KIN_TAG: &str = "set its kin tag";
+/// `set_say` (M8's `voice2a`), before the Stake's own list.
+pub const ROW_SAY_STAKE: &str = "let it say by radio";
+/// Before its units' list.
+pub const ROW_SAY_UNITS: &str = "and its units";
+/// An empty list of a `set_say` row.
+pub const SAY_NOTHING: &str = "nothing";
+/// Between two entries of a list, the first of which is said first.
+pub const SAY_THEN: &str = ", then ";
 /// `recycle`.
 pub const ROW_RECYCLE: &str = "recycle it and its structures";
 /// `recycle_structure`, before the structure's column (decisions-log item
@@ -137,6 +145,10 @@ pub const ROW_PRESS_UNDERWRITE: &str =
 pub const ROW_PRESS_SCAN: &str = "scan it by hand, which takes longer for each machine stripped there: what was stripped is \
      mended and a doubt ends, and where nothing is found its benches keep their loose proof and \
      gain a countersign";
+/// `press` with `kind: KEY` (M8's `voice2a`; signals.md, section 4), before its page's beats.
+pub const ROW_PRESS_KEY: &str = "put it on the air by hand, with a fresh page of";
+/// What follows the page's beats.
+pub const ROW_PRESS_KEY_BEATS: &str = "beats, so it and its units have a set to speak with";
 /// A `press` row of no kind, which the verifier refuses.
 pub const ROW_PRESS_NOTHING: &str = "press its key-core for no kind the row names";
 /// `tamper` with `act: STRIP_MACHINE` (M6; study.md, section 3.5), before the
@@ -456,6 +468,34 @@ pub const PRIORITY_NORMAL: &str = "normal";
 pub const PRIORITY_HIGH: &str = "high";
 /// The priority left unspecified, which the verifier rejects.
 pub const PRIORITY_UNSET: &str = "unset";
+/// `SayRow.What.ENEMY_NEAR`.
+pub const SAY_ENEMY_NEAR: &str = "an enemy near";
+/// `SayRow.What.UNDER_ATTACK`.
+pub const SAY_UNDER_ATTACK: &str = "an attack on itself";
+/// `SayRow.What.CABLE_CUT`.
+pub const SAY_CABLE_CUT: &str = "a cable cut";
+/// `SayRow.What.TARGET_GONE`.
+pub const SAY_TARGET_GONE: &str = "its target gone";
+/// `SayRow.What.COMMANDER_HUNTED`.
+pub const SAY_COMMANDER_HUNTED: &str = "the commander hunted";
+/// A `SayRow` entry's news left unspecified, which the verifier rejects.
+pub const SAY_WHAT_UNSET: &str = "news the row does not name";
+/// `SayRow.ForWhom.MURMUR`.
+pub const SAY_MURMUR: &str = "in a murmur";
+/// `SayRow.ForWhom.CALL`, which the verifier refuses until M8's `voice2b`.
+pub const SAY_CALL: &str = "to the nearest Mast";
+/// `SayRow.ForWhom.SHOUT`, as [`SAY_CALL`].
+pub const SAY_SHOUT: &str = "to anyone";
+/// The loudness left unspecified, which the verifier rejects.
+pub const SAY_LOUDNESS_UNSET: &str = "to nobody named";
+/// `SayRow.When.AT_ONCE`.
+pub const SAY_AT_ONCE: &str = "at once";
+/// `SayRow.When.ONLY_AT_HOME`.
+pub const SAY_ONLY_AT_HOME: &str = "only at home";
+/// `SayRow.When.FROM_COVER`, which the verifier refuses until M8's `voice3`.
+pub const SAY_FROM_COVER: &str = "from cover";
+/// The moment left unspecified, which the verifier rejects.
+pub const SAY_WHEN_UNSET: &str = "at no moment named";
 /// `KinTagRow.Tagging.ON`.
 pub const KIN_TAG_ON: &str = "on";
 /// `KinTagRow.Tagging.OFF`.
@@ -507,7 +547,7 @@ pub const FRESH_NONE: &str = "at no freshness the file names";
 
 /// `HeardNear.Sound.GUNFIRE`.
 pub const SOUND_GUNFIRE: &str = "gunfire";
-/// `HeardNear.Sound.VOICE`, which the verifier refuses until M8's step B.
+/// `HeardNear.Sound.VOICE`, which the verifier refuses until M8's `voice5`.
 pub const SOUND_VOICE: &str = "a voice";
 /// A sound left out, which the verifier refuses.
 pub const SOUND_NONE: &str = "a sound the file does not name";

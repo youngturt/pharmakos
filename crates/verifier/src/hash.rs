@@ -102,8 +102,9 @@ use crate::scope::Scope;
 /// `sense2b`: the view gained the height the seat believes each feature stands
 /// at, which `W0723` reads for a gun raised `on` one. `/12` from M8's
 /// `rumour0`: the view gained what the seat holds only unconfirmed looks of,
-/// which `W0724` reads.
-pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/12";
+/// which `W0724` reads. `/13` from M8's `voice2a`: the view gained which of the seat's
+/// own Stakes are on the air and whether a Mast of its stands, which `W0726` reads.
+pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/13";
 
 /// The domain separator of the one report that is about no playbook bytes:
 /// `E0029`'s, for a player's text past

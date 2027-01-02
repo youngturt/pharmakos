@@ -410,6 +410,8 @@ message MoveStep {
 //   recycle_structure     recycle one of the        recycle_structure_ms, 2.5 s
 //                         beacon's structures
 //   set_kin_tag           the kin-tag setting       set_kin_tag_ms, 1.5 s
+//   set_say               what may be said by       set_say_ms, 2.5 s
+//                         radio
 //   tamper                strip an enemy machine    tamper.strip_machine_ms 8 s,
 //                         or a whole enemy Stake    or tamper.strip_core_ms 20,
 //                                                   30 or 40 s by its grade
@@ -503,6 +505,11 @@ message InterfaceRow {
     // whole Stake (M6's `tamp0`; docs/design/study.md, section 3.5). Alone in
     // its step, at an enemy beacon (InterfaceStep above).
     TamperRow tamper = 12;
+
+    // Write what the beacon and its units may say by radio — 2.5 s (M8's
+    // `voice2a`; docs/design/signals.md, section 4). A setting of the beacon,
+    // as its priority is: it survives a mandate switch.
+    SayRow set_say = 13;
   }
 
   // Belongs to the beacon, not the mandate: it survives a mandate switch (spec
@@ -554,6 +561,73 @@ message KinTagRow {
     ON = 1;
     // Units made here carry none.
     OFF = 2;
+  }
+}
+
+// What a beacon and its units say by radio when they are out of touch with home:
+// two lists, and this row writes both whole. An empty list is silence, which is how
+// every beacon starts. A unit in the field goes by the list it left with. Nothing is
+// said by a beacon that is off the air (`PressRow.KEY`) or by its units, whatever is
+// listed here.
+//
+// What is said reaches whoever is in reach, friend or not. A friend that hears it
+// takes it as an unconfirmed report; nothing fires on one. Each entry counts towards the
+// size of the playbook.
+message SayRow {
+  // What the beacon says, for itself and the beacons cabled to it, while no cable
+  // joins them to the core.
+  repeated Entry stake = 1;
+
+  // What each unit homed here says while it is out of touch.
+  repeated Entry units = 2;
+
+  // One kind of news, and how it is sent. A list names each kind once (`E0534`),
+  // and earlier entries are said first.
+  message Entry {
+    // Which news. Required.
+    What what = 1;
+    // Whom it is meant to reach, and so how loud it is said. Required.
+    ForWhom for_whom = 2;
+    // When it is said. Required.
+    When when = 3;
+  }
+
+  // Nested, as `InterfaceRow.QuartermasterPriority` is, so the bare names stay out
+  // of the package scope.
+  enum What {
+    WHAT_UNSPECIFIED = 0;
+    // An enemy its own machines see, or a Sensor Spire's pulse shows.
+    ENEMY_NEAR = 1;
+    // It was hit.
+    UNDER_ATTACK = 2;
+    // A cable of the seat's was found cut.
+    CABLE_CUT = 3;
+    // The target of its attack was seen gone.
+    TARGET_GONE = 4;
+    // An armed enemy has the seat's commander in range, both in sight.
+    COMMANDER_HUNTED = 5;
+  }
+
+  enum ForWhom {
+    FOR_WHOM_UNSPECIFIED = 0;
+    // Friends close by: a plain set hears it clearly within 24 voxels.
+    MURMUR = 1;
+    // The nearest Radio Mast known, and no louder than that takes. On the wire for
+    // M8's `voice2b`; until then the verifier refuses it (`E0033`).
+    CALL = 2;
+    // Anyone at all, as loud as a set goes. As `CALL`.
+    SHOUT = 3;
+  }
+
+  enum When {
+    WHEN_UNSPECIFIED = 0;
+    // On the first beat it may use.
+    AT_ONCE = 1;
+    // Never by radio: it is told at home, as all news is.
+    ONLY_AT_HOME = 2;
+    // First to ground that hides the sender. On the wire for M8's `voice3`; until
+    // then the verifier refuses it (`E0034`).
+    FROM_COVER = 3;
   }
 }
 
@@ -833,10 +907,18 @@ message InstallRoteRow {
 //
 // Every kind of press shares this row. Slice 2 builds the vouch; slice 3
 // the commission and the strike; M4 the underwrite (surety); M5 the scan;
-// the oath arrives with a later stage, a value added at the end of `Kind`.
+// M8 the key of the air; the oath arrives with a later stage, a value added at
+// the end of `Kind`.
 message PressRow {
   // Which press. Required.
   Kind kind = 1;
+
+  // How many beats the fresh page of a KEY press has: one of the rules table's
+  // `radio.page_beats`. Required with KEY and refused with any other kind, whose
+  // press issues no page (`E0533`).
+  uint32 page_beats = 2;
+
+  // 3 is left for what a page does with a used beat, which M9 brings.
 
   enum Kind {
     KIND_UNSPECIFIED = 0;
@@ -902,6 +984,21 @@ message PressRow {
     // changes nothing. It never changes the grade. Finding a sleeper and
     // purging a seeded key-core are the next stage's (decisions-log item 336).
     SCAN = 5;
+
+    // The key of the air (M8's `voice2a`; docs/design/signals.md, section 4):
+    // the Keybearer puts the Stake on the air, with a fresh page of
+    // `page_beats` beats. From then on the Stake and the units homed to it have
+    // a set: they say what the Stake's say list names, and hear voices. It takes
+    // the rules table's `press_key_ms`, and `press_key_beat_ms` more for each
+    // beat of the page.
+    //
+    // Only a Stake on the seat's roll by a hand vouch and a commission joins the
+    // air: any other fails its step with the reason `not_commissioned`. And it
+    // joins within a Radio Mast's reach: where no lit Mast of the seat's would
+    // hear the Stake's shout clearly, the step fails with the reason `no_mast`,
+    // one word for a Mast that fell, went dark or was walled off. Pressed again,
+    // it issues a fresh page. A Stake struck from the roll goes off the air.
+    KEY = 6;
   }
 }
 
@@ -1919,8 +2016,8 @@ message HeardNear {
     // A gun.
     GUNFIRE = 1;
 
-    // A voice on the radio. Held for step B: no voice can be heard yet, so the
-    // verifier refuses it (E0032) and the editor does not offer it.
+    // A voice on the radio. Machines hear them, and no condition asks after one
+    // yet: the verifier refuses it (E0032) and the editor does not offer it.
     VOICE = 2;
   }
 }

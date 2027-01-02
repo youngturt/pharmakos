@@ -56,6 +56,9 @@ pub struct Kept {
     pub quarry: u32,
     /// Where on the ring its pickets stand.
     pub leg: u8,
+    /// What its units may say by radio (M8's `voice2a`). The snapshot carries it beside
+    /// the records ([`crate::say::SayColumns`]).
+    pub say: crate::say::SayList,
 }
 
 /// Where a unit in the field goes when it is hurt: the Stake with a repair drone it
@@ -150,6 +153,11 @@ impl KeptTable {
     pub(crate) fn record_mut(&mut self, key: u32) -> Option<&mut Kept> {
         let at = self.at_key(key).ok()?;
         self.records.get_mut(at)
+    }
+
+    /// The units on the record of `key` may say `list`. `false` where there is none.
+    pub(crate) fn set_say(&mut self, key: u32, list: crate::say::SayList) -> bool {
+        self.record_mut(key).map(|kept| kept.say = list).is_some()
     }
 
     /// The record the unit of raw id `unit` is on.
@@ -416,6 +424,7 @@ pub(crate) fn open(world: &mut World, beacon: BeaconId, meter: &dyn Meter) -> Op
         quarry: guard.map_or(NO_QUARRY, |row| row.quarry),
         // E7: rule: nor pickets, whose leg is then the first
         leg: guard.map_or(0, |row| row.leg),
+        say: beacons.says().get(row)?.units,
     };
     let mut scouts = false;
     meter.rows(units);
@@ -491,6 +500,8 @@ fn settle_one(world: &mut World, kept: &Kept, meter: &dyn Meter) {
     let common = world.beacons().commons().get(row.index()).copied();
     let retreat = common.is_some_and(|now| now.retreat_hp_pct != kept.common.retreat_hp_pct);
     let roe = common.is_some_and(|now| now.roe != kept.common.roe);
+    let says = world.beacons().says().get(row.index());
+    let says = says.is_some_and(|now| now.units != kept.say);
     // What the guards read of the settings; the count of pickets is the Stake's.
     let read = |settings: DefendSettings| {
         (
@@ -528,7 +539,7 @@ fn settle_one(world: &mut World, kept: &Kept, meter: &dyn Meter) {
             Some(UnitKind::Scout) => probes,
             _ => false,
         };
-        if !(retreat || own || (roe && armed)) {
+        if !(retreat || says || own || (roe && armed)) {
             world.kept_mut().part(id);
         }
     }
@@ -991,6 +1002,7 @@ impl KeptColumns {
                 },
                 quarry: *quarry,
                 leg: *leg,
+                say: crate::say::SayList::SILENT,
             });
         }
         Ok(())

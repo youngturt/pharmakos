@@ -74,6 +74,8 @@ fn row_ms(row: &InterfaceRow, tuning: &Tuning) -> Option<i64> {
         // Easy composes no kin-tag row (M5's `study1k`); the price is the
         // verifier's.
         Some(interface_row::Row::SetKinTag(_)) => Some(tuning.times.set_kin_tag),
+        // Easy composes none of these either (M8's `voice2a`).
+        Some(interface_row::Row::SetSay(_)) => Some(tuning.times.set_say),
         Some(interface_row::Row::Recycle(_)) => Some(tuning.times.recycle),
         Some(interface_row::Row::AddBuildTarget(_) | interface_row::Row::RemoveBuildTarget(_)) => {
             Some(tuning.times.build_target)

@@ -86,6 +86,8 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::TamperNotAlone => ("TamperNotAlone", Row::Refused(&["E0528"])),
         PlanError::TamperNotEnemy => ("TamperNotEnemy", Row::Refused(&["E0529"])),
         PlanError::TamperMachineUnread => ("TamperMachineUnread", Row::Refused(&["E0530"])),
+        PlanError::PageRefused { .. } => ("PageRefused", Row::Refused(&["E0533"])),
+        PlanError::SaidTwice { .. } => ("SaidTwice", Row::Refused(&["E0534"])),
         PlanError::CheckOffTheGun { .. } => ("CheckOffTheGun", Row::Refused(&["E0525"])),
         PlanError::MisusesAMark { .. } => ("MisusesAMark", Row::Refused(&["E0531"])),
         PlanError::ActsOnAStructure { .. } => ("ActsOnAStructure", Row::Refused(&["E0532"])),
@@ -132,7 +134,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
 /// How many variants `PlanError` has: `classify`'s arms. A variant added to
 /// the sim fails `classify` to compile; this count then fails the test until
 /// the variant has its text or its unreachable sample below.
-pub(crate) const VARIANTS: usize = 54;
+pub(crate) const VARIANTS: usize = 56;
 
 /// One instance of each unreachable variant, so its row is asserted.
 pub(crate) fn unreachable_samples() -> Vec<PlanError> {
@@ -239,6 +241,9 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0528_a_strip_beside_another_row",
         "e0529_a_strip_at_a_description",
         "e0530_a_whole_strip_naming_a_machine",
+        "e0533_a_key_with_a_page_of_no_length",
+        "e0533_a_page_beside_a_vouch",
+        "e0534_a_kind_twice",
         "e0531_a_card_that_fires_on_an_unconfirmed_contact",
         "e0531_a_card_that_marks_what_the_network_marked",
         "e0532_a_card_that_fires_on_a_structure_in_sight",
@@ -278,6 +283,7 @@ pub(crate) fn texts() -> Vec<(String, String)> {
             r#"{"roe":"RETURN_FIRE","build":{"targets":[{"blueprint_id":"wall","anchor":{"voxel":{"x":100,"y":11,"z":61}},"order":1,"wall_box":{"min":{"x":100,"y":11,"z":63},"max":{"x":102,"y":11,"z":60}}}],"repair_threshold_pct":50,"terraform":"NONE"}}"#,
         ),
     ));
+    found.extend(a_kind_over_and_over());
     found.push((
         "a beacon id that names no beacon".to_owned(),
         playbook(r#"[{"label":"s1","move":{"to":{"beacon_anchor":{"beacon_id":"zz"}}}}]"#),
@@ -287,6 +293,17 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         playbook(r#"[{"label":"s1","place_beacon":{"at":{"covering":{"feature_id":"zz"}}}}]"#),
     ));
     found
+}
+
+/// One kind many times over in both lists of a `set_say`, so an edit of any one entry leaves
+/// it twice; and the text twice, since each is edited only a few times.
+fn a_kind_over_and_over() -> [(String, String); 2] {
+    let entry = r#"{"what":"ENEMY_NEAR","for_whom":"MURMUR","when":"AT_ONCE"}"#;
+    let list = [entry; 4].join(",");
+    let say = format!(
+        r#"[{{"label":"s1","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{{"set_say":{{"stake":[{list}],"units":[{list}]}}}}]}}}}]"#
+    );
+    ["a kind four times", "a kind four times, again"].map(|name| (name.to_owned(), playbook(&say)))
 }
 
 /// One instance of every `PlanError` variant, its fields filled with any
@@ -336,6 +353,8 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
         PlanError::TamperNotAlone,
         PlanError::TamperNotEnemy,
         PlanError::TamperMachineUnread,
+        PlanError::PageRefused { found: 0 },
+        PlanError::SaidTwice { what: "x" },
         PlanError::CheckOffTheGun {
             machine: String::new(),
             check: "x",
@@ -432,6 +451,8 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::TamperNotAlone
         | PlanError::TamperNotEnemy
         | PlanError::TamperMachineUnread
+        | PlanError::PageRefused { .. }
+        | PlanError::SaidTwice { .. }
         | PlanError::MisusesAMark { .. }
         | PlanError::ActsOnAStructure { .. }
         | PlanError::AreaInsideOut

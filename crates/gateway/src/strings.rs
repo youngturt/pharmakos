@@ -359,6 +359,21 @@ pub fn event_text(event: &Event) -> String {
         EventKind::LossReported => loss_reported_line(event, &seat),
         // Not whose guns: nobody knows.
         EventKind::GunfireHeard => gunfire_line(event.value),
+        EventKind::StakeOnTheAir => {
+            format!(
+                "A Stake of {seat} is on the air, with {} beats.",
+                event.value
+            )
+        }
+        // Not whether a stranger heard it: nobody knows.
+        EventKind::OwnCallKnown => format!(
+            "{} was told of a call that {} made.",
+            capitalise(&seat),
+            one_of_ours(event, &seat)
+        ),
+        EventKind::ReportTaken => report_taken_line(event, &seat),
+        // Not whose: nobody knows.
+        EventKind::VoicePlaced => voice_line(event.value),
         // M7's `sense1d-pulse`: the same words to its owner and to an enemy that
         // sees it.
         EventKind::SensorSpirePulsed => format!("A Sensor Spire of {seat} pulsed."),
@@ -1507,7 +1522,8 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
              reach"
         }
         StepFailure::NoBeaconRoom => "the seat has no room for another beacon",
-        StepFailure::NoMast => "a broadcast needs a Radio Mast",
+        StepFailure::NoMast => "no lit Radio Mast of yours hears the Stake",
+        StepFailure::NotCommissioned => "only a Stake on the roll joins the air",
         StepFailure::CommanderDead => "the commander died",
         StepFailure::FeatureLost => "the vent or seam it was bound to is gone",
         StepFailure::Unaffordable => "the treasury could not cover it",
@@ -1806,6 +1822,46 @@ fn row_name(up: u8) -> String {
 /// The square `name` names, as [`square_name`] writes it.
 fn square_named(name: &str) -> Option<Square> {
     Square::all().find(|square| square_name(*square) == name)
+}
+
+/// A voice on the air, about the square `value` names.
+fn voice_line(value: i64) -> String {
+    match u8::try_from(value) {
+        Ok(square) => format!(
+            "A voice was heard on the air about square {}.",
+            square_name(Square::from_raw(square))
+        ),
+        Err(_) => String::from("A voice was heard on the air."),
+    }
+}
+
+/// The Stake or unit of `seat` an event is about.
+fn one_of_ours(event: &Event, seat: &str) -> String {
+    use pharmakos_sim::knowledge::AssetId;
+    let what = match event.subject.map(AssetId::tag) {
+        Some(AssetId::TAG_BEACON) => "a Stake",
+        Some(AssetId::TAG_UNIT) => "a unit",
+        _ => "something",
+    };
+    format!("{what} of {seat}")
+}
+
+/// One thing home was told by radio, by its [`pharmakos_sim::say::What`].
+fn report_taken_line(event: &Event, seat: &str) -> String {
+    use pharmakos_sim::events::NewsLine;
+    use pharmakos_sim::say::What;
+    let what = NewsLine::of_value(event.value)
+        .and_then(|line| u8::try_from(line.detail).ok())
+        .and_then(What::from_id);
+    let told = match what {
+        Some(What::EnemyNear) => String::from("an enemy is near"),
+        Some(What::UnderAttack) => format!("{} was hit", one_of_ours(event, seat)),
+        Some(What::CableCut) => format!("a cable of {seat} is cut"),
+        Some(What::TargetGone) => String::from("an enemy Stake it was sent to is gone"),
+        Some(What::CommanderHunted) => format!("the commander of {seat} is hunted"),
+        None => String::from("something this build does not name"),
+    };
+    format!("A set of {seat} reported by radio, unconfirmed: {told}.")
 }
 
 const GUNFIRE_ABOUT: &str = "Gunfire heard about square ";
@@ -2920,8 +2976,8 @@ pub fn foreign_beacon_remembered(
 
 /// `get_beacon`'s sentence after another seat's beacon's, where the look it is
 /// told by is unconfirmed (`docs/design/sensing.md`, section 3.3).
-pub const UNCONFIRMED_LOOK: &str = "That look is unconfirmed: only a Stake below Vouched, or one in \
-     doubt, had it.";
+pub const UNCONFIRMED_LOOK: &str = "That look is unconfirmed: a Stake below Vouched, or one in \
+     doubt, had it, or it came by radio.";
 
 /// An age in game milliseconds as `45 s` or `3:00`, rounded down, as
 /// [`clock`] renders a fact.
@@ -3294,6 +3350,47 @@ mod tests {
         }
         for value in [-1, 256, i64::MAX] {
             assert_eq!(super::gunfire_line(value), "Gunfire heard.");
+        }
+    }
+
+    /// What a seat is told of a call and of a report: whose it was, and what of theirs.
+    #[test]
+    fn a_report_by_radio_says_what_it_is_of() {
+        use pharmakos_sim::knowledge::AssetId;
+        use pharmakos_sim::tables::{BeaconId, UnitId};
+        let stake = AssetId::of_beacon(BeaconId::new(3)).expect("an id");
+        let unit = AssetId::of_unit(UnitId::new(3)).expect("an id");
+        let line = |kind, value, subject| {
+            super::event_text(&Event {
+                subject: Some(subject),
+                ..event(kind, Some(1), value)
+            })
+        };
+        assert_eq!(
+            line(EventKind::OwnCallKnown, 90, unit),
+            "Seat 1 was told of a call that a unit of seat 1 made."
+        );
+        for (what, of, told) in [
+            (1, unit, "an enemy is near"),
+            (2, unit, "a unit of seat 1 was hit"),
+            (2, stake, "a Stake of seat 1 was hit"),
+            (3, stake, "a cable of seat 1 is cut"),
+            (4, stake, "an enemy Stake it was sent to is gone"),
+            (5, unit, "the commander of seat 1 is hunted"),
+            (9, unit, "something this build does not name"),
+        ] {
+            // However long ago it was seen, the most the field holds included: when is the
+            // feed's clock to say.
+            for carried_ms in [0, 61_500, u32::MAX] {
+                let value = pharmakos_sim::events::NewsLine {
+                    detail: what,
+                    carried_ms,
+                };
+                assert_eq!(
+                    line(EventKind::ReportTaken, value.value(), of),
+                    format!("A set of seat 1 reported by radio, unconfirmed: {told}.")
+                );
+            }
         }
     }
 

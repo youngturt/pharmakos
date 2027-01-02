@@ -138,6 +138,7 @@ pub struct Limits {
     core_blast_voxels: Option<i32>,
     sentry_fires_on_own_keybearer: bool,
     sensing: Sensing,
+    radio: pharmakos_sim::radio::RadioRows,
 }
 
 /// How high the seat's guns look from and how far they see (M7's `sense2a`):
@@ -205,6 +206,13 @@ impl Sensing {
 }
 
 impl Limits {
+    /// What a set may say and how far it carries, as the rules door read it (M8's
+    /// `voice2a`).
+    #[must_use]
+    pub const fn radio(&self) -> &pharmakos_sim::radio::RadioRows {
+        &self.radio
+    }
+
     /// Read the numbers out of a rules table.
     ///
     /// # Errors
@@ -307,6 +315,7 @@ impl Limits {
             )?,
             sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
             sensing: Sensing::from_rules(structures)?,
+            radio: *rules.radio(),
         })
     }
 

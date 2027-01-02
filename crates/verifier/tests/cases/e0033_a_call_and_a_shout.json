@@ -1,0 +1,51 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "both",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "set_say": {
+                "stake": [
+                  {
+                    "what": "UNDER_ATTACK",
+                    "for_whom": "CALL",
+                    "when": "AT_ONCE"
+                  }
+                ],
+                "units": [
+                  {
+                    "what": "ENEMY_NEAR",
+                    "for_whom": "SHOUT",
+                    "when": "AT_ONCE"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

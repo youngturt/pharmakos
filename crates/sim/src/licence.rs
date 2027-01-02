@@ -45,8 +45,9 @@
 //!
 //! # The Radio Mast's trigger
 //!
-//! None yet: the licence and the building it lets a seat queue are M8's `mast0`,
-//! and the award comes with the first message a Mast carries.
+//! The licence is earned when, at the settlement, `licences.radio_mast_beacons` of
+//! the seat's Stakes stand, its core among them (spec section 8; M8's `voice2a`).
+//! A dark Stake stands. The building it lets a seat queue is M8's `mast0`.
 //!
 //! # The check
 //!
@@ -64,8 +65,7 @@ use crate::tables::SeatId;
 /// Resonance Spire's (S3, decisions-log item 153 (3)), awarded by [`settle`];
 /// every step of the study lines (M5's `study0`, decisions-log item 324),
 /// granted by the study's pass at the same settlement; and the Sensor Spire's
-/// (M7), awarded by [`settle`]. The Radio Mast's (M8), which nothing awards
-/// yet, is held only by a fixture's seat. The table's room is one row per seat per entry,
+/// (M7) and the Radio Mast's (M8), both awarded by [`settle`]. The table's room is one row per seat per entry,
 /// so a licence a seat can hold and this list leaves out would fill the table
 /// past its room and refuse the save that holds it.
 pub const AWARDED: [Licence; 9] = [
@@ -255,9 +255,9 @@ impl LicenceTable {
 }
 
 /// The Ledger's licence check at a settlement (S3's plan, E2): for every seat
-/// still in the match, in seat order, award the Resonance Spire's licence and
-/// then the Sensor Spire's, each if its trigger holds and the seat does not yet
-/// hold it, with one `licence_awarded` event per award (`seat` the seat, `value`
+/// still in the match, in seat order, award the Resonance Spire's licence,
+/// the Sensor Spire's and then the Radio Mast's, each if its trigger holds and the
+/// seat does not yet hold it, with one `licence_awarded` event per award (`seat` the seat, `value`
 /// the licence's wire value, `subject` the loss that earned the Sensor Spire's).
 ///
 /// Called inside the tick that opens the recap, after the Ledger's income
@@ -266,6 +266,7 @@ impl LicenceTable {
 /// income is.
 pub(crate) fn settle(world: &mut crate::world::World) {
     let vents = world.rules().resonance_vents();
+    let stakes = world.rules().radio_mast_beacons();
     let seats = crate::math::index::row(world.seats().len());
     let mut index: usize = 0;
     while index < seats {
@@ -279,9 +280,21 @@ pub(crate) fn settle(world: &mut crate::world::World) {
             if let Some(lost) = world.warnings_mut().take_unwarned(seat) {
                 award_and_tell(world, seat, Licence::SensorSpire, Some(lost));
             }
+            if standing_stakes(world, seat) >= crate::math::index::row(stakes.get()) {
+                award_and_tell(world, seat, Licence::RadioMast, None);
+            }
         }
         index = index.saturating_add(1);
     }
+}
+
+/// How many of `seat`'s Stakes stand.
+fn standing_stakes(world: &crate::world::World, seat: SeatId) -> usize {
+    let beacons = world.beacons();
+    let owners = beacons.seats().iter().enumerate();
+    owners
+        .filter(|(row, owner)| **owner == seat.raw() && beacons.stands(*row))
+        .count()
 }
 
 /// Award `licence` to `seat` at this round's settlement and tell it, naming the

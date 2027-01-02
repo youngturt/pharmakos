@@ -260,13 +260,29 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Installing a rote on a tower came later in the game. Nothing you wrote was \
                    dropped.",
     },
-    // M8's `ears4`: `heard_near` asking after a voice, which nothing can hear until
-    // M8's step B.
+    // M8's `ears4`: `heard_near` asking after a voice, which no condition can until M8's
+    // `voice5`.
     Text {
         code: "E0032",
-        message: "`heard_near` asks after a VOICE, and no voice can be heard in this build; \
-                  GUNFIRE is the only sound it can ask after.",
-        beginner: "Voices on the radio come later in the game. Ask about gunfire instead.",
+        message: "`heard_near` asks after a VOICE, and GUNFIRE is the only sound it can ask \
+                  after in this build.",
+        beginner: "Your machines hear voices on the radio, but a playbook cannot wait for one \
+                   yet. Ask about gunfire instead.",
+    },
+    // M8's `voice2a`: what `set_say` may not ask for yet.
+    Text {
+        code: "E0033",
+        message: "`set_say` says something for a Mast or for anyone at all, which no set does \
+                  in this build; MURMUR is the only loudness it may ask for.",
+        beginner: "Loud calls come later in the game, with Radio Masts that listen. Murmur \
+                   instead: friends close by will hear it.",
+    },
+    Text {
+        code: "E0034",
+        message: "`set_say` says something FROM_COVER, which no set does in this build; it may \
+                  ask for AT_ONCE or ONLY_AT_HOME.",
+        beginner: "Going to cover before speaking comes later in the game. Say it at once, or \
+                   only at home.",
     },
     // --- E01xx: limits and required blocks -----------------------------------
     Text {
@@ -789,6 +805,19 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    names.",
     },
     Text {
+        code: "E0533",
+        message: "this press has `page_beats` {found}; {why}.",
+        beginner: "Putting a Stake on the air gives it a page of 16, 32 or 64 beats. Each \
+                   beat is used once, and a longer page takes longer to write. No other press \
+                   has a page.",
+    },
+    Text {
+        code: "E0534",
+        message: "this list names `{what}` twice.",
+        beginner: "Each kind of news goes once in a list: how loud it is said, and when, is \
+                   decided there.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -1111,9 +1140,9 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   raid picks {target} from what that Stake and any cabled to it have seen or \
                   been told, which may not be what your seat knows; the force waits until they \
                   {known}.",
-        beginner: "A Stake with no cable home hears only what reaches it on foot. Lay a cable to \
-                   a Stake that reports to your seat, or name the target yourself: an order \
-                   brings what it names.",
+        beginner: "A Stake with no cable home hears only what reaches it on foot or, on the air, by \
+                   radio. Lay a cable to a Stake that reports to your seat, or name the target \
+                   yourself: an order brings what it names.",
     },
     Text {
         code: "W0722",
@@ -1137,9 +1166,9 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         message: "your seat's only word of {target} is a rumour: unconfirmed, with no confirmed \
                   look beside it. Being unconfirmed refuses nothing by itself, but the word may \
                   be wrong, and the raid may find nothing there.",
-        beginner: "What a Stake below Vouched, or one in doubt, tells you is unconfirmed. Send a \
-                   scout or your commander to look first: what a unit sees for itself is \
-                   confirmed.",
+        beginner: "What a Stake below Vouched, or one in doubt, tells you is unconfirmed, and so \
+                   is what comes by radio. Send a scout or your commander to look first: what a \
+                   unit sees for itself is confirmed.",
     },
     // M8's `ears4`: a window longer than a sound is kept.
     Text {
@@ -1149,6 +1178,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   last {max} ms and no farther back.",
         beginner: "Your side forgets gunfire some time after the last shot, so a longer window \
                    finds nothing more.",
+    },
+    // M8's `voice2a`: what may be said, where nobody can say it.
+    Text {
+        code: "W0726",
+        message: "{what}, and {why}.",
+        beginner: "A Stake joins the air when your commander presses KEY there, and that needs \
+                   the Stake commissioned and a Radio Mast of yours that hears it. Until then \
+                   its news goes home on foot or by cable.",
     },
     // --- I...: information ---------------------------------------------------
     Text {
@@ -1875,6 +1912,22 @@ pub const FIX_DROP_WINDOW: &str = "Leave the window out";
 pub const NOW_IN_SIGHT: &str = "\"visible now\"";
 /// `E0210`'s `{now}`: what `VISIBLE_NOW` asks of a sound (`heard_near`).
 pub const NOW_HEARD: &str = "\"heard just now\"";
+/// `W0726`'s `{why}` where no row presses `KEY` at the Stake.
+pub const NO_ROW_KEYS_IT: &str = "no row here presses KEY at it";
+/// `W0726`'s `{what}` at a list of what to say.
+pub const SAYS_NOTHING_AT_ONCE: &str =
+    "nothing this row says AT_ONCE is sent: this Stake is not on the air";
+/// `W0726`'s `{what}` at a `KEY` press.
+pub const KEY_PRESS_FAILS: &str = "this KEY press fails: this Stake is not commissioned";
+/// `W0726`'s `{why}` where a row presses `KEY` at a Stake off the roll.
+pub const NOT_COMMISSIONED: &str =
+    "no row here presses COMMISSION at it, which a KEY press needs first";
+/// `W0726`'s `{why}` where one does, later than the `KEY`.
+pub const COMMISSIONED_TOO_LATE: &str =
+    "COMMISSION is pressed at it only after this, and a KEY press needs it first";
+/// `W0726`'s `{why}` where one does, and the press will fail.
+pub const NO_MAST_TO_KEY_IT: &str =
+    "your seat has no Radio Mast and builds none here, so the KEY press fails";
 /// `W0725`'s Fix.
 pub const FIX_HEARD_AS_LONG_AS_KEPT: &str = "Ask as far back as a sound is kept";
 /// [`FIX_VISIBLE_NOW`] for a sound (`heard_near`).
@@ -1943,6 +1996,18 @@ pub const TAMPER_AT_YOUR_OWN: &str = "this one is the seat's own";
 
 /// `E0529`'s `why` at a selector, which ranks the seat's own beacons.
 pub const TAMPER_AT_A_SELECTOR: &str = "a description picks one of the seat's own";
+
+/// `E0534`'s Fix (M8's `voice2a`).
+pub const FIX_DROP_THE_ENTRY: &str = "Leave the second one out";
+
+/// `E0533`'s `why` at a key press (M8's `voice2a`).
+pub const PAGE_OF_NO_LENGTH: &str = "a fresh page has one of the lengths the rules list";
+
+/// `E0533`'s `why` at any other press.
+pub const PAGE_BESIDE_NO_KEY: &str = "only a `KEY` press issues a page";
+
+/// `E0533`'s Fix at any other press.
+pub const FIX_DROP_THE_PAGE: &str = "Leave the page out";
 
 /// `E0530`'s Fix: leave the machine out, for the whole Stake.
 pub const FIX_DROP_THE_MACHINE: &str = "Strip the whole Stake";

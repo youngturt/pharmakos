@@ -141,7 +141,10 @@ impl World {
         if trusted {
             Word::Confirmed
         } else {
-            Word::Unconfirmed { trusted: None }
+            Word::Unconfirmed {
+                trusted: None,
+                medium: crate::picture::Medium::Told,
+            }
         }
     }
 
@@ -1102,6 +1105,7 @@ impl World {
             }
         }
         self.pictures.reach = reach;
+        self.voices.drop_the_gone(row);
         self.ground_reported(row);
         moved.clear();
         struck.clear();
@@ -1115,6 +1119,10 @@ impl World {
     /// `list`, one unit's report, told to `holder` at `now`, at the Stake in
     /// beacon row `stake`.
     fn report_to(&mut self, (holder, stake): (Holder, u32), list: Carried<'_>, now: u32) {
+        // Before its rows: a voice known for its own side's is no stranger's.
+        if let Ok(stake) = usize::try_from(stake) {
+            self.tell_of_its_calls(list.row, (holder, stake));
+        }
         let stake = self.stake_in_row(stake);
         for gone in list.struck {
             self.strike_off(holder, gone.asset, gone.strike);
@@ -1157,6 +1165,7 @@ impl World {
     /// group cut off from its core learnt too ([`World::hand_the_ground`]), and
     /// where a repair drone of the group's stands ([`World::hand_the_refuge`]).
     fn hand_off(&mut self, row: usize, holder: Holder, now: u32) {
+        self.parts(row);
         self.hand_the_refuge(row, holder);
         let room = crate::math::index::row(self.picture_cap(Holder::Unit(row)));
         let target = self.unit_target_asset(row);
@@ -2335,7 +2344,10 @@ mod tests {
             .unwrap_or_else(|| panic!("a commander"));
         let hunted = Look {
             kind: AssetKind::Commander.id(),
-            word: Word::Unconfirmed { trusted: None },
+            word: Word::Unconfirmed {
+                trusted: None,
+                medium: crate::picture::Medium::Told,
+            },
             ..look(theirs.raw(), 1)
         };
         let named = stake_look(1500, 1);
@@ -2428,6 +2440,7 @@ mod tests {
             told: seen,
             word: Word::Unconfirmed {
                 trusted: Some(sure.glimpse()),
+                medium: crate::picture::Medium::Told,
             },
             ..sure
         }
@@ -2470,7 +2483,10 @@ mod tests {
     fn a_strike_of_one_look_leaves_the_other_wherever_it_is_told() {
         let (sure, held) = (look(1310, 3), doubted(look(1310, 3), 5));
         let raw = Look {
-            word: Word::Unconfirmed { trusted: None },
+            word: Word::Unconfirmed {
+                trusted: None,
+                medium: crate::picture::Medium::Told,
+            },
             ..held
         };
         for (strike, left) in [(Strike::Doubtful(8), sure), (Strike::Trusted(8), raw)] {
@@ -2510,7 +2526,10 @@ mod tests {
             let mut world = world();
             let (_, lone_row) = lone_stake(&mut world, 12);
             let doubtful = Look {
-                word: Word::Unconfirmed { trusted: None },
+                word: Word::Unconfirmed {
+                    trusted: None,
+                    medium: crate::picture::Medium::Told,
+                },
                 ..look(1320, 1)
             };
             for holder in [Holder::Seat(SEAT), Holder::Group(lone_row)] {
@@ -2539,7 +2558,10 @@ mod tests {
         let (own, group) = (Holder::Unit(row), Holder::Group(lone_row));
         let sure = look(1330, 10);
         let raw = Look {
-            word: Word::Unconfirmed { trusted: None },
+            word: Word::Unconfirmed {
+                trusted: None,
+                medium: crate::picture::Medium::Told,
+            },
             ..doubted(sure, 20)
         };
         world.tell(group, raw);
@@ -2673,7 +2695,10 @@ mod tests {
                     ..doubted(elsewhere, 5)
                 },
                 Look {
-                    word: Word::Unconfirmed { trusted: None },
+                    word: Word::Unconfirmed {
+                        trusted: None,
+                        medium: crate::picture::Medium::Told,
+                    },
                     ..doubted(sure, 5)
                 },
             ];

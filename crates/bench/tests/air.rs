@@ -82,20 +82,23 @@ fn the_scouts_figures() {
     for seed in P3_SEEDS {
         for (scouts, sentries) in [(9, 0), (9, 28), (200, 0), (200, 28)] {
             for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
-                let load = scouting::Load {
-                    scouts,
-                    sentries,
-                    ground,
-                };
-                // Hundreds that all explore take most of a second a tick to time.
-                let ticks = if scouts > 9 && ground == Ground::Moving {
-                    60
-                } else {
-                    150
-                };
-                let of = scouting::decisions(&root, seed, load, (ticks, 3)).expect("the match");
-                println!("{seed:#018x}, {}", scouting_line(&of));
-                is_bounded(&of, load);
+                for voices in [false, true] {
+                    let load = scouting::Load {
+                        scouts,
+                        sentries,
+                        ground,
+                        voices,
+                    };
+                    // Hundreds that all explore take most of a second a tick to time.
+                    let ticks = if scouts > 9 && ground == Ground::Moving {
+                        60
+                    } else {
+                        150
+                    };
+                    let of = scouting::decisions(&root, seed, load, (ticks, 3)).expect("the match");
+                    println!("{seed:#018x}, {}", scouting_line(&of));
+                    is_bounded(&of, load);
+                }
             }
         }
     }
@@ -108,16 +111,18 @@ const POPS_BESIDE_A_WALK: u64 = 500;
 /// The most with that walk: none of these maps' takes 20,000.
 const POPS_AT_THE_MOST: u64 = 20_000;
 
-/// The most rows it may read, with `scouts` at each of three Stakes.
-fn rows_at_the_most(scouts: usize) -> u64 {
-    if scouts > 9 { 8_000 } else { 3_000 }
+/// The most rows it may read of `load`, with its scouts at each of three Stakes: a seat
+/// that keeps voices too has as many more to read as its room for them is long.
+fn rows_at_the_most(load: scouting::Load) -> u64 {
+    let of_guns = if load.scouts > 9 { 8_000 } else { 3_000 };
+    if load.voices { 2 * of_guns } else { of_guns }
 }
 
 /// `run`, of `load`, is under all of them.
 fn is_bounded(run: &scouting::Scouting, load: scouting::Load) {
     assert!(run.beside <= POPS_BESIDE_A_WALK, "{run:?}");
     assert!(run.pops <= POPS_AT_THE_MOST, "{run:?}");
-    assert!(run.rows <= rows_at_the_most(load.scouts), "{run:?}");
+    assert!(run.rows <= rows_at_the_most(load), "{run:?}");
     assert_eq!(run.pops == 0, load.ground == Ground::Spent, "{run:?}");
 }
 
@@ -129,13 +134,16 @@ fn a_decision_ticks_looking_is_bounded_work() {
     let root = workspace_root();
     for scouts in [9, 200] {
         for ground in [Ground::Explored, Ground::Moving, Ground::Spent] {
-            let load = scouting::Load {
-                scouts,
-                sentries: 28,
-                ground,
-            };
-            let run = &scouting::decisions(&root, P3_SEEDS[0], load, (12, 1)).expect("the match");
-            is_bounded(run, load);
+            for voices in [false, true] {
+                let load = scouting::Load {
+                    scouts,
+                    sentries: 28,
+                    ground,
+                    voices,
+                };
+                let run = scouting::decisions(&root, P3_SEEDS[0], load, (12, 1));
+                is_bounded(&run.expect("the match"), load);
+            }
         }
     }
 }
@@ -148,6 +156,7 @@ fn a_short_scouting_run_measures_scouts_that_look() {
             scouts: 9,
             sentries: 28,
             ground,
+            voices: false,
         };
         let run = &scouting::decisions(&root, P3_SEEDS[0], load, (12, 2)).expect("the match");
         assert_eq!((run.scouts, run.decisions), (27, 12), "{run:?}");
@@ -613,4 +622,274 @@ fn a_short_voice_run_measures_every_part() {
     assert!(joint.no_rows_ns <= joint.lines_given_ns, "{joint:?}");
     // Cut, fewer are paired; and nothing that was heard goes unheard but the murmurs.
     assert!(cut.asked.pairs < spread.asked.pairs, "{cut:?}");
+}
+
+/// The real passes, in matches as full as a match gets.
+#[cfg(test)]
+mod real {
+    use std::time::Instant;
+
+    use pharmakos_bench::p3::P3_SEEDS;
+    use pharmakos_bench::workspace_root;
+    use pharmakos_sim::holdfast::Press;
+    use pharmakos_sim::knowledge::AssetId;
+    use pharmakos_sim::math::quantity::Damage;
+    use pharmakos_sim::rules::RulesTable;
+    use pharmakos_sim::runner::{MatchSettings, Runner};
+    use pharmakos_sim::say::{ForWhom, SayEntry, SayList, Says, What, When as SayWhen};
+    use pharmakos_sim::seams::MandateKind;
+    use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, SeatId, UnitId, UnitKind};
+    use pharmakos_sim::voice::PageLength;
+    use pharmakos_sim::world::{DamageOrder, DamageTarget, PHASE_ORDER, World, WorldConfig};
+
+    /// Three seats' crowds in the middle of the map, every Stake on the air and out of touch and
+    /// every unit in the field with a page. Everybody is hit on one tick and has it to say, or
+    /// is told to say nothing.
+    struct RealCrowd {
+        runner: Runner,
+        units: Vec<(UnitId, SeatId, [i32; 2])>,
+        guns: Vec<AssetId>,
+    }
+
+    /// Units a seat, which with those it starts with is a third of a match's 300.
+    const REAL_UNITS: i32 = 96;
+    /// Stakes a seat, which with its core is a third of 40.
+    const REAL_STAKES: i32 = 12;
+    /// Ticks played: the burst, and what waits after it.
+    const REAL_TICKS: usize = 280;
+    /// Ticks between one time the crowds are put back in their places and the next: each time
+    /// every one of them plans its walk home anew, which costs far more than any voice.
+    const HELD_FOR: usize = 20;
+    /// What each phase of a tick took, in their order.
+    type Phases = [u128; PHASE_ORDER.len()];
+
+    fn real_match() -> Runner {
+        let root = workspace_root();
+        let rules = RulesTable::load(&root.join("rules/rules.v1.json")).expect("the rules");
+        let mut message = rules.message().clone();
+        let power = message.power.as_mut().expect("a power block");
+        power.core_surplus_kw = 2_000;
+        power.map_ceiling_kw = 20_000;
+        let world = World::new(&WorldConfig {
+            match_seed: P3_SEEDS[0],
+            seats: 3,
+            rules: RulesTable::from_message(&message).expect("a table"),
+            match_settings: MatchSettings {
+                segment_lengths_ms: vec![480_000],
+                round_limit: 1,
+                first_round: None,
+            },
+        })
+        .expect("a world");
+        Runner::new(world).expect("a match")
+    }
+
+    /// `apart` is how far from one another the units stand: near, they hear each other clearly,
+    /// and take each other's beats for used; far, they all speak.
+    fn real_crowd(says: bool, apart: i32) -> RealCrowd {
+        let mut runner = real_match();
+        assert!(runner.begin_push().expect("the Push begins"));
+        let world = runner.world_mut();
+        let mut list = SayList::SILENT;
+        if says {
+            for what in What::ALL {
+                let entry = SayEntry {
+                    what,
+                    for_whom: ForWhom::Murmur,
+                    when: SayWhen::AtOnce,
+                };
+                list.add(entry).expect("one of each");
+            }
+        }
+        let (mut units, mut guns) = (Vec::new(), Vec::new());
+        for raw in 0..3_u8 {
+            let seat = SeatId::new(raw);
+            let core = world.beacons().row_of_ordinal(seat, 0).expect("a core");
+            let core = BeaconId::new(*world.beacons().ids().get(core).expect("its row"));
+            guns.push(AssetId::of_beacon(core).expect("an id"));
+            let mut posts = Vec::new();
+            for n in 0..REAL_STAKES {
+                let at = world.standing_point([120 + 12 * n, 130 + 50 * i32::from(raw), 0]);
+                let post = world
+                    .place_beacon_directly(seat, at, MandateKind::Survey, PRIORITY_NORMAL)
+                    .expect("a Stake");
+                for press in [Press::Vouch, Press::Commission] {
+                    assert!(world.press_directly(post, press));
+                }
+                world
+                    .put_on_the_air(post, PageLength::SixtyFour)
+                    .expect("keyed");
+                let lists = Says {
+                    stake: list,
+                    units: list,
+                };
+                world.set_say_directly(post, lists).expect("its lists");
+                posts.push((post, at));
+            }
+            for n in 0..REAL_UNITS {
+                let (post, at) = *posts
+                    .get(usize::try_from(n.rem_euclid(REAL_STAKES)).expect("a row"))
+                    .expect("a Stake");
+                let unit = world.field_unit(seat, post, UnitKind::Raider, at);
+                let place = [
+                    192 + apart * (n.rem_euclid(12) - 6) + i32::from(raw),
+                    192 + apart * (n.div_euclid(12) - 4) + i32::from(raw),
+                ];
+                units.push((unit.expect("a unit"), seat, place));
+            }
+        }
+        // Each takes its page at its Stake.
+        for _ in 0..12 {
+            runner.step().expect("a tick").expect("the Push runs");
+            runner.clear_events();
+        }
+        RealCrowd {
+            runner,
+            units,
+            guns,
+        }
+    }
+
+    impl RealCrowd {
+        /// Raiders, since scouts held in the field choose a cell to scan on every decision, which
+        /// costs more than all of this and is timed by itself (`the_scouts_figures`).
+        ///
+        /// Each tick's time, the burst being made on its first, and the calls made.
+        fn played(&mut self) -> (Vec<Phases>, usize) {
+            let mut times = Vec::new();
+            for tick in 0..REAL_TICKS + 20 {
+                let world = self.runner.world_mut();
+                for (unit, seat, [x, y]) in &self.units {
+                    if tick % HELD_FOR == 0 {
+                        let at = world.standing_point([*x, *y, 0]);
+                        world.place_unit_directly(*unit, at);
+                    }
+                    if tick == 20 {
+                        let by = (seat.raw() + 1).rem_euclid(3);
+                        let order = DamageOrder {
+                            target: DamageTarget::Unit(*unit),
+                            amount: Damage::new(1).expect("a positive amount"),
+                            by: SeatId::new(by),
+                            source: self.guns.get(usize::from(by)).copied(),
+                        };
+                        world.request_damage(order).expect("filed");
+                    }
+                }
+                let mut took: Phases = [0; PHASE_ORDER.len()];
+                let mut slots = took.iter_mut();
+                let mut open = self
+                    .runner
+                    .phased_tick()
+                    .expect("a tick")
+                    .expect("the Push runs");
+                loop {
+                    let begun = Instant::now();
+                    let ran = open.run_next_phase().expect("a phase");
+                    if ran.is_none() {
+                        break;
+                    }
+                    *slots.next().expect("a phase of the order") = begun.elapsed().as_nanos();
+                }
+                let begun = Instant::now();
+                open.finish().expect("the tick ends");
+                *slots.next().expect("the hash") = begun.elapsed().as_nanos();
+                self.runner.clear_events();
+                if tick >= 20 {
+                    times.push(took);
+                }
+            }
+            let calls = (0..3).map(|seat| {
+                let counts = self.runner.world().voices().counts_of(seat).iter();
+                counts
+                    .map(|row| usize::try_from(row.calls).expect("a count"))
+                    .sum::<usize>()
+            });
+            (times, calls.sum())
+        }
+    }
+
+    /// What the real passes cost at a match's limits: a tick with voices less the same tick of
+    /// the same match told to say nothing, the hash in both, each tick the fastest of its
+    /// runs, and beside it the silent match less itself. Run by hand, as `the_air_figures` is, by its own name.
+    #[test]
+    #[ignore = "sizing figures for M8, run by hand (--release --ignored --exact)"]
+    fn the_real_voice_figures() {
+        for apart in [3, 9, 26] {
+            let begun = [false, false, true].map(|says| {
+                let begun = real_crowd(says, apart);
+                let save = begun.runner.capture().expect("a save");
+                (begun, save)
+            });
+            let mut held = [(); 3].map(|()| vec![[u128::MAX; PHASE_ORDER.len()]; REAL_TICKS]);
+            let mut calls = [0; 3];
+            // The three matches take turns, so that what the machine does besides falls on
+            // all of them alike.
+            for _ in 0..9 {
+                for ((begun, save), (best, calls)) in
+                    begun.iter().zip(held.iter_mut().zip(&mut calls))
+                {
+                    let mut runner = real_match();
+                    runner.restore(save).expect("it loads");
+                    let mut crowd = RealCrowd {
+                        runner,
+                        units: begun.units.clone(),
+                        guns: begun.guns.clone(),
+                    };
+                    let (times, made) = crowd.played();
+                    *calls = made;
+                    for (held, time) in best.iter_mut().zip(times) {
+                        for (held, time) in held.iter_mut().zip(time) {
+                            *held = time.min(*held);
+                        }
+                    }
+                }
+            }
+            let ([silent, again, said], [none, none_again, calls]) = (held, calls);
+            assert_eq!((none, none_again), (0, 0));
+            assert!(calls > 50, "{calls} calls");
+            // The silent match against itself: what the clock alone makes of no difference.
+            let clock = silent.iter().zip(&again).map(|(one, other)| {
+                let one: u128 = one.iter().sum();
+                other.iter().sum::<u128>().saturating_sub(one)
+            });
+            let clock = clock.max().expect("a tick").div_euclid(1_000);
+            println!("{apart} apart, silent against silent: {clock} us at the dearest tick");
+            let more: Vec<u128> = said
+                .iter()
+                .zip(&silent)
+                .map(|(with, without)| {
+                    let with: u128 = with.iter().sum();
+                    with.saturating_sub(without.iter().sum())
+                })
+                .collect();
+            let ticks = u128::try_from(more.len()).expect("a count");
+            println!(
+                "{apart} apart, {calls} calls: {} us more in the mean",
+                more.iter()
+                    .sum::<u128>()
+                    .div_euclid(ticks)
+                    .div_euclid(1_000)
+            );
+            let mut dearest: Vec<(u128, usize)> = more.iter().copied().zip(0..).collect();
+            dearest.sort_unstable_by(|a, b| b.cmp(a));
+            for (ns, tick) in dearest.into_iter().take(5) {
+                let (with, without) = (said.get(tick), silent.get(tick));
+                let (with, without) = (with.expect("a tick"), without.expect("a tick"));
+                let phases: Vec<String> = PHASE_ORDER
+                    .iter()
+                    .zip(with.iter().zip(without))
+                    .filter(|(_, (with, without))| with.abs_diff(**without) > 50_000)
+                    .map(|(phase, (with, without))| {
+                        let [with, without] = [with, without].map(|ns| ns.div_euclid(1_000));
+                        format!("{phase:?} {with} for {without}")
+                    })
+                    .collect();
+                println!(
+                    "  tick {tick}: {} us more ({})",
+                    ns.div_euclid(1_000),
+                    phases.join(", ")
+                );
+            }
+        }
+    }
 }

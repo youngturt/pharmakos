@@ -15,10 +15,12 @@
 //! ([`World::air_rows`]).
 
 use super::World;
+use crate::air::{Aerial, Floor, Shape, Sound, Strength};
+use crate::interpreter::StepFailure;
 use crate::on_the_air::{KeyRefused, Mute, OnTheAir, Set, Spoken};
 use crate::picture::{Holder, Reach};
 use crate::sight::speaks_for;
-use crate::tables::{BeaconId, SeatId};
+use crate::tables::{BeaconId, SeatId, StructureKind};
 use crate::voice::PageLength;
 
 /// Every row of a table of `count` rows.
@@ -37,7 +39,7 @@ impl World {
     /// hears from its Keybearer, whose hand presses it, what that knows of home. Its
     /// group and its units hear as the tick ends.
     ///
-    /// No playbook reaches it yet: only tests call it.
+    /// It asks for no Mast: [`World::commit_key_press`] does, which a playbook reaches.
     ///
     /// # Errors
     ///
@@ -64,10 +66,128 @@ impl World {
         Ok(())
     }
 
-    /// The set `of` speaks on the running beat: its own page holds the beat used from
-    /// here on, and it keeps where and when it spoke. Nobody hears it.
+    /// `seat`'s Keybearer presses the key of `beacon` by hand (`gp.v1.PressRow`'s `KEY`):
+    /// [`World::put_on_the_air`], within a Mast's reach.
     ///
-    /// No machine speaks yet: only tests call it.
+    /// # Errors
+    ///
+    /// Nothing is changed by any of them. In this order: [`StepFailure::BeaconGone`] for a
+    /// beacon that does not stand or is another seat's, [`StepFailure::NotCommissioned`],
+    /// and [`StepFailure::NoMast`] where no lit Mast of the seat's hears it.
+    pub(crate) fn commit_key_press(
+        &mut self,
+        seat: SeatId,
+        beacon: BeaconId,
+        length: PageLength,
+        meter: &dyn crate::seams::Meter,
+    ) -> Result<(), StepFailure> {
+        meter.rows(1);
+        let row = self
+            .beacons
+            .row_of(beacon)
+            .map_err(|_| StepFailure::BeaconGone)?
+            .index();
+        if self.beacons.seats().get(row) != Some(&seat.raw()) || !self.beacons.stands(row) {
+            return Err(StepFailure::BeaconGone);
+        }
+        let record = self.beacons.pressed().get(row);
+        if !record.is_some_and(|record| crate::holdfast::may_join(*record)) {
+            return Err(StepFailure::NotCommissioned);
+        }
+        if !self.a_mast_hears(seat, row, meter) {
+            return Err(StepFailure::NoMast);
+        }
+        self.put_on_the_air(beacon, length)
+            .map(|()| self.tell_of_the_key(seat, (beacon, row), length))
+            .map_err(|refused| match refused {
+                KeyRefused::NoStake => StepFailure::BeaconGone,
+                // E7: cannot miss: no match is long enough for the last press
+                KeyRefused::NotCommissioned | KeyRefused::PressesSpent => {
+                    StepFailure::NotCommissioned
+                }
+            })
+    }
+
+    /// `seat` is told that the Stake `beacon` in `row` is on the air, and for how many
+    /// beats: a hand of its own did it.
+    fn tell_of_the_key(
+        &mut self,
+        seat: SeatId,
+        (beacon, row): (BeaconId, usize),
+        length: PageLength,
+    ) {
+        // E7: cannot miss: a Stake that stands has a place, and an id an asset holds
+        let (Some(at), Ok(asset)) = (
+            self.beacons.positions().get(row).copied(),
+            crate::knowledge::AssetId::of_beacon(beacon),
+        ) else {
+            return;
+        };
+        self.emit(
+            self.tick,
+            crate::events::Emission::of(crate::events::EventKind::StakeOnTheAir)
+                .seat(seat)
+                .subject(asset)
+                .at(crate::knowledge::Position::from_array(at))
+                .value(i64::from(length.beats())),
+        );
+    }
+
+    /// Whether a finished Radio Mast of `seat` stands, lit or not.
+    #[must_use]
+    pub fn has_a_mast(&self, seat: SeatId) -> bool {
+        let of = self.structures.seats().iter().zip(self.structures.kinds());
+        let mut masts = (0_usize..).zip(of).filter(|(_, (owner, kind))| {
+            **owner == seat.raw()
+                && crate::tables::StructureKind::from_id(**kind)
+                    == Some(crate::tables::StructureKind::RadioMast)
+        });
+        masts.any(|(row, _)| {
+            let stands = self.structures.hit_points().get(row);
+            stands.is_some_and(|hp| hp.is_alive())
+                && self.structures.building().get(row) == Some(&false)
+        })
+    }
+
+    /// Whether a lit Mast of `seat` hears the shout of the Stake in `row` clearly, in
+    /// quiet air, as the ground lies. A Mast still going up hears nothing.
+    fn a_mast_hears(&self, seat: SeatId, row: usize, meter: &dyn crate::seams::Meter) -> bool {
+        let eye = |kind| Some(self.rules.structure(kind)?.heights.eye);
+        let stake = (self.beacons.positions().get(row))
+            .and_then(|at| crate::sight::end(*at, self.rules.beacon_row().heights.eye));
+        let (Some(stake), Some(tall)) = (stake, eye(StructureKind::RadioMast)) else {
+            return false;
+        };
+        let clearly = Some(Strength::Clear);
+        let mut read = 0_usize;
+        let hears = rows(self.structures.len()).any(|at| {
+            read = read.saturating_add(1);
+            if self.structures.kinds().get(at) != Some(&StructureKind::RadioMast.id())
+                || !crate::power::structure_is_live(self, seat, at)
+            {
+                return false;
+            }
+            let mast = self.structures.positions().get(at);
+            let Some(mast) = mast.and_then(|mast| crate::sight::end(*mast, tall)) else {
+                return false;
+            };
+            let shout = Sound::new(
+                self.rules.radio().shout,
+                (stake, Aerial::SET),
+                (mast, Aerial::Mast(Shape::Round)),
+                Floor::QUIET,
+            );
+            // A line is asked only where the ground can change the answer.
+            shout.strength(true) >= clearly
+                || (shout.strength(false) >= clearly && self.surface().clear(stake, mast))
+        });
+        meter.rows(read);
+        hears
+    }
+
+    /// The set `of` speaks on the running beat: its own page holds the beat used from
+    /// here on, and it keeps where and when it spoke. Nobody hears it: this is the page's
+    /// half of a call ([`World::voices`] has the whole), and only tests call it.
     ///
     /// # Errors
     ///
@@ -92,9 +212,10 @@ impl World {
             tick: self.tick,
             square,
         };
+        let beat = self.rules.radio().beat;
         match of {
-            Set::Stake(_) => self.on_the_air.stake_speaks(row, now),
-            Set::Unit(_) => self.on_the_air.unit_speaks(row, now),
+            Set::Stake(_) => self.on_the_air.stake_speaks(row, now, beat),
+            Set::Unit(_) => self.on_the_air.unit_speaks(row, now, beat),
         }
     }
 
@@ -116,6 +237,7 @@ impl World {
     /// The Stake just raised in `row` knows what its Keybearer knew.
     pub(super) fn a_stake_is_raised(&mut self, row: usize) {
         self.keybearer_tells(row);
+        self.voices.a_stake_is_raised(row, self.tick.raw());
     }
 
     /// The unit just made in `row` knows of home what the Stake in `stake` that made it
@@ -126,6 +248,7 @@ impl World {
         }
         let copy = self.on_the_air.copy_for(stake);
         self.on_the_air.set_copy(row, copy);
+        self.voices.forget_unit(row, self.tick.raw());
     }
 
     /// The pressed record of the Stake in `row` was written. One struck from the roll
@@ -137,7 +260,7 @@ impl World {
         }
     }
 
-    fn lives_in(&self, row: usize) -> bool {
+    pub(super) fn lives_in(&self, row: usize) -> bool {
         self.units
             .hit_points()
             .get(row)

@@ -83,13 +83,17 @@
 //! gunfire. A file that asks after a `VOICE` is `E0032` until M8's step B gives
 //! machines a voice to hear.
 //!
+//! M8's `voice2a` put `set_say` on the wire with all its values, and built a murmur said
+//! at once. `CALL` and `SHOUT` are `E0033` until its `voice2b` builds Masts that hear, and
+//! `FROM_COVER` is `E0034` until its `voice3` sends machines to ground.
+//!
 //! Nothing here reads the seat's view: every question is about the file alone,
 //! which is why the stage is structure's.
 
 use pharmakos_proto::gp::v1::beacon_filter::Side;
 use pharmakos_proto::gp::v1::{
     BeaconFilter, BeaconRef, BuildTarget, Condition, InterfaceStep, Location, Playbook, beacon_ref,
-    condition, heard_near, interface_row, location,
+    condition, heard_near, interface_row, location, say_row,
 };
 
 use crate::pointer;
@@ -119,6 +123,8 @@ pub const REFUSED_CONSTRUCTS: &[(&str, &str)] = &[
     ("selector filter `side: ENEMY_KNOWN`", "E0015"),
     ("selector filter `tags`", "E0016"),
     ("predicate `heard_near` asking after a `VOICE`", "E0032"),
+    ("a `set_say` entry for `CALL` or `SHOUT`", "E0033"),
+    ("a `set_say` entry to say `FROM_COVER`", "E0034"),
 ];
 
 /// The code this crate refuses a construct by, keyed by the sim's name for it,
@@ -189,6 +195,26 @@ fn attack_target_nearest(at: &str) -> bool {
     at.ends_with("/attack/target/beacon/nearest/filter")
 }
 
+impl Refusals<'_> {
+    /// One list of a `set_say` row at `at`.
+    fn says(&mut self, at: &str, entries: &[say_row::Entry]) {
+        for (index, entry) in entries.iter().enumerate() {
+            let here = pointer::at(at, index);
+            if matches!(
+                say_row::ForWhom::try_from(entry.for_whom),
+                Ok(say_row::ForWhom::Call | say_row::ForWhom::Shout)
+            ) {
+                self.out
+                    .emit(Diag::new("E0033", pointer::child(&here, "for_whom")));
+            }
+            if say_row::When::try_from(entry.when) == Ok(say_row::When::FromCover) {
+                self.out
+                    .emit(Diag::new("E0034", pointer::child(&here, "when")));
+            }
+        }
+    }
+}
+
 impl Visit for Refusals<'_> {
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         let rows_at = pointer::child(at, "rows");
@@ -204,6 +230,11 @@ impl Visit for Refusals<'_> {
                     "E0009",
                     pointer::child(&pointer::at(&rows_at, index), "queue_structure"),
                 ));
+            }
+            if let Some(interface_row::Row::SetSay(say)) = row.row.as_ref() {
+                let say_at = pointer::child(&pointer::at(&rows_at, index), "set_say");
+                self.says(&pointer::child(&say_at, "stake"), &say.stake);
+                self.says(&pointer::child(&say_at, "units"), &say.units);
             }
         }
     }

@@ -689,7 +689,7 @@ the cable's are built in `sense1b3-news`.
   one caption, however many lines come home with it (decided).
 - **What the seat knows of another seat's thing has two ages** (built in `sense2-wire`): how long ago it
   was seen and, where that differs, how long ago the seat was told. A look only a Stake below Vouched or
-  one in doubt had is told as unconfirmed. Where a trusted look is kept beside it (section 3.3) the row
+  one in doubt had, or one that came by radio, is told as unconfirmed. Where a trusted look is kept beside it (section 3.3) the row
   tells the unconfirmed one, which is the newer, and not the other: what is told so stands still, so
   both are of one place (decided). What the seat's commander has in sight is not unconfirmed.
   The Ledger's warnings of an old look say both ages too, and it is the first that makes a look old

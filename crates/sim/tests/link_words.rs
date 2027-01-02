@@ -26,7 +26,7 @@ use pharmakos_sim::link::words::{
     square_byte, square_of,
 };
 use pharmakos_sim::math::quantity::Tick;
-use pharmakos_sim::voice::{BEAT_TICKS, Beat};
+use pharmakos_sim::voice::{BEAT_TICKS, Beat, BeatTicks};
 
 fn words() -> impl Iterator<Item = (u8, Word)> {
     (0..=u8::MAX).filter_map(|byte| match Word::of(byte) {
@@ -567,7 +567,7 @@ fn report(things: &[u32]) -> Enc {
 }
 
 fn beat(number: u32) -> Beat {
-    Beat::at(Tick::new(number * BEAT_TICKS))
+    Beat::at(Tick::new(number * BEAT_TICKS), BeatTicks::MEASURED)
 }
 
 /// Each of the four moves the number: over 256 values of one alone, no fewer than 120

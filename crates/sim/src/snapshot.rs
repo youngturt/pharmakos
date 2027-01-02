@@ -462,7 +462,15 @@ use serde::{Deserialize, Serialize};
 /// was last in touch with home ([`crate::on_the_air::OnTheAirFile`]). The ticks are in
 /// every save, though the hash holds them only once a key was pressed. A version-42 file
 /// is refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 43;
+///
+/// **Version 44 is what may be said by radio** (M8's `voice2a`;
+/// `docs/design/signals.md`, section 4). It adds what each Stake and its units may say, and
+/// what those who left before a change go by ([`crate::say::SayColumns`]); and the voices
+/// on the air, who was asked of which, what was heard of them and what each seat is told of
+/// its own ([`crate::voices::VoicesFile`]). Each look, piece of news and thing heard says
+/// whether it came by radio. A version-43 file is refused rather than read, by the same
+/// rule.
+pub const SNAPSHOT_VERSION: u32 = 44;
 
 /// One column of the ground as the snapshot carries it: its number, the tick it
 /// was seen on, its top, its footing, its top's material and whether a vent or
@@ -619,11 +627,11 @@ impl WaysFile {
 
 /// One piece of news as the snapshot carries it: its
 /// [`crate::news::NewsKind::id`], its subject, its actor, its detail, its place
-/// (three raw Q16.16 coordinates) and the tick it was seen on.
-pub type NewsRow = (u8, u32, u8, u32, [i32; 3], u32);
+/// (three raw Q16.16 coordinates), the tick it was seen on and whether it came by radio.
+pub type NewsRow = (u8, u32, u8, u32, [i32; 3], u32, bool);
 
-/// One unconfirmed look as the snapshot carries it: its row; whether a trusted
-/// look is kept beside it, a byte; and that look's place (three raw Q16.16
+/// One unconfirmed look as the snapshot carries it: its row; a byte, 1 where a trusted
+/// look is kept beside it and 2 more where it came by radio; and that look's place (three raw Q16.16
 /// coordinates), the tick it was seen and the tick its holder was told it, all
 /// zero where none is kept.
 pub type UnconfirmedRow = (u32, u8, [i32; 3], u32, u32);
@@ -812,10 +820,20 @@ fn unconfirmed_of<'a>(
         .zip(words)
         .filter_map(|(row, word)| match word {
             crate::picture::Word::Confirmed => None,
-            crate::picture::Word::Unconfirmed { trusted: None } => Some((row, 0, [0; 3], 0, 0)),
+            crate::picture::Word::Unconfirmed {
+                trusted: None,
+                medium,
+            } => Some((row, medium.bit(2), [0; 3], 0, 0)),
             crate::picture::Word::Unconfirmed {
                 trusted: Some(sure),
-            } => Some((row, 1, sure.at.map(Fx::raw), sure.seen, sure.told)),
+                medium,
+            } => Some((
+                row,
+                1 | medium.bit(2),
+                sure.at.map(Fx::raw),
+                sure.seen,
+                sure.told,
+            )),
         })
         .collect()
 }
@@ -846,7 +864,12 @@ fn words_of(
         let (Some(word), Some(newer)) = (words.get_mut(index), seen.get(index)) else {
             return Err(SnapshotError::Ragged(what));
         };
-        let trusted = match kept {
+        let medium = match kept {
+            0 | 1 => crate::picture::Medium::Told,
+            2 | 3 => crate::picture::Medium::Radio,
+            _ => return Err(SnapshotError::Ragged(what)),
+        };
+        let trusted = match kept & 1 {
             0 if (*at, *seen_at, *told) == ([0; 3], 0, 0) => None,
             1 if seen_at < newer && told >= seen_at && *told <= tick => {
                 Some(crate::picture::Glimpse {
@@ -855,10 +878,9 @@ fn words_of(
                     told: *told,
                 })
             }
-            0 | 1 => return Err(SnapshotError::OutOfRange(what)),
-            _ => return Err(SnapshotError::Ragged(what)),
+            _ => return Err(SnapshotError::OutOfRange(what)),
         };
-        *word = crate::picture::Word::Unconfirmed { trusted };
+        *word = crate::picture::Word::Unconfirmed { trusted, medium };
     }
     Ok(words)
 }
@@ -1063,7 +1085,16 @@ impl NewsFile {
         let row = |news: &crate::news::News| {
             let at = news.at.map(Fx::raw);
             let (kind, seen) = (news.kind.id(), news.seen);
-            (kind, news.subject, news.actor, news.detail, at, seen)
+            let by_radio = news.medium == crate::picture::Medium::Radio;
+            (
+                kind,
+                news.subject,
+                news.actor,
+                news.detail,
+                at,
+                seen,
+                by_radio,
+            )
         };
         NewsFile {
             key: columns.key,
@@ -1076,7 +1107,9 @@ impl NewsFile {
     /// this build does not define, a tick not yet played, a hand of no seat of
     /// the match's `seats`, of the Stake's own seat (`owner_of` a Stake, by its
     /// raw id), at anything but a Stake, or marked in a block that is no group's,
-    /// a cut whose ends are not Stakes, or an actor named by news that has none.
+    /// a cut whose ends are not Stakes, a hit on neither a Stake nor a unit, a target gone
+    /// that is no Stake, a Keybearer hunted that is no unit, an actor named by news that has none, or
+    /// news by radio that is never said by it, or by no radio that only is.
     fn columns(
         &self,
         (tick, seats): (u32, u32),
@@ -1092,8 +1125,9 @@ impl NewsFile {
             0
         };
         let stake = |asset: u32| AssetId::new(asset).tag() == AssetId::TAG_BEACON;
+        let unit = |asset: u32| AssetId::new(asset).tag() == AssetId::TAG_UNIT;
         let mut rows = Vec::with_capacity(self.rows.len());
-        for (kind, subject, actor, detail, at, seen) in &self.rows {
+        for (kind, subject, actor, detail, at, seen, by_radio) in &self.rows {
             let kind = NewsKind::from_id(*kind).ok_or(SnapshotError::OutOfRange(what))?;
             let written = match kind {
                 NewsKind::HandSeen => {
@@ -1106,8 +1140,23 @@ impl NewsFile {
                 }
                 NewsKind::CableCut => *actor == NO_ACTOR && stake(*subject) && stake(*detail),
                 NewsKind::Lost => *actor == NO_ACTOR && u8::try_from(*detail).is_ok(),
+                NewsKind::UnderAttack => {
+                    *actor == NO_ACTOR && *detail == 0 && (stake(*subject) || unit(*subject))
+                }
+                NewsKind::TargetGone => *actor == NO_ACTOR && *detail == 0 && stake(*subject),
+                NewsKind::Hunted => u32::from(*actor) < seats && *detail == 0 && unit(*subject),
             };
-            if !written || *seen > tick {
+            let can_come_so = match kind {
+                NewsKind::HandSeen | NewsKind::Lost => !*by_radio,
+                NewsKind::CableCut => true,
+                NewsKind::UnderAttack | NewsKind::TargetGone | NewsKind::Hunted => *by_radio,
+            };
+            let medium = if *by_radio {
+                crate::picture::Medium::Radio
+            } else {
+                crate::picture::Medium::Told
+            };
+            if !written || !can_come_so || *seen > tick {
                 return Err(SnapshotError::OutOfRange(what));
             }
             rows.push(News {
@@ -1117,6 +1166,7 @@ impl NewsFile {
                 detail: *detail,
                 at: at.map(Fx::from_raw),
                 seen: *seen,
+                medium,
             });
         }
         Ok(crate::news::NewsColumns {
@@ -1130,7 +1180,7 @@ impl NewsFile {
 /// Whether `blueprint` is what a look of a thing of kind `kind`
 /// ([`crate::knowledge::AssetKind::id`]) names: a structure's its row's kind, a
 /// unit's its own (M7's `sense1b3`), and any other nothing.
-fn names_its_kind(blueprint: u8, kind: u8) -> bool {
+pub(crate) fn names_its_kind(blueprint: u8, kind: u8) -> bool {
     use crate::knowledge::AssetKind;
     use crate::tables::StructureKind;
     match AssetKind::from_id(kind) {
@@ -1593,6 +1643,10 @@ pub struct Snapshot {
     pub ears: crate::ears::EarsFile,
     /// The keys, the sets and the last touches (M8's `voice1`).
     pub on_the_air: crate::on_the_air::OnTheAirFile,
+    /// The voices on the air, and what is kept of them (M8's `voice2a`).
+    pub voices: crate::voices::VoicesFile,
+    /// What may be said by radio (M8's `voice2a`).
+    pub say: crate::say::SayColumns,
     /// S3's `lic` (version 15): each Ledger licence's seat, per row, ascending
     /// by seat then licence ([`crate::licence::LicenceTable`]).
     pub licence_seat: Vec<u8>,
@@ -1944,6 +1998,8 @@ impl Default for Snapshot {
             kept: crate::kept::KeptColumns::default(),
             ears: crate::ears::EarsFile::default(),
             on_the_air: crate::on_the_air::OnTheAirFile::default(),
+            voices: crate::voices::VoicesFile::default(),
+            say: crate::say::SayColumns::default(),
             licence_seat: Vec::new(),
             licence_kind: Vec::new(),
             licence_round: Vec::new(),
@@ -2778,6 +2834,8 @@ impl Snapshot {
             kept: crate::kept::KeptColumns::of(world.kept()),
             ears: crate::ears::EarsFile::of(world.ears()),
             on_the_air: crate::on_the_air::OnTheAirFile::of(world.on_the_air()),
+            voices: crate::voices::VoicesFile::of(world.voices()),
+            say: crate::say::SayColumns::of(world),
             licence_seat: world.licences().rows().iter().map(|row| row.seat).collect(),
             licence_kind: world
                 .licences()
@@ -3335,15 +3393,18 @@ impl Snapshot {
         let defend = self.restore_defend(&beacons)?;
         let explored = self.restore_explored()?;
         self.check_charges(world.rules(), beacon_limit)?;
-        let attack = self.restore_attack(&beacons, world.rules())?;
+        let mut attack = self.restore_attack(&beacons, world.rules())?;
         let licences = self.restore_licences(&seats)?;
         let rotes = self.restore_rotes(&beacons, beacon_limit, world.rules())?;
         let holdfast = self.restore_holdfast(crate::math::index::row(seat_count))?;
 
         let targets = self.restore_targets(world)?;
-        let kept = self
+        let mut kept = self
             .kept
             .restore(world.rules().map_last_voxel())
+            .map_err(SnapshotError::OutOfRange)?;
+        self.say
+            .restore(&mut beacons, &mut kept, &mut attack)
             .map_err(SnapshotError::OutOfRange)?;
         Self::check_kept((&beacons, &units), &attack, &kept)?;
         Self::check_list_rooms(&beacons, &targets, (&attack, &kept), seat_count)?;
@@ -3411,6 +3472,24 @@ impl Snapshot {
                     beacons: &beacons,
                     units: &units,
                     tick: Tick::new(self.tick),
+                    beat: world.rules().radio().beat,
+                },
+            )
+            .map_err(|refused| SnapshotError::OutOfRange(refused.0))?;
+        let voices = self
+            .voices
+            .restore(
+                crate::world::voice_rooms_of(
+                    world.rules(),
+                    (seat_count, world.beacon_limit(), world.unit_limit()),
+                ),
+                crate::voices::VoiceHolders {
+                    beacons: &beacons,
+                    units: &units,
+                    tick: self.tick,
+                    next: ears.board.next(),
+                    squares: world.rules().squares(),
+                    air: &on_the_air,
                 },
             )
             .map_err(|refused| SnapshotError::OutOfRange(refused.0))?;
@@ -3449,6 +3528,7 @@ impl Snapshot {
             kept,
             ears,
             on_the_air,
+            voices,
             credit,
             shells,
             defend,

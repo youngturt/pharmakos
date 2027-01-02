@@ -914,9 +914,11 @@ pub enum StepFailure {
     IllegalSite,
     /// There is no room in the beacon table for another beacon.
     NoBeaconRoom,
-    /// A `broadcast` with no Radio Mast. The verifier rejects one at plan time;
-    /// if one reaches the interpreter it fails loudly rather than being a
-    /// silent no-op (S4).
+    /// A key press where no lit Radio Mast of the seat's hears the beacon's shout clearly
+    /// (M8's `voice2a`): one word for a Mast that fell, went dark, was walled off or never
+    /// reached. And a `broadcast` with no Radio Mast: the verifier rejects one at plan
+    /// time; if one reaches the interpreter it fails loudly rather than being a silent
+    /// no-op (S4).
     NoMast,
     /// The commander died while the step was running.
     CommanderDead,
@@ -1000,6 +1002,10 @@ pub enum StepFailure {
     /// (M6's `tamp0`; [`crate::tamper`]): the commander was hit, left reach,
     /// or the target fell. Nothing is applied and the time is lost.
     TamperBroken,
+    /// A key press at a beacon that holds no commission (M8's `voice2a`;
+    /// `docs/design/signals.md`, section 4: a commission puts a Stake on the cable roll,
+    /// and a key puts it on the air). A ward holds none. The row presses nothing.
+    NotCommissioned,
 }
 
 impl StepFailure {
@@ -1008,7 +1014,7 @@ impl StepFailure {
     /// `tests/interpreter.rs`'s `every_step_failure_has_a_unique_id` walks it,
     /// which is what makes the ordering claim checked rather than asserted —
     /// the array was out of order when it was only a doc comment.
-    pub const ALL: [StepFailure; 24] = [
+    pub const ALL: [StepFailure; 25] = [
         StepFailure::Timeout,
         StepFailure::NoTarget,
         StepFailure::NoPath,
@@ -1033,6 +1039,7 @@ impl StepFailure {
         StepFailure::NotEntered,
         StepFailure::NotVouchedByHand,
         StepFailure::TamperBroken,
+        StepFailure::NotCommissioned,
     ];
 
     /// The id `not_own` carried until S1: **retired, never reused**. It told a
@@ -1069,6 +1076,7 @@ impl StepFailure {
             StepFailure::NotEntered => 23,
             StepFailure::NotVouchedByHand => 24,
             StepFailure::TamperBroken => 25,
+            StepFailure::NotCommissioned => 26,
         }
     }
 
@@ -1100,6 +1108,7 @@ impl StepFailure {
             StepFailure::NotEntered => "not_entered",
             StepFailure::NotVouchedByHand => "not_vouched_by_hand",
             StepFailure::TamperBroken => "tamper_broken",
+            StepFailure::NotCommissioned => "not_commissioned",
         }
     }
 

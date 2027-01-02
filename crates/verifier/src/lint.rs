@@ -21,6 +21,7 @@
 //! | A handler an earlier one wins every time both are true | `W0702` | **S3**, here (task `vfy5`) |
 //! | A reference to an enemy beacon resting on a sighting older than the reach window, an Attack target aside | `W0703` | **S2** (task `vfy2`); retired by S3's `vfy6`, since an enemy handle outside an Attack target is refused (`E0421`) and an Attack target's freshness is `E0418`'s and, past the window for a Stake, `W0720`'s |
 //! | A `heard_near` whose window is longer than a sound is kept (`sensing.ear_memory_ms`), with a Fix that writes how long it is | `W0725` | M8's `ears4`, here |
+//! | What to say at once, at a Stake that is not on the air and that no row puts there | `W0726` | M8's `voice2a`, here |
 //! | Selector previews — "if this resolved now, it would pick…" | `I0002` | **S3** |
 //!
 //! A lint is **advice**, never a refusal: everything this stage can raise is a
@@ -92,8 +93,9 @@ use pharmakos_proto::gp::v1::cmdr_hp_pct::Cmp;
 use pharmakos_proto::gp::v1::feature_ref::{self, Coverage, Rank};
 use pharmakos_proto::gp::v1::int_compare::Op;
 use pharmakos_proto::gp::v1::{
-    BuildTarget, Condition, Handler, IntCompare, Location, MandateSettings, Playbook, Step, Voxel,
-    condition, freshness, location, mandate_settings, step,
+    BuildTarget, Condition, Handler, IntCompare, InterfaceStep, Location, MandateSettings,
+    Playbook, Step, Voxel, beacon_ref, condition, freshness, interface_row, location,
+    mandate_settings, press_row, say_row, step,
 };
 use pharmakos_proto::json::Json;
 
@@ -122,9 +124,14 @@ pub(crate) fn run(
         current: None,
         columns: Vec::new(),
         walls: Vec::new(),
+        said: Vec::new(),
+        keyed: Vec::new(),
+        commissioned: Vec::new(),
+        raises_a_mast: false,
         out,
     };
     walk::walk(playbook, &mut lints);
+    lints.unsent();
     shadowed(playbook, out);
 }
 
@@ -549,7 +556,94 @@ struct Lints<'a> {
     /// removal: a removal at a wall's exact anchor takes out the wall, and
     /// not the point target on its column.
     walls: Vec<Voxel>,
+    /// The `set_say` rows that say something at once, each with the Stake it is set at,
+    /// for `W0726`.
+    said: Vec<(String, String)>,
+    /// The rows that press `KEY`.
+    keyed: Vec<Keyed>,
+    /// The rows that press `COMMISSION`, each with the Stake it is pressed at, or `None`
+    /// for one named by description, which may be any.
+    commissioned: Vec<(Option<String>, Place)>,
+    /// Whether the file has a Radio Mast built.
+    raises_a_mast: bool,
     out: &'a mut Builder,
+}
+
+impl Lints<'_> {
+    /// `W0726` (M8's `voice2a`): what a Stake is told to say at once, where it is not on
+    /// the air and will not be; and a `KEY` press at a Stake nobody has commissioned. Only
+    /// a Stake the file names is judged: which one a description reads is settled as the
+    /// visit begins.
+    fn unsent(&mut self) {
+        let has_a_mast = self.scope.has_a_mast() || self.raises_a_mast;
+        let keyed = core::mem::take(&mut self.keyed);
+        for (at, stake) in core::mem::take(&mut self.said) {
+            if self.scope.is_on_the_air(&stake) {
+                continue;
+            }
+            // One press that works puts it on the air, whatever became of the others.
+            let here = keyed.iter().filter(|key| key.stake == stake);
+            let presses: Vec<_> = here.map(|key| self.comes_too_soon(key)).collect();
+            let why = match (presses.first().copied(), has_a_mast) {
+                (None, _) => strings::NO_ROW_KEYS_IT,
+                (Some(Some(why)), _) if presses.iter().all(Option::is_some) => why,
+                (Some(_), true) => continue,
+                (Some(_), false) => strings::NO_MAST_TO_KEY_IT,
+            };
+            let what = strings::SAYS_NOTHING_AT_ONCE;
+            self.out
+                .emit(Diag::new("W0726", at).arg("what", what).arg("why", why));
+        }
+        for key in keyed {
+            if let Some(why) = self.comes_too_soon(&key) {
+                let what = strings::KEY_PRESS_FAILS;
+                self.out
+                    .emit(Diag::new("W0726", key.at).arg("what", what).arg("why", why));
+            }
+        }
+    }
+
+    /// Why the Stake `key` is pressed at is not commissioned by then, or `None` where it is
+    /// or may be: the snapshot shows it off the roll, and no row could put it there first.
+    /// Rows of another list may come before it. Of a Stake the snapshot does not hold,
+    /// nothing is known.
+    fn comes_too_soon(&self, key: &Keyed) -> Option<&'static str> {
+        let known = self.scope.beacon(&key.stake)?;
+        if known.side != crate::scope::Ownership::Own
+            || self.scope.holdfast(&key.stake).roll != crate::scope::Roll::Off
+        {
+            return None;
+        }
+        let mut why = strings::NOT_COMMISSIONED;
+        for (stake, (step, row)) in &self.commissioned {
+            if stake.as_ref().is_some_and(|stake| *stake != key.stake) {
+                continue;
+            }
+            let after = match (step, key.place.0) {
+                (Some((list, entry)), Some((of, at))) => {
+                    *list == of && (*entry, *row) > (at, key.place.1)
+                }
+                _ => false,
+            };
+            if !after {
+                return None;
+            }
+            why = strings::COMMISSIONED_TOO_LATE;
+        }
+        Some(why)
+    }
+}
+
+/// A row's place in the file: its step's list and place there, and its own in the visit.
+type Place = (Option<(List, usize)>, usize);
+
+/// A row that presses `KEY`.
+struct Keyed {
+    /// Its pointer.
+    at: String,
+    /// The Stake it is pressed at.
+    stake: String,
+    place: Place,
 }
 
 /// One voxel-anchored point Build target -- any blueprint but a wall -- a
@@ -596,6 +690,57 @@ impl Visit for Lints<'_> {
         self.current = Some((list, index));
         self.columns.clear();
         self.walls.clear();
+    }
+
+    /// What `W0726` reads of a visit: who it lets say what, and whom it keys.
+    fn interface(&mut self, at: &str, interface: &InterfaceStep) {
+        let named = match interface
+            .beacon
+            .as_ref()
+            .and_then(|beacon| beacon.r#ref.as_ref())
+        {
+            Some(beacon_ref::Ref::BeaconId(stake)) => Some(stake),
+            _ => None,
+        };
+        for (index, row) in interface.rows.iter().enumerate() {
+            if let Some(interface_row::Row::Press(press)) = row.row.as_ref()
+                && press.kind == i32::from(press_row::Kind::Commission)
+            {
+                let place = (self.current, index);
+                self.commissioned.push((named.cloned(), place));
+            }
+        }
+        let Some(stake) = named else {
+            return;
+        };
+        let rows_at = pointer::child(at, "rows");
+        for (index, row) in interface.rows.iter().enumerate() {
+            match row.row.as_ref() {
+                Some(interface_row::Row::SetSay(say)) => {
+                    let at_once =
+                        |said: &say_row::Entry| said.when == i32::from(say_row::When::AtOnce);
+                    if say.stake.iter().chain(&say.units).any(at_once) {
+                        let here = pointer::child(&pointer::at(&rows_at, index), "set_say");
+                        self.said.push((here, stake.clone()));
+                    }
+                }
+                Some(interface_row::Row::Press(press))
+                    if press.kind == i32::from(press_row::Kind::Key) =>
+                {
+                    let here = pointer::child(&pointer::at(&rows_at, index), "press");
+                    self.keyed.push(Keyed {
+                        at: here,
+                        stake: stake.clone(),
+                        place: (self.current, index),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn build_target(&mut self, _at: &str, target: &BuildTarget) {
+        self.raises_a_mast |= target.blueprint_id == "radio_mast";
     }
 
     /// `W0714` (decisions-log items 246 and 247): a seat holds one point

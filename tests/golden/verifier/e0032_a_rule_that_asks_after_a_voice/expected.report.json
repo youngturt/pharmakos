@@ -33,14 +33,14 @@
       "code": "E0032",
       "severity": "ERROR",
       "path": "/declarative/handlers/0/when/heard_near/sound",
-      "message": "`heard_near` asks after a VOICE, and no voice can be heard in this build; GUNFIRE is the only sound it can ask after.",
-      "beginner": "Voices on the radio come later in the game. Ask about gunfire instead."
+      "message": "`heard_near` asks after a VOICE, and GUNFIRE is the only sound it can ask after in this build.",
+      "beginner": "Your machines hear voices on the radio, but a playbook cannot wait for one yet. Ask about gunfire instead."
     }
   ],
-  "report_hash": "Zs43eJIilOw=",
-  "rules_hash": "JoXlexI//Bg=",
+  "report_hash": "7jfgwRDiOJc=",
+  "rules_hash": "SzgI1HNO6bI=",
   "plan_fingerprint": "rmtSj+POa+A=",
-  "verifier_version": "0.1.0-s4.25",
+  "verifier_version": "0.1.0-s4.26",
   "size_units": 3,
   "size_budget": 128
 }

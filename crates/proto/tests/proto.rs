@@ -1238,8 +1238,8 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 27,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, revision 21 M7's heights and sensing rows, revision 22 the kin line's second step, revision 23 the Sensor Spire's rows, revision 24 the Radio Mast's rows, revision 25 M8's hearing rows, revision 26 the Radio Mast's height, and revision 27 how far a guard goes to look"
+        table.revision, 28,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, revision 19 the strips' times, revision 20 what a stripped machine adds to a scan, revision 21 M7's heights and sensing rows, revision 22 the kin line's second step, revision 23 the Sensor Spire's rows, revision 24 the Radio Mast's rows, revision 25 M8's hearing rows, revision 26 the Radio Mast's height, revision 27 how far a guard goes to look, and revision 28 the air's rows"
     );
     // Revision 23 (M7's `sense1d-contract`; `sensing.md`, section 6): the
     // Sensor Spire starts at the Resonance Spire's own row and build time, and
@@ -1535,6 +1535,43 @@ fn a_guard_goes_a_base_sphere_past_its_own_to_look() {
     // Revision 27 (M8's `ears4`; `sensing.md`, section 3.6).
     let defend = committed_rules_table().defend.expect("the defend block");
     assert_eq!(defend.look_past_sphere_voxels, 24);
+}
+
+#[test]
+fn the_rules_table_carries_the_airs_rows() {
+    // Revision 28 (M8's `voice2a`; `m8-plan-voices.md`, section 3).
+    let table = committed_rules_table();
+    let licences = table.licences.expect("the licences block");
+    assert_eq!(licences.radio_mast_beacons, 3, "spec section 8");
+    let times = table.interface_times.expect("the interface times");
+    assert_eq!(
+        (
+            times.press_key_ms,
+            times.press_key_beat_ms,
+            times.set_say_ms
+        ),
+        (3000, 50, 2500)
+    );
+    let radio = table.radio.expect("the radio block");
+    assert_eq!(
+        (
+            radio.murmur_reach_voxels,
+            radio.shout_reach_voxels,
+            radio.beat_ms,
+            radio.page_beats,
+            radio.items_a_call,
+        ),
+        (48, 192, 15_000, vec![16, 32, 64], 5)
+    );
+    assert_eq!(
+        (
+            radio.unit_voice_room,
+            radio.group_voice_room,
+            radio.seat_voice_room,
+            radio.call_log_room,
+        ),
+        (16, 64, 128, 128)
+    );
 }
 
 #[test]

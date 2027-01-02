@@ -21,7 +21,7 @@ section collects what lands, and the next tag's own pull request renames it to t
 ### Saves and replays
 
 A match saved by `0.4.0-m7` or earlier does not load in this build, and its private replay does not
-play back: the rules table is at revision 27 and the save's world has changed.
+play back: the rules table is at revision 28 and the save's world has changed.
 
 ### Orders in the field
 
@@ -67,7 +67,26 @@ play back: the rules table is at revision 27 and the save's world has changed.
 
 ### Radio Mast
 
-- The Radio Mast, 12 high, and its licence are in the rules, and nothing awards the licence yet.
+- The Radio Mast, 12 high. **You earn its licence by holding three Stakes, your core among them, as a round
+  is settled.**
+
+### The first words by radio
+
+- **A new press, KEY, puts a Stake on the air.** The Stake must be commissioned, and a lit Radio Mast of yours
+  must hear it from there; a hill or a wall can be in the way. The press issues a page of 16, 32 or 64 beats
+  of 15 seconds, and a longer page is a longer press.
+- **A new row, "what may be said", tells a Stake what its own set and its machines' sets may say**: an enemy
+  near, under attack, a cable cut, an Attack's target gone, your commander hunted. Each is a murmur, heard
+  clearly within 24 voxels and faintly to 48, half that behind a hill, and said at once or only told at home.
+  Silence is the default.
+- **A scout in the field can tell its Stake what it sees without walking in.** What comes by radio is
+  unconfirmed until one of your own machines sees it or brings the same look home, and nothing ever fires on it.
+- **Each beat of a page is used once.** One that has been heard used is silent, so a Stake or a unit that has
+  used or heard them all says nothing until the Stake is keyed again. A seat makes one call a tick.
+- **Other seats hear you too.** A voice that is not read is a rough place, as gunfire is, and no seat is told
+  whose it was. Showing it on the map, and the page that counts your calls, come later in this stage.
+- **The Ledger warns where nothing would be sent** (`W0726`): a Stake off the air that no row keys, or a press
+  that fails for want of a Mast.
 
 ## 0.4.0-m7
 

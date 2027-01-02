@@ -506,6 +506,20 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
     },
+    // M8's `voice2a`: the values of `set_say` its later lanes give an effect
+    // ([`crate::refusals`]).
+    Entry {
+        code: "E0033",
+        family: Family::DecodeAndVersion,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    Entry {
+        code: "E0034",
+        family: Family::DecodeAndVersion,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
     // --- E01xx: limits and required blocks -----------------------------------
     Entry {
         code: "E0101",
@@ -1136,6 +1150,23 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
     },
+    // M8's `voice2a`: a key press whose page is no length the rules table lists, or a
+    // page beside a press that issues none (`PlanError::PageRefused`). A question about
+    // the file and the rules table.
+    Entry {
+        code: "E0533",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    // M8's `voice2a`: a `set_say` list that names one kind of news twice
+    // (`PlanError::SaidTwice`).
+    Entry {
+        code: "E0534",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until
@@ -1501,6 +1532,15 @@ pub const CATALOGUE: &[Entry] = &[
     // a warning.
     Entry {
         code: "W0725",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    // M8's `voice2a`: a list of what to say at once, at a Stake that is not on the air and
+    // that no row puts there, which is written, and nothing is sent; and a `KEY` press at a
+    // Stake nobody has commissioned, which fails.
+    Entry {
+        code: "W0726",
         family: Family::ScheduleConflictsAndStaleness,
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),

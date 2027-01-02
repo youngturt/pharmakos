@@ -1117,6 +1117,12 @@ fn beacon_row_is_live(world: &World, row: usize) -> bool {
         && beacons.dormant().get(row).copied() == Some(false)
 }
 
+/// Whether the structure at `row` is `seat`'s, standing, finished, and homed to a
+/// beacon that is lit.
+pub(crate) fn structure_is_live(world: &World, seat: SeatId, row: usize) -> bool {
+    structure_counts(world, seat, row, Lighting::AsIs)
+}
+
 /// Whether the structure at `row` is `seat`'s, standing, finished, and homed to
 /// a beacon that counts as lit.
 fn structure_counts(world: &World, seat: SeatId, row: usize, lighting: Lighting) -> bool {

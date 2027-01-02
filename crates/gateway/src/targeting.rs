@@ -1142,6 +1142,7 @@ fn row_anchors<'a>(row: &'a InterfaceRow, at: &str) -> Vec<(String, &'a FeatureR
         Some(
             Row::SetPriority(_)
             | Row::SetKinTag(_)
+            | Row::SetSay(_)
             | Row::Recycle(_)
             | Row::QueueStructure(_)
             | Row::InstallRote(_)

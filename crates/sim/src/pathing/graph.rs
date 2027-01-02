@@ -103,6 +103,12 @@ impl SeatGraph {
         }
     }
 
+    /// The ground as its seat knows it.
+    #[must_use]
+    pub const fn surface(&self) -> &Surface {
+        &self.surface
+    }
+
     /// Whether `scratch` serves a search over it ([`Scratch::serves`]).
     pub(crate) fn is_served_by(&self, scratch: &Scratch) -> bool {
         scratch.serves(&self.surface, &self.clusters)

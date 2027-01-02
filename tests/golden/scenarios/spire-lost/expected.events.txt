@@ -67,6 +67,7 @@
 9600	settled	0
 9600	settled	1
 9600	licence_awarded	0
+9600	licence_awarded	0
 9600	stake_entered	0
 9600	stake_entered	0
 9600	lull_opened	-
@@ -131,6 +132,7 @@
 22571	beacon_destroyed	0
 22571	structure_ruined	-
 22571	seat_eliminated	-
+22571	licence_voided	0
 22571	licence_voided	0
 22571	segment_ended	-
 22571	recap_opened	-

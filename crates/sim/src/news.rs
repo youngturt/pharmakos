@@ -6,8 +6,10 @@
 //!
 //! A look says where another seat's thing is. Some of what a machine sees is
 //! no look, and its seat knows it only once it is told: a hand at work at one
-//! of the seat's Stakes, the place its cable was cut, and a thing of its own
-//! seen lost. Each is a [`News`], of one of three closed kinds, written to the
+//! of the seat's Stakes, the place its cable was cut, a thing of its own
+//! seen lost, and what only a voice on the air tells (M8's `voice2a`): who was hit,
+//! whose target is gone, and that the Keybearer is hunted. Each is a [`News`], of one of
+//! six closed kinds, written to the
 //! holder of the sensor that saw it and moved as looks are (`World::learn`,
 //! in `crates/sim/src/world/news.rs`): reported at a Stake, handed to a unit
 //! as it leaves one, copied by a cut, merged by a join, read by a commander
@@ -22,7 +24,7 @@
 
 use crate::encoding::Enc;
 use crate::math::fixed::Fx;
-use crate::picture::{BlocksRefused, NO_KEY};
+use crate::picture::{BlocksRefused, Medium, NO_KEY};
 use crate::reserved::Reserved;
 use crate::tables::SeatId;
 
@@ -36,11 +38,24 @@ pub enum NewsKind {
     CableCut,
     /// A thing of the seat's own, lost.
     Lost,
+    /// A Stake or a unit of the seat's said that it was hit.
+    UnderAttack,
+    /// One said that the target of its attack is gone.
+    TargetGone,
+    /// One said that an armed enemy has the seat's Keybearer in range.
+    Hunted,
 }
 
 impl NewsKind {
     /// Every kind, in ascending id order.
-    pub const ALL: [NewsKind; 3] = [NewsKind::HandSeen, NewsKind::CableCut, NewsKind::Lost];
+    pub const ALL: [NewsKind; 6] = [
+        NewsKind::HandSeen,
+        NewsKind::CableCut,
+        NewsKind::Lost,
+        NewsKind::UnderAttack,
+        NewsKind::TargetGone,
+        NewsKind::Hunted,
+    ];
 
     /// The kind's id in the hash and the snapshot. Never reused.
     #[must_use]
@@ -49,6 +64,9 @@ impl NewsKind {
             NewsKind::HandSeen => 1,
             NewsKind::CableCut => 2,
             NewsKind::Lost => 3,
+            NewsKind::UnderAttack => 4,
+            NewsKind::TargetGone => 5,
+            NewsKind::Hunted => 6,
         }
     }
 
@@ -59,8 +77,27 @@ impl NewsKind {
             1 => Some(NewsKind::HandSeen),
             2 => Some(NewsKind::CableCut),
             3 => Some(NewsKind::Lost),
+            4 => Some(NewsKind::UnderAttack),
+            5 => Some(NewsKind::TargetGone),
+            6 => Some(NewsKind::Hunted),
             _ => None,
         }
+    }
+
+    /// Whether it is only ever said by radio. Every other kind is seen first.
+    #[must_use]
+    pub const fn is_only_said(self) -> bool {
+        match self {
+            NewsKind::UnderAttack | NewsKind::TargetGone | NewsKind::Hunted => true,
+            NewsKind::HandSeen | NewsKind::CableCut | NewsKind::Lost => false,
+        }
+    }
+
+    /// Whether it is of the Push it happened in, and nobody brings it into the next: the
+    /// Lull told each seat all of it.
+    #[must_use]
+    pub const fn is_of_its_push(self) -> bool {
+        matches!(self, NewsKind::Lost) || self.is_only_said()
     }
 }
 
@@ -78,20 +115,24 @@ pub struct News {
     /// What it is about.
     pub kind: NewsKind,
     /// The thing it is about, as [`crate::knowledge::AssetId::raw`]: the Stake
-    /// a hand was at, the cable's near end, or the thing lost.
+    /// a hand was at, the cable's near end, the thing lost, the Stake or unit hit, the
+    /// target gone, or the Keybearer hunted.
     pub subject: u32,
-    /// Whose commander the hand was, or [`NO_ACTOR`] for the other kinds.
+    /// Whose commander the hand was, whose the hunter is, or [`NO_ACTOR`] for the other
+    /// kinds.
     pub actor: u8,
     /// A hand: the machine it worked at, a
     /// [`crate::tables::StructureKind::id`], or 0 for the key-core, and in a
     /// group's row whether it was marked ([`HAND_MARKED`]). A cut: the
     /// cable's far end, as [`crate::knowledge::AssetId::raw`]. A loss: the lost
-    /// thing's kind id in its own table, 0 for a Stake.
+    /// thing's kind id in its own table, 0 for a Stake. Of the others, 0.
     pub detail: u32,
     /// Where it was.
     pub at: [Fx; 3],
     /// The tick it was last seen on.
     pub seen: u32,
+    /// How it came.
+    pub medium: Medium,
 }
 
 /// What makes two pieces of news one: the kind, the subject, the actor, and a
@@ -104,7 +145,11 @@ impl News {
     pub const fn key(&self) -> NewsKey {
         let far = match self.kind {
             NewsKind::CableCut => self.detail,
-            NewsKind::HandSeen | NewsKind::Lost => 0,
+            NewsKind::HandSeen
+            | NewsKind::Lost
+            | NewsKind::UnderAttack
+            | NewsKind::TargetGone
+            | NewsKind::Hunted => 0,
         };
         (self.kind, self.subject, self.actor, far)
     }
@@ -113,7 +158,7 @@ impl News {
 /// What [`NewsBlocks::write`] did with a piece of news.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NewsWrote {
-    /// The holder knew nothing of it.
+    /// The holder knew nothing of it, or had only a report of it by radio.
     New,
     /// The holder knew nothing of it, and forgot its oldest news for it.
     NewOverOldest,
@@ -122,7 +167,7 @@ pub enum NewsWrote {
         /// The tick of the word it replaced.
         over: u32,
     },
-    /// The holder knew it, seen as late or later.
+    /// The holder knew it, seen as late or later, or this is a report of what it saw.
     Known,
     /// The block is full of newer news, so this one, the oldest, made way.
     Oldest,
@@ -362,6 +407,7 @@ const BLANK: News = News {
     detail: 0,
     at: [Fx::ZERO; 3],
     seen: 0,
+    medium: Medium::Told,
 };
 
 impl NewsBlocks {
@@ -469,9 +515,11 @@ impl NewsBlocks {
             .and_then(|at| rows.get(at).copied())
     }
 
-    /// Write `news` into block `b`: the word seen last is kept, and in a full
-    /// block the oldest of its rows and `news` makes way, ties to the lowest
-    /// [`News::key`]. So the order news is written in changes nothing.
+    /// Write `news` into block `b`. A word that came by no radio stands over one that did,
+    /// whatever their ticks, and is new to who had only the report; of two alike in that the
+    /// word seen last is kept. In a full block the oldest of its rows and `news` makes way,
+    /// ties to the lowest [`News::key`]. So the order news is written in changes nothing,
+    /// but in a full block where a report gives way to an older word seen.
     pub fn write(&mut self, b: usize, news: News) -> NewsWrote {
         let (Some(start), Some(len)) = (self.start(b), self.len.get(b).copied()) else {
             return NewsWrote::Refused;
@@ -485,7 +533,11 @@ impl NewsBlocks {
             let Some(row) = self.rows.get_mut(start.saturating_add(at)) else {
                 return NewsWrote::Refused;
             };
-            if row.seen >= news.seen {
+            if news.medium < row.medium {
+                *row = news;
+                return NewsWrote::New;
+            }
+            if news.medium > row.medium || row.seen >= news.seen {
                 return NewsWrote::Known;
             }
             let over = row.seen;
@@ -594,7 +646,7 @@ impl NewsBlocks {
             // E7: cannot miss: a block holds at most its `u32` room
             enc.len(u32::try_from(rows.len()).unwrap_or(u32::MAX));
             for row in rows {
-                enc.u8(row.kind.id());
+                enc.u8(row.kind.id() | row.medium.bit(0x80));
                 enc.u32(row.subject);
                 enc.u8(row.actor);
                 enc.u32(row.detail);
@@ -696,7 +748,7 @@ impl NewsBlocks {
 mod tests {
     use super::{NO_ACTOR, News, NewsBlocks, NewsKind, NewsWrote};
     use crate::math::fixed::Fx;
-    use crate::picture::{BlocksRefused, NO_KEY};
+    use crate::picture::{BlocksRefused, Medium, NO_KEY};
 
     fn lost(subject: u32, seen: u32) -> News {
         News {
@@ -706,6 +758,7 @@ mod tests {
             detail: 2,
             at: [Fx::ZERO; 3],
             seen,
+            medium: Medium::Told,
         }
     }
 
@@ -740,6 +793,27 @@ mod tests {
         assert_eq!(blocks.write(0, lost(1, 9)), NewsWrote::Fresher { over: 5 });
         assert_eq!(blocks.rows(0), [lost(1, 9)]);
         assert_eq!(blocks.write(1, lost(1, 9)), NewsWrote::Refused);
+    }
+
+    /// What was seen stands over a report of it whichever was seen later, and is news to
+    /// whoever had only the report.
+    #[test]
+    fn a_word_seen_stands_over_a_report_whatever_their_ticks() {
+        let report = |seen| News {
+            medium: Medium::Radio,
+            ..lost(1, seen)
+        };
+        for seen in [4, 5, 6] {
+            let mut blocks = NewsBlocks::new(1, 2);
+            blocks.claim(0, 7);
+            assert_eq!(blocks.write(0, report(5)), NewsWrote::New);
+            assert_eq!(blocks.write(0, lost(1, seen)), NewsWrote::New, "{seen}");
+            assert_eq!(blocks.rows(0), [lost(1, seen)]);
+            for later in [seen, 9] {
+                assert_eq!(blocks.write(0, report(later)), NewsWrote::Known);
+                assert_eq!(blocks.rows(0), [lost(1, seen)]);
+            }
+        }
     }
 
     #[test]

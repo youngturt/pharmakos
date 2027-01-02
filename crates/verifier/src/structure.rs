@@ -614,6 +614,11 @@ fn check_interface(
                     );
                 }
             }
+            Some(interface_row::Row::SetSay(say)) => {
+                let say_at = pointer::child(&row_at, "set_say");
+                say_list(&say.stake, &pointer::child(&say_at, "stake"), out);
+                say_list(&say.units, &pointer::child(&say_at, "units"), out);
+            }
             Some(interface_row::Row::Tamper(tamper)) => {
                 let alone = interface.rows.len() == 1;
                 tamper_row(&pointer::child(&row_at, "tamper"), tamper, alone, out);
@@ -625,6 +630,78 @@ fn check_interface(
                 | interface_row::Row::Recycle(_),
             ) => {}
         }
+    }
+}
+
+/// One list of a `set_say` row: every entry says what, for whom and when (`E0111`), and no
+/// kind of news is there twice (`E0534`; M8's `voice2a`). A number the schema does not
+/// name is `E0018`'s.
+fn say_list(entries: &[pharmakos_proto::gp::v1::say_row::Entry], at: &str, out: &mut Builder) {
+    use pharmakos_proto::gp::v1::say_row::What;
+    let mut said: Vec<What> = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let here = pointer::at(at, index);
+        for (field, value) in [
+            ("what", entry.what),
+            ("for_whom", entry.for_whom),
+            ("when", entry.when),
+        ] {
+            if value == 0 {
+                out.emit(Diag::new("E0111", here.clone()).arg("field", field));
+            }
+        }
+        let Some(what) = What::try_from(entry.what)
+            .ok()
+            .filter(|what| *what != What::Unspecified)
+        else {
+            continue;
+        };
+        if said.contains(&what) {
+            out.emit(
+                Diag::new("E0534", pointer::child(&here, "what"))
+                    .arg("what", what.as_str_name())
+                    .fix(
+                        strings::FIX_DROP_THE_ENTRY,
+                        patch_remove(&here),
+                        Applicability::MaybeIncorrect,
+                    ),
+            );
+        } else {
+            said.push(what);
+        }
+    }
+}
+
+/// `E0533`: a key press's page is one of the lengths the rules table lists, and no other
+/// press has one (M8's `voice2a`).
+fn press_page(
+    press: pharmakos_proto::gp::v1::PressRow,
+    at: &str,
+    limits: &Limits,
+    out: &mut Builder,
+) {
+    let page_at = pointer::child(at, "page_beats");
+    let beats = press.page_beats;
+    if press.kind == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Key) {
+        let length = pharmakos_sim::voice::PageLength::of_beats(beats);
+        if !length.is_some_and(|length| limits.radio().has_page(length)) {
+            out.emit(
+                Diag::new("E0533", page_at)
+                    .arg("found", beats)
+                    .arg("why", strings::PAGE_OF_NO_LENGTH),
+            );
+        }
+    } else if beats != 0 {
+        out.emit(
+            Diag::new("E0533", page_at.clone())
+                .arg("found", beats)
+                .arg("why", strings::PAGE_BESIDE_NO_KEY)
+                .fix(
+                    strings::FIX_DROP_THE_PAGE,
+                    patch_remove(&page_at),
+                    Applicability::MaybeIncorrect,
+                ),
+        );
     }
 }
 
@@ -785,6 +862,20 @@ enum Arm<'a> {
 }
 
 impl Visit for Sites<'_> {
+    fn interface(&mut self, at: &str, interface: &pharmakos_proto::gp::v1::InterfaceStep) {
+        for (index, row) in interface.rows.iter().enumerate() {
+            if let Some(interface_row::Row::Press(press)) = row.row.as_ref() {
+                let row_at = pointer::at(&pointer::child(at, "rows"), index);
+                press_page(
+                    *press,
+                    &pointer::child(&row_at, "press"),
+                    self.limits,
+                    self.out,
+                );
+            }
+        }
+    }
+
     fn entry(&mut self, at: &str, entry: &Step, _list: List, _index: usize) {
         // S3's plan, decision 8 (the register's S3-08): an absent `on_fail`,
         // or one whose `action` is unset, reads as SKIP, the sim's

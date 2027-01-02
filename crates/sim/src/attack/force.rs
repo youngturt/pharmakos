@@ -384,9 +384,10 @@ fn id_of(world: &World, unit: u32) -> Option<u32> {
 /// A charge in the hands of a raider that hears is announced lost: the breach it was
 /// bought for ends with the writ.
 pub(crate) fn sever(world: &mut World, beacon: BeaconId, falls: bool, meter: &dyn Meter) {
-    let (Some(mut row), Some(common), Some(picture)) = (
+    let (Some(mut row), Some(common), Some(say), Some(picture)) = (
         world.attack().row_of(beacon).copied(),
         common_of(world, beacon),
+        super::say_of(world, beacon),
         world.picture_of_beacon(beacon),
     ) else {
         return;
@@ -433,6 +434,7 @@ pub(crate) fn sever(world: &mut World, beacon: BeaconId, falls: bool, meter: &dy
         settings: row.settings,
         roe: common.roe,
         retreat_hp_pct: common.retreat_hp_pct,
+        say,
     });
     let own = row.orders.is_some();
     row.force = key;
@@ -844,6 +846,7 @@ impl ForceColumns {
                         settings: row.settings,
                         roe: *roe,
                         retreat_hp_pct: *retreat,
+                        say: crate::say::SayList::SILENT,
                     }),
                     ..*row
                 },

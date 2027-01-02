@@ -2072,6 +2072,95 @@ fn one_building_per_column_is_quiet_where_the_file_is_lawful() {
     assert!(codes_of(&two, &scope, &snapshot).contains(&"W0714".to_owned()));
 }
 
+/// `W0726` (M8's `voice2a`): what a Stake is told to say at once is never sent where the
+/// Stake is off the air and the file does not put it there. One that is on the air needs no
+/// Mast to murmur, and what is only ever told at home needs no air.
+#[test]
+fn what_is_said_off_the_air_is_never_sent() {
+    let (scope, snapshot) = (fixture_scope(), fixture_snapshot());
+    let say = |when: &str| {
+        format!(
+            r#"{{"set_say":{{"stake":[{{"what":"UNDER_ATTACK","for_whom":"MURMUR","when":"{when}"}}]}}}}"#
+        )
+    };
+    let key = r#"{"press":{"kind":"KEY","page_beats":32}}"#;
+    let now = say("AT_ONCE");
+    let keyed = format!("{now},{key}");
+    let warns = |rows: &str, scope: &Scope| {
+        codes_of(&one_visit("b_01", rows), scope, &snapshot).contains(&"W0726".to_owned())
+    };
+    let mut off_the_roll = scope.clone();
+    off_the_roll.set_has_a_mast(true);
+    let commissioned = StakeHoldfast {
+        vouched: true,
+        entered: true,
+        roll: Roll::SetApart,
+        ..StakeHoldfast::default()
+    };
+    let with_a_mast = off_the_roll.clone();
+    let with_a_mast = with_a_mast
+        .with_holdfast("b_01", commissioned)
+        .expect("ours");
+    let scope = scope.with_holdfast("b_01", commissioned).expect("ours");
+    let on_the_air = |stake: &str| {
+        let mut scope = scope.clone();
+        scope.set_on_the_air(stake).expect("the seat's own");
+        scope
+    };
+    assert!(warns(&now, &scope), "nobody keys it");
+    assert!(warns(&now, &with_a_mast), "a Mast alone keys nothing");
+    assert!(warns(&keyed, &scope), "the press fails with no Mast");
+    assert!(!warns(&keyed, &with_a_mast), "keyed here");
+    assert!(!warns(&now, &on_the_air("b_01")), "on the air already");
+    assert!(warns(&now, &on_the_air("b_02")), "another Stake's air");
+    assert!(!warns(&say("ONLY_AT_HOME"), &scope), "told at home");
+    // A press at a Stake off the roll fails, and a file that commissions it first is quiet.
+    assert!(warns(&keyed, &off_the_roll), "said, and the press fails");
+    assert!(warns(key, &off_the_roll), "the press alone");
+    assert!(!warns(key, &with_a_mast), "on the roll already");
+    let commission = r#"{"press":{"kind":"COMMISSION"}}"#;
+    let all = format!("{commission},{key},{now}");
+    assert!(!warns(&all, &off_the_roll), "commissioned here");
+    // Commissioned after the press is too late for it, and not for a second one.
+    let late = format!("{key},{commission}");
+    assert!(warns(&late, &off_the_roll), "the same visit");
+    assert!(
+        warns(&format!("{now},{late}"), &off_the_roll),
+        "and what is said"
+    );
+    let count = |rows: &str| {
+        let codes = codes_of(&one_visit("b_01", rows), &off_the_roll, &snapshot);
+        codes.iter().filter(|code| *code == "W0726").count()
+    };
+    assert_eq!(count(&format!("{late},{key}")), 1, "the first press alone");
+    assert_eq!(count(&format!("{now},{late},{key}")), 1, "and it is said");
+    // So is it in a later visit, and one in a handler may come at any time.
+    let visit = |label: &str, row: &str| {
+        format!(
+            r#"{{"label":"{label}","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{row}]}}}}"#
+        )
+    };
+    let (first, second) = (visit("s1", key), visit("s2", commission));
+    let warned = |route: &str, handlers: &str| {
+        let text = format!(
+            r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{route}],"handlers":[{handlers}]}}}}"#
+        );
+        codes_of(&text, &off_the_roll, &snapshot).contains(&"W0726".to_owned())
+    };
+    assert!(warned(&format!("{first},{second}"), ""), "a later visit");
+    assert!(!warned(&format!("{second},{first}"), ""), "an earlier one");
+    let handler = |body: &str| {
+        format!(
+            r#"{{"id":"h1","when":{{"enemy_units_near":{{"near":{{"beacon_anchor":{{"beacon_id":"b_01"}}}},"radius_voxels":30,"count":{{"op":"GE","value":1}}}}}},"body":[{body}],"resume":"CONTINUE","max_fires":1}}"#
+        )
+    };
+    let wait = r#"{"label":"wait","hold":{"ms":1000}}"#;
+    let after_a_wait = handler(&format!("{wait},{second}"));
+    assert!(!warned(&first, &after_a_wait), "a handler's");
+    let both = format!("{first},{second}");
+    assert!(warned(wait, &handler(&both)), "both in one handler");
+}
+
 /// `W0714` by the column (decisions-log item 247), as the sim finds a
 /// target: a removal at another height on the column takes the point target
 /// out, so a second one after it is quiet; a wall beside a point target on
@@ -2805,6 +2894,26 @@ fn an_unset_kin_tag_row_is_refused() {
         with_code(&found_in(&rows, &fixture_scope()), "E0111"),
         ["/declarative/route/0/interface/rows/0/set_kin_tag"]
     );
+}
+
+/// A `set_say` row names each kind of news once in each of its lists, says all three things
+/// of it, and asks nothing no set can do yet (M8's `voice2a`).
+#[test]
+fn a_say_row_is_refused_where_no_set_could_keep_to_it() {
+    let row = |entries: &str| {
+        let row = format!(r#"{{"set_say":{{"stake":[{entries}],"units":[]}}}}"#);
+        found_in(&one_visit("b_01", &row), &fixture_scope())
+    };
+    let here = "/declarative/route/0/interface/rows/0/set_say/stake";
+    let one = r#"{"what":"CABLE_CUT","for_whom":"MURMUR","when":"AT_ONCE"}"#;
+    let twice = row(&format!("{one},{one}"));
+    assert_eq!(with_code(&twice, "E0534"), [format!("{here}/1/what")]);
+    let blank = row("{}");
+    assert_eq!(with_code(&blank, "E0111"), vec![format!("{here}/0"); 3]);
+    let loud = row(&one.replace("MURMUR", "SHOUT"));
+    assert_eq!(with_code(&loud, "E0033"), [format!("{here}/0/for_whom")]);
+    let covered = row(&one.replace("AT_ONCE", "FROM_COVER"));
+    assert_eq!(with_code(&covered, "E0034"), [format!("{here}/0/when")]);
 }
 
 /// Where a `tamper` row may stand (M6's `tamp0`): alone in a visit to an
@@ -3804,6 +3913,8 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0030", Carries::Engine),
     ("E0031", Carries::Engine),
     ("E0032", Carries::Engine),
+    ("E0033", Carries::Engine),
+    ("E0034", Carries::Engine),
     ("E0101", Carries::Engine),
     ("E0102", Carries::Engine),
     ("E0103", Carries::Engine),
@@ -3922,6 +4033,8 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0530", Carries::Engine),
     ("E0531", Carries::Engine),
     ("E0532", Carries::Engine),
+    ("E0533", Carries::Engine),
+    ("E0534", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",
@@ -3975,6 +4088,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0723", Carries::Engine),
     ("W0724", Carries::Engine),
     ("W0725", Carries::Engine),
+    ("W0726", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),

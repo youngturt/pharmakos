@@ -1,0 +1,34 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0726",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/press",
+      "message": "this KEY press fails: this Stake is not commissioned, and no row here presses COMMISSION at it, which a KEY press needs first.",
+      "beginner": "A Stake joins the air when your commander presses KEY there, and that needs the Stake commissioned and a Radio Mast of yours that hears it. Until then its news goes home on foot or by cable."
+    }
+  ],
+  "report_hash": "zhSiOKMqZwc=",
+  "rules_hash": "SzgI1HNO6bI=",
+  "plan_fingerprint": "MJ7xqXMvpd4=",
+  "verifier_version": "0.1.0-s4.26",
+  "size_units": 2,
+  "size_budget": 128
+}
+

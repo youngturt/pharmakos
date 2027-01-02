@@ -43,7 +43,7 @@ use crate::encoding::Enc;
 use crate::math::quantity::Tick;
 use crate::reserved::Reserved;
 use crate::tables::{BeaconId, BeaconTable, UnitId, UnitTable};
-use crate::voice::{Beat, PageBeat, PageLength};
+use crate::voice::{Beat, BeatTicks, PageBeat, PageLength};
 
 /// Some of a page's beats, a bit each.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -148,6 +148,14 @@ impl PageCopy {
         }
     }
 
+    /// It with `beat` used as well.
+    pub(crate) const fn with(self, beat: crate::voice::PageBeat) -> PageCopy {
+        PageCopy {
+            used: self.used.with(beat),
+            ..self
+        }
+    }
+
     fn is_of(self, other: PageCopy) -> bool {
         (self.stake, self.press) == (other.stake, other.press)
     }
@@ -182,6 +190,14 @@ pub struct Calls {
     pub last: Spoken,
     /// The one before it.
     pub before: Option<Spoken>,
+}
+
+impl Calls {
+    /// Whether one of them was made on `tick` in `square`.
+    pub(crate) fn holds(&self, tick: u32, square: Square) -> bool {
+        let made = |spoken: Spoken| (spoken.tick.raw(), spoken.square) == (tick, square);
+        made(self.last) || self.before.is_some_and(made)
+    }
 }
 
 /// Which beacon rows a Stake has word of, a bit each.
@@ -364,6 +380,23 @@ impl OnTheAir {
             length: self.key(row)?.length?,
             used: self.slot(row, row)?.used,
         })
+    }
+
+    /// Whether the page of `press` at `stake` can be `length` long: a press its key had,
+    /// while it is there, and no other length than anybody here knows it by.
+    pub(crate) fn could_be(
+        &self,
+        (stake, press, length): (BeaconId, u32, PageLength),
+        beacons: &BeaconTable,
+    ) -> bool {
+        let is_to_come = beacons.row_of(stake).is_ok_and(|row| {
+            let key = self.key(row.index());
+            key.is_none_or(|key| press > key.presses)
+        });
+        let copies = self.words.iter().chain(self.copies.iter()).flatten();
+        let agrees =
+            |copy: &PageCopy| (copy.stake, copy.press) != (stake, press) || copy.length == length;
+        !is_to_come && copies.into_iter().all(agrees)
     }
 
     /// What the Stake in `reader` knows of `stake`'s page: the latest press it was told
@@ -558,21 +591,55 @@ impl OnTheAir {
         }
     }
 
+    /// Why the Stake in `row` may not speak on `tick`, or `None` where it may.
+    pub(crate) fn stake_is_mute(&self, row: usize, tick: Tick, beat: BeatTicks) -> Option<Mute> {
+        let Some(page) = self.page(row) else {
+            return Some(Mute::OffTheAir);
+        };
+        mute(
+            (page.length, page.used),
+            self.calls_of_stake(row),
+            (tick, beat),
+        )
+    }
+
+    /// [`OnTheAir::stake_is_mute`] of the unit in `row`, by its copy of a page.
+    pub(crate) fn unit_is_mute(&self, row: usize, tick: Tick, beat: BeatTicks) -> Option<Mute> {
+        let Some(copy) = self.copy(row) else {
+            return Some(Mute::OffTheAir);
+        };
+        mute(
+            (copy.length, copy.used),
+            self.calls_of_unit(row),
+            (tick, beat),
+        )
+    }
+
     /// The Stake in `row` speaks on `tick` from `square`, on its own page.
-    pub(crate) fn stake_speaks(&mut self, row: usize, now: Spoken) -> Result<(), Mute> {
+    pub(crate) fn stake_speaks(
+        &mut self,
+        row: usize,
+        now: Spoken,
+        beat: BeatTicks,
+    ) -> Result<(), Mute> {
         let page = self.page(row).ok_or(Mute::OffTheAir)?;
         let own = self.place(row, row).and_then(|at| self.words.get_mut(at));
         let own = own.and_then(Option::as_mut).ok_or(Mute::OffTheAir)?;
         let calls = self.stake_calls.get_mut(row).ok_or(Mute::NoSet)?;
-        speak((page.length, &mut own.used), calls, now)
+        speak((page.length, &mut own.used), calls, (now, beat))
     }
 
     /// The unit in `row` speaks on `tick` from `square`, on its copy of a page.
-    pub(crate) fn unit_speaks(&mut self, row: usize, now: Spoken) -> Result<(), Mute> {
+    pub(crate) fn unit_speaks(
+        &mut self,
+        row: usize,
+        now: Spoken,
+        beat: BeatTicks,
+    ) -> Result<(), Mute> {
         let copy = self.copies.get_mut(row).ok_or(Mute::NoSet)?.as_mut();
         let calls = self.unit_calls.get_mut(row).ok_or(Mute::NoSet)?;
         let copy = copy.ok_or(Mute::OffTheAir)?;
-        speak((copy.length, &mut copy.used), calls, now)
+        speak((copy.length, &mut copy.used), calls, (now, beat))
     }
 
     /// Put the three blocks on the state hash: nothing at all while no key was ever
@@ -628,24 +695,32 @@ fn encode_copy(enc: &mut Enc, copy: PageCopy) {
     enc.u64(copy.used.raw());
 }
 
+/// Why a set with this page and these calls behind it may not speak on `tick`.
+fn mute(
+    (length, used): (PageLength, Beats),
+    calls: Option<Calls>,
+    (tick, beat): (Tick, BeatTicks),
+) -> Option<Mute> {
+    let running = Beat::at(tick, beat);
+    if used == Beats::all(length) {
+        return Some(Mute::PageSpent);
+    }
+    // A set keyed anew has a fresh page, and may have spoken on this beat already.
+    let spoke = calls.is_some_and(|calls| Beat::at(calls.last.tick, beat) >= running);
+    (spoke || used.holds(running.on(length))).then_some(Mute::BeatUsed)
+}
+
 /// A set with this page and these calls behind it speaks: the running beat is used from
 /// here on.
 fn speak(
     (length, used): (PageLength, &mut Beats),
     calls: &mut Option<Calls>,
-    now: Spoken,
+    (now, beat): (Spoken, BeatTicks),
 ) -> Result<(), Mute> {
-    let running = Beat::at(now.tick);
-    let on_page = running.on(length);
-    if *used == Beats::all(length) {
-        return Err(Mute::PageSpent);
+    if let Some(why) = mute((length, *used), *calls, (now.tick, beat)) {
+        return Err(why);
     }
-    // A set keyed anew has a fresh page, and may have spoken on this beat already.
-    let spoke = calls.is_some_and(|calls| Beat::at(calls.last.tick) >= running);
-    if spoke || used.holds(on_page) {
-        return Err(Mute::BeatUsed);
-    }
-    *used = used.with(on_page);
+    *used = used.with(Beat::at(now.tick, beat).on(length));
     *calls = Some(Calls {
         last: now,
         before: calls.map(|calls| calls.last),
@@ -701,6 +776,8 @@ pub struct AirHolders<'a> {
     pub units: &'a UnitTable,
     /// The tick the save was made on.
     pub tick: Tick,
+    /// How long a beat is.
+    pub beat: BeatTicks,
 }
 
 /// The rows of `column` that `write` makes something of, each with its number.
@@ -814,7 +891,8 @@ impl OnTheAirFile {
         ] {
             let mut held = Held::of(free, what);
             for (row, last, before) in file {
-                let calls = calls_of(*last, *before, now).ok_or(OnTheAirRefused(what))?;
+                let calls =
+                    calls_of(*last, *before, (now, holders.beat)).ok_or(OnTheAirRefused(what))?;
                 *held.slot(column, *row)? = Some(calls);
             }
         }
@@ -858,7 +936,8 @@ impl OnTheAirFile {
                     let at = crate::math::index::row(*row);
                     let record = beacons.pressed().get(at);
                     let may = record.is_some_and(|record| crate::holdfast::may_join(*record));
-                    let length = length_of(beats).filter(|_| may && beacons.stands(at));
+                    let length = PageLength::of_beats(u32::from(beats))
+                        .filter(|_| may && beacons.stands(at));
                     Some(length.ok_or(OnTheAirRefused(WHAT))?)
                 }
             };
@@ -945,7 +1024,7 @@ fn copy_of(
         return None;
     }
     let stake = BeaconId::new(stake);
-    let length = length_of(beats)?;
+    let length = PageLength::of_beats(u32::from(beats))?;
     let used = Beats::of(used, length)?;
     let agrees = match beacons.row_of(stake) {
         Ok(at) => {
@@ -963,26 +1042,20 @@ fn copy_of(
     })
 }
 
-/// The page length of `beats`.
-fn length_of(beats: u8) -> Option<PageLength> {
-    [
-        PageLength::Sixteen,
-        PageLength::ThirtyTwo,
-        PageLength::SixtyFour,
-    ]
-    .into_iter()
-    .find(|length| length.beats() == beats)
-}
-
 /// A set's calls, or `None` where one is after `now` or the two are not on two beats,
 /// the later one last.
-fn calls_of(last: (u32, u8), before: Option<(u32, u8)>, now: Tick) -> Option<Calls> {
+fn calls_of(
+    last: (u32, u8),
+    before: Option<(u32, u8)>,
+    (now, beat): (Tick, BeatTicks),
+) -> Option<Calls> {
     let said = |(tick, square): (u32, u8)| Spoken {
         tick: Tick::new(tick),
         square: Square::from_raw(square),
     };
     let (last, before) = (said(last), before.map(said));
-    let in_order = before.is_none_or(|before| Beat::at(before.tick) < Beat::at(last.tick));
+    let in_order =
+        before.is_none_or(|before| Beat::at(before.tick, beat) < Beat::at(last.tick, beat));
     (last.tick <= now && in_order).then_some(Calls { last, before })
 }
 

@@ -129,6 +129,10 @@ message RulesTable {
   // M7's block (sensing; docs/design/sensing.md; decisions-log item 352).
   Sensing sensing = 32;
 
+  // The air: how loud a set speaks, its beats, and the rooms for what is heard
+  // of it (M8's `voice2a`; docs/design/sensing.md, section 3.7).
+  Radio radio = 33;
+
   // Match structure (spec section 3; item 68).
   message Match {
     // The per-round length list, in game milliseconds, in the order the
@@ -346,6 +350,22 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 set_kin_tag_ms = 17;             // 1500
+
+    // A key press (`kind: KEY`; M8's `voice2a`; docs/design/signals.md, section
+    // 4): this, and `press_key_beat_ms` more for each beat of the page it
+    // issues. "A longer page, a longer press."
+    //
+    // PLACEHOLDER: a key press, 3 s — owner, at S4's close.
+    int32 press_key_ms = 18;               // 3000
+    // PLACEHOLDER: what each beat of a page adds to its press, 50 ms — owner, at S4's close.
+    int32 press_key_beat_ms = 19;          // 50
+
+    // Writing what a Stake and its units may say by radio
+    // (`InterfaceRow.set_say`): one setting of the Stake, priced as a settings
+    // edit of a few fields is.
+    //
+    // PLACEHOLDER: writing what may be said, 2.5 s — owner, at S4's close.
+    int32 set_say_ms = 20;                 // 2500
   }
 
   // The mesher's per-frame drain budget and its drain order (item 54). Read
@@ -1338,6 +1358,13 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning, the spec's 2 — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22.
     uint32 resonance_vents = 1;                    // spec section 8: 2
+
+    // A seat earns the Radio Mast's licence when, at a settlement, it holds this
+    // many Stakes that stand, its core among them (spec section 8; M8's
+    // `voice2a`).
+    //
+    // PLACEHOLDER: the Stakes that earn a Mast, 3 — owner, at S4's close.
+    uint32 radio_mast_beacons = 2;                 // 3
   }
 
   // Proof (M5, research; docs/design/study.md, sections 3.3 and 3.9). Proof
@@ -1578,5 +1605,56 @@ message RulesTable {
     //
     // PLACEHOLDER: how few squares are a place, 6 — owner, at S4's stage demo.
     uint32 ear_tight_squares = 17;            // 6
+  }
+
+  // What a set may say and how far it carries (M8's `voice2a`;
+  // docs/design/signals.md, sections 3 and 4). A reach is how far off a plain
+  // set hears faintly, over open ground in quiet air: half as far it is clear,
+  // a quarter as far plain, and half of each with ground between. A Mast hears
+  // everything from twice as far.
+  message Radio {
+    // A murmur, for whoever is near: clear to a plain set at half of this.
+    //
+    // PLACEHOLDER: how far a murmur carries, faint at 48 voxels — owner, at S4's close.
+    uint32 murmur_reach_voxels = 1;           // 48
+
+    // A shout, the loudest a set speaks: a round Mast hears it clearly from this
+    // far. At least a murmur's.
+    //
+    // PLACEHOLDER: how far a shout carries, clear to a Mast at 192 voxels — owner, at S4's close.
+    uint32 shout_reach_voxels = 2;            // 192
+
+    // One beat of a page. A set speaks at most once in it, and a voice is done
+    // with at a beat old. A positive whole number of ticks.
+    //
+    // PLACEHOLDER: a beat, 15 s — owner, at S4's close.
+    uint32 beat_ms = 3;                       // 15000
+
+    // How many beats a page may have, ascending: each one of 16, 32 and 64.
+    //
+    // PLACEHOLDER: the lengths of a page — owner, at S4's close.
+    repeated uint32 page_beats = 4;           // 16, 32, 64
+
+    // The most things one call says, from 1 to 5.
+    //
+    // PLACEHOLDER: the things one call says, 5 — owner, at S4's close.
+    uint32 items_a_call = 5;                  // 5
+
+    // The voices a unit, a group cut off from the core and a seat keep, apart
+    // from the guns they heard. In a full room the one heard longest ago makes
+    // way.
+    //
+    // PLACEHOLDER: a unit's room for voices, 16 — owner, at S4's close.
+    uint32 unit_voice_room = 6;               // 16
+    // PLACEHOLDER: a group's room for voices, 64 — owner, at S4's close.
+    uint32 group_voice_room = 7;              // 64
+    // PLACEHOLDER: a seat's room for voices, 128 — owner, at S4's close.
+    uint32 seat_voice_room = 8;               // 128
+
+    // The calls of one Push a seat's log holds, for its recap. In a full log the
+    // oldest makes way.
+    //
+    // PLACEHOLDER: the room of the call log, 128 — owner, at S4's close.
+    uint32 call_log_room = 9;                 // 128
   }
 }

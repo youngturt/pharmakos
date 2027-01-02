@@ -183,7 +183,9 @@ pub(super) fn carries_looks<M: crate::seams::Meter + ?Sized>(
 ) -> bool {
     let rows = world.heard_by(carried);
     meter.rows(rows.len());
-    let room = crate::math::index::row(world.rules().sensing().unit_ear_room.get());
+    // Gunfire and voices have a room each, and one never makes way for the other.
+    let guns = crate::math::index::row(world.rules().sensing().unit_ear_room.get());
+    let voices = crate::math::index::row(world.rules().radio().unit_room.get());
     rows.iter()
         .filter(|heard| !heard.looked.is_empty())
         .any(|heard| {
@@ -191,9 +193,10 @@ pub(super) fn carries_looks<M: crate::seams::Meter + ?Sized>(
                 Some(known) => !heard.looked.crossed(known.unlooked()).is_empty(),
                 None => true,
             };
+            let room = if heard.is_a_voice() { voices } else { guns };
             news && rows
                 .iter()
-                .filter(|other| other.rank() > heard.rank())
+                .filter(|other| other.family() == heard.family() && other.rank() > heard.rank())
                 .count()
                 < room
         })
@@ -401,9 +404,9 @@ impl GroupScratch {
         let room = crate::math::index::row;
         // A row of each unit's, of each other Stake's group's and of the seat's.
         let rows = room(rooms.units)
-            .saturating_mul(room(rooms.of_a_unit))
-            .saturating_add(room(rooms.beacons).saturating_mul(room(rooms.of_a_group)))
-            .saturating_add(room(rooms.of_a_seat));
+            .saturating_mul(room(rooms.whole_unit()))
+            .saturating_add(room(rooms.beacons).saturating_mul(room(rooms.whole_group())))
+            .saturating_add(room(rooms.whole_seat()));
         GroupScratch {
             looks: Reserved::with_capacity(rows),
             out: Reserved::with_capacity(room(rooms.units)),
@@ -412,7 +415,7 @@ impl GroupScratch {
             unlooked: Reserved::with_capacity(
                 room(rooms.beacons).saturating_add(room(rooms.seats)),
             ),
-            leads: Reserved::with_capacity(room(rooms.of_a_seat.max(rooms.of_a_group))),
+            leads: Reserved::with_capacity(room(rooms.whole_seat().max(rooms.whole_group()))),
             guns: Reserved::with_capacity(room(looks)),
             ..GroupScratch::default()
         }
@@ -1346,7 +1349,7 @@ fn is_beside(at: [i32; 2], (from, to): ([i32; 2], [i32; 2]), reach: i32) -> bool
     across.saturating_mul(across) <= near.saturating_mul(long)
 }
 
-/// The squares where guns were heard over more ground than a scout is sent to, that
+/// The squares where guns or voices were heard over more ground than a scout is sent to, that
 /// `scout` knows of nobody having looked at and that are off its group's raids; `None`
 /// where there are none.
 pub(super) fn loud_ground<M: crate::seams::Meter + ?Sized>(

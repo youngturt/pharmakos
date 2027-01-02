@@ -19,8 +19,8 @@
 use super::World;
 use crate::air::{Aerial, Floor, Gain, Loudness, Patch, Rose, Sound, Square};
 use crate::ears::{
-    EarRooms, Fired, Heard, NoisesSpent, QUESTIONS_A_DECISION, ROUND_TICKS, Search, SoundKind,
-    Sounding, Weighing,
+    EarRooms, Family, Fired, Heard, NoisesSpent, QUESTIONS_A_DECISION, ROUND_TICKS, Search,
+    SoundKind, Sounding, Weighing,
 };
 use crate::events::{Emission, EventKind};
 use crate::knowledge::{AssetId, AssetKind};
@@ -41,6 +41,9 @@ pub(crate) fn ear_rooms_of(rules: &RulesTable, seats: u32, beacons: u32, units: 
         of_a_unit: sensing.unit_ear_room.get(),
         of_a_group: sensing.group_ear_room.get(),
         of_a_seat: sensing.seat_ear_room.get(),
+        voices_of_a_unit: rules.radio().unit_room.get(),
+        voices_of_a_group: rules.radio().group_room.get(),
+        voices_of_a_seat: rules.radio().seat_room.get(),
         fired_memory: fired_memory_of(rules),
     }
 }
@@ -235,6 +238,7 @@ impl World {
     pub fn seat_heard_with_commander(&self, seat: SeatId) -> Vec<Heard> {
         let holder = Holder::Seat(seat);
         let mut rows = self.heard_by(holder).to_vec();
+        rows.retain(|row| !row.is_a_voice());
         let commander = self
             .commander_of(seat)
             .and_then(|unit| self.units.row_of(unit).ok())
@@ -243,7 +247,8 @@ impl World {
         let Some(commander) = commander else {
             return rows;
         };
-        for heard in self.heard_by(commander).iter().filter(|row| !row.handed) {
+        let theirs = self.heard_by(commander).iter();
+        for heard in theirs.filter(|row| !row.handed && !row.is_a_voice()) {
             match rows.binary_search_by_key(&heard.noise, |row| row.noise) {
                 Ok(at) => {
                     if let Some(row) = rows.get_mut(at) {
@@ -288,7 +293,7 @@ impl World {
     /// The noise a scout or a guard is out to look at never makes way, and what a scout is done
     /// with makes way after the rest: without either it would go home, be told the same
     /// noise there and set out again, for as long as enough others were fresher.
-    fn write_heard(&mut self, holder: Holder, heard: Heard, counted: bool) {
+    pub(super) fn write_heard(&mut self, holder: Holder, heard: Heard, counted: bool) {
         let Some((b, key)) = self.ear_block(holder) else {
             return;
         };
@@ -373,7 +378,7 @@ impl World {
 
     /// Beacon row `row`'s ear and the holder it writes to: a standing Stake's that
     /// is not dark. Its sphere sees while it is dark; its set needs power.
-    fn stake_ear(&self, row: usize) -> Option<(Holder, End)> {
+    pub(super) fn stake_ear(&self, row: usize) -> Option<(Holder, End)> {
         if !self.beacons.stands(row) || self.beacons.dormant().get(row) != Some(&false) {
             return None;
         }
@@ -384,7 +389,7 @@ impl World {
 
     /// Unit row `row`'s ear and the holder it writes to: a living unit's that is not
     /// powered down, as its eyes are ([`World::unit_sensor`]).
-    fn unit_ear(&self, row: usize) -> Option<(Holder, End)> {
+    pub(super) fn unit_ear(&self, row: usize) -> Option<(Holder, End)> {
         let sensor = self.unit_sensor(row)?;
         let ear = crate::sight::end(sensor.centre, sensor.eye)?;
         Some((self.holder_of_unit_row(row)?, ear))
@@ -478,7 +483,7 @@ impl World {
     }
 
     /// Drop every row of `holder`'s that `gone` names.
-    fn forget_heard(&mut self, holder: Holder, gone: impl Fn(&Heard) -> bool) {
+    pub(super) fn forget_heard(&mut self, holder: Holder, gone: impl Fn(&Heard) -> bool) {
         let Some((b, key)) = self.ear_block(holder) else {
             return;
         };
@@ -523,7 +528,10 @@ impl World {
         let now = self.tick.raw();
         self.take_in_fire(holder, fired);
         let own = self.own_fire(holder);
-        for row in rows.iter().filter(|row| !own.accounts_for(row)) {
+        for row in rows {
+            if own.accounts_for(row) || self.is_an_own_voice(holder, row) {
+                continue;
+            }
             let told = Heard {
                 told: now,
                 handed: false,
@@ -922,11 +930,10 @@ impl World {
             self.take_in_fire(holder, fired);
         }
         let own = self.own_fire(holder);
-        for (_, heard) in gather
-            .iter()
-            .filter(|(to, heard)| *to == key && !own.accounts_for(heard))
-        {
-            self.write_heard(holder, *heard, true);
+        for (_, heard) in gather.iter().filter(|(to, _)| *to == key) {
+            if !own.accounts_for(heard) && !self.is_an_own_voice(holder, heard) {
+                self.write_heard(holder, *heard, true);
+            }
         }
         self.ears.gather = gather;
         self.ears.gather_fired = gather_fired;
@@ -951,42 +958,55 @@ impl World {
                 return;
             };
             // A row dropped or made way for, and heard again, was said already.
-            let ears = &mut self.ears;
+            let (ears, voices) = (&mut self.ears, &self.voices);
             for row in ears.seats.rows_mut(b) {
-                if row.patch.count() <= tight && ears.board.was_said(row.noise, raw) {
-                    row.announced = true;
+                if row.patch.count() > tight || row.announced {
+                    continue;
                 }
-            }
-            loop {
-                let next = self
-                    .ears
-                    .seats
-                    .rows(b)
-                    .iter()
-                    .filter(|row| !row.announced && row.patch.count() <= tight)
-                    .map(|row| row.patch)
-                    .min();
-                let Some(patch) = next else {
-                    break;
+                row.announced = match row.family() {
+                    Family::Guns => ears.board.was_said(row.noise, raw),
+                    Family::Voices => voices.was_said(row.noise, raw),
                 };
-                let ears = &mut self.ears;
-                for row in ears.seats.rows_mut(b) {
-                    if row.patch == patch {
-                        row.announced = true;
-                        ears.board.say(row.noise, raw);
+            }
+            self.announce((b, raw), tight, Family::Guns);
+            self.announce((b, raw), tight, Family::Voices);
+        }
+    }
+
+    /// [`World::announce_the_heard`] of the seat in block `b` and of `family`.
+    fn announce(&mut self, (b, seat): (usize, u8), tight: u32, family: Family) {
+        let kind = match family {
+            Family::Guns => EventKind::GunfireHeard,
+            Family::Voices => EventKind::VoicePlaced,
+        };
+        let is_next =
+            |row: &Heard| row.family() == family && !row.announced && row.patch.count() <= tight;
+        loop {
+            let rows = self.ears.seats.rows(b).iter();
+            let next = rows.filter(|row| is_next(row)).map(|row| row.patch).min();
+            let Some(patch) = next else {
+                return;
+            };
+            let (ears, voices) = (&mut self.ears, &mut self.voices);
+            for row in ears.seats.rows_mut(b) {
+                if row.family() == family && row.patch == patch {
+                    row.announced = true;
+                    match family {
+                        Family::Guns => ears.board.say(row.noise, seat),
+                        Family::Voices => voices.say(row.noise, seat),
                     }
                 }
-                // E7: cannot miss: a patch holds its noise's square
-                let Some(square) = patch.middle() else {
-                    continue;
-                };
-                self.emit(
-                    self.tick,
-                    Emission::of(EventKind::GunfireHeard)
-                        .seat(SeatId::new(raw))
-                        .value(i64::from(square.raw())),
-                );
             }
+            // E7: cannot miss: a patch holds its noise's square
+            let Some(square) = patch.middle() else {
+                continue;
+            };
+            self.emit(
+                self.tick,
+                Emission::of(kind)
+                    .seat(SeatId::new(seat))
+                    .value(i64::from(square.raw())),
+            );
         }
     }
 }

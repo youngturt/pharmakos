@@ -803,12 +803,14 @@ fn bind_rows(
             Row::Mandate { .. }
             | Row::Priority { .. }
             | Row::KinTag { .. }
+            | Row::Say { .. }
             | Row::Recycle
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
             | Row::InstallRote { .. }
             | Row::RecycleStructure { .. }
-            | Row::Press { .. } => {
+            | Row::Press { .. }
+            | Row::PressKey { .. } => {
                 continue;
             }
         };
@@ -1657,6 +1659,7 @@ fn commit_row_resolved(
         }
         Row::Priority { priority } => world.set_beacon_priority(row, *priority),
         Row::KinTag { on } => world.set_beacon_kin_tag(seat, row, *on)?,
+        Row::Say { says } => world.set_beacon_say(row, *says, units)?,
         Row::Recycle => {
             world.recycle_beacon_metered(seat, beacon, units);
         }
@@ -1679,6 +1682,7 @@ fn commit_row_resolved(
         Row::Press { press } => {
             world.commit_press(seat, beacon, *press, units)?;
         }
+        Row::PressKey { page } => world.commit_key_press(seat, beacon, *page, units)?,
         Row::AddTarget { target } => {
             // A cable is named by its two Stakes and claims no column (S4's
             // slice 3; [`World::add_cable_target`]).

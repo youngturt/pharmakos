@@ -1532,6 +1532,9 @@ fn a_licensed_seat_raises_a_radio_mast_and_loses_it() {
         // The tick after the queue: going up, paid for and drawing.
         let (going_up, _) = play_on(world.clone(), &route, queued + 1, &rules);
         assert!(standing(going_up.world(), StructureKind::RadioMast)[0].0);
+        // The Ledger is told of a Mast only once it is finished.
+        assert!(!going_up.world().has_a_mast(SEAT));
+        assert!(runner.world().has_a_mast(SEAT));
         assert_eq!(treasury(going_up.world()).raw(), RICH - 120);
         let (before, _) = play_on(world, &route, queued, &rules);
         assert_eq!(drawn(going_up.world()) - drawn(before.world()), 3);

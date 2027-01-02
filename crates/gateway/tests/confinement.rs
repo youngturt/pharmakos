@@ -219,6 +219,7 @@ const SIM_FIXTURES: &[(&str, &str)] = &[
     ),
     ("scan_directly", "a Stake is scanned on site, by a visit"),
     ("set_kin_tag_directly", "a machine's mark is its beacon's"),
+    ("set_say_directly", "what is said by radio is the seat's"),
     (
         "compare_ground_directly",
         "a seat's ground is compared as its sensors look",
@@ -2579,6 +2580,7 @@ fn no_allow_defeats_a_determinism_lint() {
         allows(&surface),
         vec![
             String::from("clippy::struct_field_names"),
+            String::from("clippy::too_many_lines"),
             String::from("clippy::unused_self"),
         ],
         "if this list is empty the test above passes vacuously"

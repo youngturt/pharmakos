@@ -4431,6 +4431,7 @@ impl Surface {
     /// # Errors
     ///
     /// [`crate::error::Code::Internal`] when a private kind names no seat.
+    #[allow(clippy::too_many_lines, reason = "a table: one arm a kind of event")]
     pub fn audience_of(event: &pharmakos_sim::events::Event) -> Result<Audience, Error> {
         use pharmakos_sim::events::EventKind;
         match event.kind {
@@ -4621,8 +4622,13 @@ impl Surface {
             // which its own machines saw.
             | EventKind::HandReported
             | EventKind::CutFound
-            // M8's `ears1`: what a seat's own machines heard.
+            // M8's `ears1` and `voice2a`: what a seat's own machines heard, and how its
+            // own sets use the air.
             | EventKind::GunfireHeard
+            | EventKind::StakeOnTheAir
+            | EventKind::OwnCallKnown
+            | EventKind::ReportTaken
+            | EventKind::VoicePlaced
             | EventKind::LossReported => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
@@ -6544,7 +6550,8 @@ fn push_enemy_beacons(
 /// each of the seat's own cables between two of its living Stakes, in the
 /// order the sim walks its run, whether it was whole when last reported and
 /// the living Stakes whose Build list lays it
-/// ([`pharmakos_verifier::Scope::set_cable`]). Every one is a `report_hash`
+/// ([`pharmakos_verifier::Scope::set_cable`]); and, from M8's `voice2a`, which of its
+/// Stakes are on the air and whether a Mast of its stands. Every one is a `report_hash`
 /// input, the place on the roll and the cables through the snapshot's bytes.
 ///
 /// # Errors
@@ -6598,6 +6605,9 @@ fn push_own_licence_facts(
         if world.spire_on(beacon) {
             scope.set_spire(&name).map_err(refused)?;
         }
+        if world.on_the_air().page(index).is_some() {
+            scope.set_on_the_air(&name).map_err(refused)?;
+        }
         let unread = || {
             Error::internal(said!(
                 "the sim holds no holdfast for {}, a living beacon of the seat's",
@@ -6626,6 +6636,7 @@ fn push_own_licence_facts(
         scope.set_holdfast(&name, facts).map_err(refused)?;
     }
     scope.set_enters_at_once(world.match_state().first_round().enters_at_once());
+    scope.set_has_a_mast(world.has_a_mast(seat));
     Ok(())
 }
 
@@ -7307,9 +7318,10 @@ fn carried_ms(event: &pharmakos_sim::events::Event) -> Result<u32, Error> {
         EventKind::EnemyBeaconFound | EventKind::SightingRefreshed => {
             SightingLine::of_value(event.value).map(|line| line.carried_ms)
         }
-        EventKind::HandReported | EventKind::CutFound | EventKind::LossReported => {
-            NewsLine::of_value(event.value).map(|line| line.carried_ms)
-        }
+        EventKind::HandReported
+        | EventKind::CutFound
+        | EventKind::LossReported
+        | EventKind::ReportTaken => NewsLine::of_value(event.value).map(|line| line.carried_ms),
         EventKind::MarkedAgainst => pharmakos_sim::tamper::Mark::carried_ms(event.value),
         _ => return Ok(0),
     };
@@ -7327,7 +7339,8 @@ fn carried_ms(event: &pharmakos_sim::events::Event) -> Result<u32, Error> {
 /// (`docs/design/sensing.md`, section 7): a find or a refresh a Survey scout
 /// carried home, or one of a cut-off group's that the seat's commander told as
 /// the Push closed ([`pharmakos_sim::events::SightingLine`]); news told, and a
-/// mark made of a hand another machine saw (M7's `sense1b3`). A seat's
+/// mark made of a hand another machine saw (M7's `sense1b3`); and a report by radio (M8's
+/// `voice2a`). A seat's
 /// refreshes of one tick are one line, whose seen time is the first of theirs.
 /// `None` where the two are one time, and for every other kind.
 ///
@@ -8177,7 +8190,9 @@ mod tests {
         // Plus M7's three of news brought home, `hand_reported`,
         // `cable_cut_found` and `loss_reported`: what a seat's own machines saw.
         //
-        // Plus M8's `gunfire_heard`: what they heard.
+        // Plus M8's `gunfire_heard`: what they heard. And `voice2a`'s
+        // four, `stake_on_the_air`, `own_call_known`, `report_taken` and `voice_placed`:
+        // how a seat's own sets use the air, and what they heard on it.
         assert_eq!(
             private,
             13 + 9
@@ -8202,6 +8217,7 @@ mod tests {
                 + 2
                 + 3
                 + 1
+                + 4
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
@@ -10684,6 +10700,19 @@ mod tests {
             super::line_text(&refresh, &refreshed, &mut said, unseen, false, times),
             None,
             "the first refresh stands for the rest"
+        );
+        // A hit that waited for its set's next beat is not told as one of now.
+        let line = pharmakos_sim::events::NewsLine {
+            detail: 2,
+            carried_ms: 90_000,
+        };
+        let report = event(EventKind::ReportTaken, line.value());
+        let times = super::report_times(&report, &[], Ms::new(310_000)).expect("a report");
+        let text = super::line_text(&report, &[], &mut said, unseen, false, times);
+        assert!(
+            text.as_deref()
+                .is_some_and(|text| text.ends_with("was hit. Reported at 5:10, seen at 3:40.")),
+            "{text:?}"
         );
         let shot = event(EventKind::KillingShot, 0);
         assert_eq!(

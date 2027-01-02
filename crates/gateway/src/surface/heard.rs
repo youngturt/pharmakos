@@ -88,7 +88,9 @@ fn take_in(
 /// As [`take_in`].
 fn best_of<'a>(rows: impl IntoIterator<Item = &'a Heard>) -> Result<Best, Error> {
     let mut best = Best::new();
-    for row in rows {
+    // `HeardPatch` has no word for a voice on the air yet (M8's `voice4` adds it), so one
+    // is left out, and never called gunfire.
+    for row in rows.into_iter().filter(|row| !row.is_a_voice()) {
         take_in(
             &mut best,
             (row.sounds_like, row.patch),
@@ -238,6 +240,14 @@ impl HeardPatch {
             |of: &str, name: &str| Json::String(pharmakos_proto::scope::wire_name(of, name));
         let kind = match self.kind {
             SoundKind::Gunfire => "GUNFIRE",
+            // E7: cannot miss: `best_of` leaves every voice out
+            SoundKind::Stake
+            | SoundKind::Mast
+            | SoundKind::Keybearer
+            | SoundKind::Scout
+            | SoundKind::Raider
+            | SoundKind::Drone
+            | SoundKind::Voice => "KIND_UNSPECIFIED",
         };
         let strength = match self.strength {
             Strength::Faint => "FAINT",
@@ -338,9 +348,7 @@ pub(super) fn times_of(
     };
     let square = square_of(event)?;
     let tight = world.rules().sensing().ear_tight_squares.get();
-    let rows = (world.heard_by(Holder::Seat(seat)).iter())
-        .filter(|row| row.patch.count() <= tight && row.patch.middle() == Some(square))
-        .map(|row| (row.told, row.last));
+    let rows = gunfire_about(world.heard_by(Holder::Seat(seat)), square, tight);
     let last = last_heard(rows, event.tick.raw())
         .ok_or_else(|| Error::internal("a seat was told of gunfire that it does not hold"))?;
     let carried = age_ms(event.tick.raw(), last)?;
@@ -357,6 +365,21 @@ pub(super) fn times_of(
         seen,
         several: false,
     }))
+}
+
+/// When each row of gunfire in `rows` that a line would place about `square` was told and
+/// last heard: one of at most `tight` squares with it for its middle. A voice there is no
+/// gunfire, and dates none.
+fn gunfire_about(
+    rows: &[Heard],
+    square: Square,
+    tight: u32,
+) -> impl Iterator<Item = (u32, u32)> + '_ {
+    rows.iter()
+        .filter(move |row| {
+            !row.is_a_voice() && row.patch.count() <= tight && row.patch.middle() == Some(square)
+        })
+        .map(|row| (row.told, row.last))
 }
 
 /// The last of `rows`' ticks, each the tick a row was told and the tick it was last
@@ -504,9 +527,10 @@ pub(super) fn recap_line(kept: Option<&RoundHeard>, seat: SeatId) -> Option<Stri
 #[cfg(test)]
 mod tests {
     use super::{
-        AgeStep, Best, FirstHeard, HeardPatch, HeldPlace, Ms, Patch, RoundHeard, SeatId, SoundKind,
-        Square, Strength, Tick, first_of_feed, is_of_the_round, keep_first, last_heard, not_told,
-        place_held, places_said, recap_line, take_in, wire_patch,
+        AgeStep, Best, FirstHeard, HeardPatch, HeldPlace, Holder, Ms, Patch, RoundHeard, SeatId,
+        SoundKind, Square, Strength, Tick, Told, first_of_feed, gunfire_about, heard_by,
+        is_of_the_round, keep_first, last_heard, not_told, place_held, places_said, recap_line,
+        take_in, wire_patch,
     };
     use crate::strings;
 
@@ -534,6 +558,107 @@ mod tests {
         }
         let nowhere = (SoundKind::Gunfire, Patch::EMPTY);
         assert!(take_in(&mut Best::new(), nowhere, (1, Strength::Faint)).is_err());
+    }
+
+    /// A match in which seat 0's core heard a voice of seat 1's and no gun.
+    fn a_voice_was_heard() -> pharmakos_sim::world::World {
+        use pharmakos_sim::holdfast::Press;
+        use pharmakos_sim::math::quantity::Damage;
+        use pharmakos_sim::say::{ForWhom, SayEntry, SayList, Says, What, When};
+        use pharmakos_sim::tables::{BeaconId, UnitKind};
+        use pharmakos_sim::voice::PageLength;
+        use pharmakos_sim::world::{DamageOrder, DamageTarget, World, WorldConfig};
+
+        let path = pharmakos_sim::default_rules_path().expect("the rules table");
+        let rules = pharmakos_sim::RulesTable::load(&path).expect("it loads");
+        let world = World::new(&WorldConfig {
+            match_seed: 0x00F1_2E00_0B0E_0001,
+            seats: 2,
+            rules,
+            match_settings: pharmakos_sim::MatchSettings {
+                segment_lengths_ms: vec![600_000],
+                round_limit: 1,
+                first_round: None,
+            },
+        });
+        let mut runner =
+            pharmakos_sim::runner::Runner::new(world.expect("a world")).expect("a match");
+        runner.begin_push().expect("a Push");
+        let mut units = SayList::SILENT;
+        let entry = SayEntry {
+            what: What::UnderAttack,
+            for_whom: ForWhom::Murmur,
+            when: When::AtOnce,
+        };
+        units.add(entry).expect("room for one");
+        let world = runner.world_mut();
+        let cores = [SEAT, SeatId::new(1)].map(|seat| {
+            let row = world.beacons().row_of_ordinal(seat, 0).expect("a core");
+            let core = BeaconId::new(*world.beacons().ids().get(row).expect("its row"));
+            for press in [Press::Vouch, Press::Commission] {
+                assert!(world.press_directly(core, press));
+            }
+            world
+                .put_on_the_air(core, PageLength::Sixteen)
+                .expect("keyed");
+            (
+                core,
+                *world.beacons().positions().get(row).expect("its row"),
+            )
+        });
+        let [(ours, here), (theirs, there)] = cores;
+        let says = Says {
+            stake: SayList::SILENT,
+            units,
+        };
+        world.set_say_directly(theirs, says).expect("its lists");
+        let unit = world
+            .field_unit(SeatId::new(1), theirs, UnitKind::Scout, there)
+            .expect("a scout");
+        // It leaves its Stake with the page, and is hit beside our core.
+        let [x, y, _] = here.map(pharmakos_sim::math::fixed::Fx::floor_voxels);
+        let middle = runner.world().surface().size()[0].div_euclid(2);
+        let beside = [if x < middle { x + 36 } else { x - 36 }, y, 0];
+        for tick in 0..60 {
+            let world = runner.world_mut();
+            let at = if tick < 8 {
+                there
+            } else {
+                world.standing_point(beside)
+            };
+            assert!(world.place_unit_directly(unit, at));
+            if tick == 20 {
+                let gun = pharmakos_sim::knowledge::AssetId::of_beacon(ours).expect("an id");
+                world
+                    .request_damage(DamageOrder {
+                        target: DamageTarget::Unit(unit),
+                        amount: Damage::new(1).expect("a positive amount"),
+                        by: SEAT,
+                        source: Some(gun),
+                    })
+                    .expect("the order is filed");
+            }
+            runner.step().expect("the tick runs").expect("a tick");
+        }
+        runner.world().clone()
+    }
+
+    /// A voice on the air is never told of as gunfire, nor does it date gunfire's line.
+    #[test]
+    fn a_voice_is_no_gunfire() {
+        let world = a_voice_was_heard();
+        let held = world.heard_by(Holder::Seat(SEAT));
+        let [voice] = held else {
+            panic!("one voice and nothing else: {held:?}");
+        };
+        assert!(voice.is_a_voice());
+        for told in [Told::Reported, Told::Everything] {
+            let rows = heard_by(&world, SEAT, world.tick(), told).expect("read");
+            assert!(rows.is_empty(), "no patch has a word for it");
+        }
+        let middle = voice.patch.middle().expect("a patch of a square");
+        let about = gunfire_about(held, middle, 256);
+        assert_eq!(about.count(), 0);
     }
 
     fn squares(of: &[u8]) -> Patch {

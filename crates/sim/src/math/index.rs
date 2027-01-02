@@ -34,6 +34,16 @@ pub const fn row(value: u32) -> usize {
     value as usize
 }
 
+/// A table row's number. Every table's rows are counted in `u32`, so the cap is never met.
+#[must_use]
+pub const fn count(row: usize) -> u32 {
+    if row > self::row(u32::MAX) {
+        return u32::MAX;
+    }
+    let [a, b, c, d, ..] = row.to_le_bytes();
+    u32::from_le_bytes([a, b, c, d])
+}
+
 #[cfg(test)]
 mod tests {
     use super::row;

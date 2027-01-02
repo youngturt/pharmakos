@@ -23,6 +23,7 @@ use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::{Fx, Sq};
 use pharmakos_sim::math::quantity::Damage;
 use pharmakos_sim::runner::Runner;
+use pharmakos_sim::say::{EntryRow, ForWhom, SayColumns, SayEntry, SayList, Says, What, When};
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 use pharmakos_sim::tables::{
@@ -849,6 +850,105 @@ fn a_save_of_records_no_run_writes_is_refused() {
             Some(SnapshotError::OutOfRange("kept_refuge"))
         );
     }
+}
+
+/// A list that says these at once, in a murmur, in this order.
+fn says(kinds: &[What]) -> SayList {
+    let mut list = SayList::SILENT;
+    for what in kinds {
+        let entry = SayEntry {
+            what: *what,
+            for_whom: ForWhom::Murmur,
+            when: When::AtOnce,
+        };
+        assert_eq!(list.add(entry), Ok(()));
+    }
+    list
+}
+
+/// M8's `voice2a`: a scout in the field says by radio what it left to say, and what its
+/// Stake now tells it to once it has heard. What the Stake itself may say is none of its.
+#[test]
+fn a_unit_out_of_touch_says_by_the_list_it_left_with() {
+    let (left, now) = (
+        says(&[What::EnemyNear, What::UnderAttack]),
+        [What::CableCut],
+    );
+    let row = |stake: &str| {
+        let units = r#"{"what":"CABLE_CUT","for_whom":"MURMUR","when":"AT_ONCE"}"#;
+        format!(r#"{{"set_say":{{"stake":[{stake}],"units":[{units}]}}}}"#)
+    };
+    let dress = |world: &mut World, post| {
+        let lists = Says {
+            stake: SayList::SILENT,
+            units: left,
+        };
+        assert_eq!(world.set_say_directly(post, lists), Ok(()));
+    };
+    let mut out = Out::with(MandateKind::Survey, &[UnitKind::Scout], &[row("")], dress);
+    let list = |out: &Out| {
+        let world = out.runner.world();
+        let scout = world.units().row_of(out.units[0].0).expect("alive").index();
+        world.say_of_unit(scout).expect("a list")
+    };
+    let of_stake = |out: &Out| {
+        let world = out.runner.world();
+        world.beacons().says()[world.beacons().row_of(out.post).unwrap().index()]
+    };
+    assert!(out.key_of(0).is_some(), "on a record");
+    assert_eq!((list(&out), of_stake(&out).units), (left, says(&now)));
+
+    let save = out.runner.capture().expect("between ticks");
+    let copy = resumed(&save, Some(&out.plan)).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(copy.world().state_hash(), out.runner.world().state_hash());
+    assert_eq!(copy.world().kept(), out.runner.world().kept());
+    let key = out.key_of(0).unwrap();
+    let held: Vec<EntryRow> = vec![(1, 1, 1), (2, 1, 1)];
+    assert_eq!(save.say.kept, [(key, held.clone())]);
+    let spoils: [fn(&mut SayColumns); 7] = [
+        |say| say.kept[0].0 += 1,
+        |say| say.kept[0].1.clear(),
+        |say| say.kept[0].1[1].0 = 1,
+        |say| say.kept[0].1[1].0 = 6,
+        |say| say.kept[0].1[1].1 = 2,
+        |say| say.kept[0].1[1].2 = 3,
+        |say| say.kept.push(say.kept[0].clone()),
+    ];
+    for (at, spoil) in spoils.into_iter().enumerate() {
+        let mut save = save.clone();
+        spoil(&mut save.say);
+        let refused = resumed(&save, None).err();
+        assert_eq!(refused, Some(SnapshotError::OutOfRange("say_kept")), "{at}");
+    }
+    let mut other = save.clone();
+    other.say.kept[0].1.pop();
+    let other = resumed(&other, Some(&out.plan)).unwrap_or_else(|error| panic!("{error}"));
+    assert_ne!(
+        other.world().state_hash(),
+        copy.world().state_hash(),
+        "hashed"
+    );
+
+    out.hear();
+    assert_eq!(out.records(), [], "it hears");
+    assert_eq!(list(&out), says(&now));
+
+    // Told what the Stake alone may say, nobody has anything to remember.
+    let mine = r#"{"what":"TARGET_GONE","for_whom":"MURMUR","when":"ONLY_AT_HOME"}"#;
+    let out = Out::with(
+        MandateKind::Survey,
+        &[UnitKind::Scout],
+        &[row(mine)],
+        |world, post| {
+            let lists = Says {
+                stake: SayList::SILENT,
+                units: says(&now),
+            };
+            assert_eq!(world.set_say_directly(post, lists), Ok(()));
+        },
+    );
+    assert_eq!(out.records(), []);
+    assert!(!of_stake(&out).stake.is_silent());
 }
 
 /// Everything a record or a refuge holds is hashed: a save that differs in any of it

@@ -23,10 +23,10 @@
       "beginner": "Your commander gives orders at your own beacons. At an enemy's it can only tamper, in a step of its own."
     }
   ],
-  "report_hash": "B9z6Hqk90Pk=",
-  "rules_hash": "JoXlexI//Bg=",
+  "report_hash": "KahT7ipaMq0=",
+  "rules_hash": "SzgI1HNO6bI=",
   "plan_fingerprint": "ni52baauOTw=",
-  "verifier_version": "0.1.0-s4.25",
+  "verifier_version": "0.1.0-s4.26",
   "size_units": 2,
   "size_budget": 128
 }

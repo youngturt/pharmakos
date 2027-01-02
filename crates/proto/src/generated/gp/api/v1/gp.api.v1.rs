@@ -685,10 +685,10 @@ pub struct KnownGun {
     /// two are the same, so also for one in sight now.
     #[prost(int32, optional, tag="6")]
     pub told_age_ms: ::core::option::Option<i32>,
-    /// True while the look told here is unconfirmed: only a Stake below Vouched,
-    /// or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
-    /// look the seat trusts may be kept beside it, of the same place, since this
-    /// stands still: this row is the newer look, and says nothing of the older.
+    /// True while the look told here is unconfirmed: a Stake below Vouched, or one
+    /// in doubt, had it, or it came by radio (docs/design/sensing.md, section 3.3).
+    /// An older look the seat trusts may be kept beside it, of the same place, since
+    /// this stands still: this row is the newer look, and says nothing of the older.
     #[prost(bool, tag="7")]
     pub unconfirmed: bool,
     /// How old `sighting_age_ms` is, as a client draws it: always set, and FRESH
@@ -728,10 +728,10 @@ pub struct KnownStake {
     /// two are the same, so also for one in sight now.
     #[prost(int32, optional, tag="6")]
     pub told_age_ms: ::core::option::Option<i32>,
-    /// True while the look told here is unconfirmed: only a Stake below Vouched,
-    /// or one in doubt, had it (docs/design/sensing.md, section 3.3). An older
-    /// look the seat trusts may be kept beside it, of the same place, since this
-    /// stands still: this row is the newer look, and says nothing of the older.
+    /// True while the look told here is unconfirmed: a Stake below Vouched, or one
+    /// in doubt, had it, or it came by radio (docs/design/sensing.md, section 3.3).
+    /// An older look the seat trusts may be kept beside it, of the same place, since
+    /// this stands still: this row is the newer look, and says nothing of the older.
     #[prost(bool, tag="7")]
     pub unconfirmed: bool,
     /// How old `sighting_age_ms` is, as a client draws it: always set, and FRESH
@@ -1418,7 +1418,7 @@ pub struct BeaconSummary {
     #[prost(int32, optional, tag="19")]
     pub told_age_ms: ::core::option::Option<i32>,
     /// ANOTHER seat's beacon only: true while the look told here is unconfirmed:
-    /// only a Stake below Vouched, or one in doubt, had it
+    /// a Stake below Vouched, or one in doubt, had it, or it came by radio
     /// (docs/design/sensing.md, section 3.3). False while the seat's commander
     /// has it in sight: what a unit saw itself is confirmed, and the commander's
     /// sight is the seat's as it happens. An older look the seat trusts may be
@@ -4419,9 +4419,10 @@ pub struct RememberedContact {
     /// How old `seen_age_ms` is, as a client draws it: always set.
     #[prost(enumeration="remembered_contact::AgeStep", tag="10")]
     pub age_step: i32,
-    /// True while the report this row tells is not trusted: only a Stake below
-    /// Vouched, or one in doubt, had the look, or every Stake `marked_by` names is
-    /// in doubt where the row is the mark's (docs/design/sensing.md, section 3.3).
+    /// True while the report this row tells is not trusted: a Stake below Vouched,
+    /// or one in doubt, had the look, it came by radio, or every Stake `marked_by`
+    /// names is in doubt where the row is the mark's (docs/design/sensing.md,
+    /// section 3.3).
     /// As KnownGun.unconfirmed, it says nothing of an older report the seat
     /// trusts. So it is not ViewEntity.unconfirmed, which is of the marks alone.
     #[prost(bool, tag="11")]

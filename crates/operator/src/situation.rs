@@ -126,8 +126,8 @@ pub(crate) struct Look {
     /// never more than `seen_age_ms`, and the same where the wire leaves it
     /// out. No play keys on it.
     pub(crate) told_age_ms: i64,
-    /// True where only a Stake below Vouched, or one in doubt, had the look
-    /// (`unconfirmed`). It bars no play.
+    /// True where a Stake below Vouched, or one in doubt, had the look, or it came by
+    /// radio (`unconfirmed`). It bars no play.
     pub(crate) unconfirmed: bool,
 }
 
