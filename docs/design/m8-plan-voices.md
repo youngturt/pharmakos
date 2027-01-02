@@ -562,8 +562,8 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
     field keeps only the page it left with.
   - **One listener's rows, and the looks and news its calls bring, are written one by one** (**decided**, by what
     was measured). `voice0`'s bench read 1.7 ms more that way than in one pass over each room. Built, all of step
-    B stays far under its bar without that pass (0.55 ms of the dearest
-    tick and 0.16 of the mean, below), so a second way to write a room is not kept beside the first.
+    B stays under its bar without that pass (1.13 ms of the dearest
+    tick and 0.27 of the mean at the most, below), so a second way to write a room is not kept beside the first.
   - **Voices heard**: `SoundKind` gains the kinds of set (a Stake, a Mast, a Keybearer, a scout, a raider, a
     drone) and "a voice, kind not known" for a faint one. They have blocks of their own, of `ears1`'s type and
     rooms, so a busy air never pushes gunfire out (**decided**). `ears2`'s scouts and `ears4`'s guards read
@@ -664,12 +664,12 @@ that pin the vocabulary. `voice6` leaves the shared three of the verifier to `vo
 
 | Machines held | Calls | Dearest tick | Mean |
 |---|---|---|---|
-| 3 voxels apart | 134 | 0.55 ms | 0.16 ms |
-| 9 apart | 159 | 0.55 ms | 0.16 ms |
-| 26 apart | 318 | 0.51 ms | 0.15 ms |
+| 3 voxels apart | 130 | 0.88 ms | 0.19 ms |
+| 9 apart | 149 | 1.13 ms | 0.27 ms |
+| 26 apart | 318 | 0.69 ms | 0.10 ms |
 
-  These were taken before the two reviews' fixes, which change how often a set speaks: the same three scenes now make
-  130, 149 and 318 calls. They have not been timed again on an idle machine.
+  The runs spread: the dearest tick read 0.27 to 2.2 ms and the mean 0.05 to 0.43, one run of the nine over the bar. Before
+  the two reviews' fixes the same scenes read 0.51 to 0.55 ms and 0.15 to 0.16, with 134, 159 and 318 calls.
 
   The bar is 2 ms and 0.5. No Mast listens before `voice2b`, and no wall stands beside the lines here. With scouts in
   the raiders' place, and put back in their places every tick, the two matches differ by up to 1.4, 4.0 and 12.3 ms on
